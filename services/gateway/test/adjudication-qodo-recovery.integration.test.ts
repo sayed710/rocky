@@ -38,6 +38,7 @@ import { OwnerCommandConsumer, RedisCommandRouter } from '../src/command-forward
 import { createRedisPubSub } from '../src/redis-pubsub.js';
 import { AdjudicationResync } from '../src/adjudication-resync.js';
 import { AdjudicationWorker, routedAdjudicationChange, type AdjudicationChange } from '../src/adjudication-worker.js';
+import { routedExpiry } from '../src/deadline-expiry.js';
 
 type Pool = TestDatabase['pool'];
 
@@ -597,6 +598,77 @@ async function createGenuineApplyResult(): Promise<ApplyResult> {
     state,
   };
 }
+
+test('routedExpiry abandons a cancelled hydration before routing without releasing a lease', async () => {
+  const eventLog = new InMemoryEventLog();
+  const seeder = new GameAuthority(new InMemoryPubSub(), () => 1000, eventLog);
+  const gameId = 'abort-cancelled-hydration';
+  await seeder.createGame({
+    gameId,
+    players: { white: 'w-abort', black: 'b-abort' },
+    timeControl: TC,
+    rated: false,
+    at: 1000,
+  });
+
+  const authority = new GameAuthority(new InMemoryPubSub(), () => 1000, eventLog);
+  const routed: string[] = [];
+  const router: CommandRouter = {
+    route: async (id) => {
+      routed.push(id);
+      throw new Error('router must not run for a cancelled pre-route call');
+    },
+  };
+  const released: string[] = [];
+  const ownership = {
+    holdsValidLease: () => false,
+    release: async (id: string) => {
+      released.push(id);
+    },
+  };
+
+  const originalEnsureLoaded = authority.ensureLoaded.bind(authority);
+  let hydrated!: () => void;
+  const hydrationDone = new Promise<void>((resolve) => {
+    hydrated = resolve;
+  });
+  let releaseHydration!: () => void;
+  const hydrationBarrier = new Promise<void>((resolve) => {
+    releaseHydration = resolve;
+  });
+  let loadCalls = 0;
+  authority.ensureLoaded = async (id) => {
+    loadCalls += 1;
+    const loaded = await originalEnsureLoaded(id);
+    if (loaded) {
+      hydrated();
+      await hydrationBarrier;
+    }
+    return loaded;
+  };
+
+  const controller = new AbortController();
+  const reason = new Error('cancelled while hydrating');
+  const expire = routedExpiry(
+    { authority, router, ownership, hasLocalSessions: () => false },
+    ADJUDICATION_ACTOR,
+    { kind: 'adjudicationChanged' },
+  );
+  const pending = expire(gameId, controller.signal);
+  await hydrationDone;
+  controller.abort(reason);
+  releaseHydration();
+
+  await assert.rejects(pending, (error: unknown) => error === reason);
+  assert.deepEqual(routed, [], 'a cancelled call must not route');
+  assert.equal(authority.has(gameId), false, 'the copy loaded only for the cancelled call is evicted');
+  assert.deepEqual(released, [], 'a pre-route cancellation must not release a lease');
+
+  const loadsAfterCancellation = loadCalls;
+  await assert.rejects(expire(gameId, controller.signal), (error: unknown) => error === reason);
+  assert.equal(loadCalls, loadsAfterCancellation, 'an already-aborted signal is rejected before loading');
+  assert.deepEqual(routed, []);
+});
 
 test('AdjudicationResync enforces fallbackBatchSize budget and fair round-robin across passes', async () => {
   const dummyApplyResult = await createGenuineApplyResult();

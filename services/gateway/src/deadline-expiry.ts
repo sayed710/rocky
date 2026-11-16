@@ -178,17 +178,33 @@ export interface RoutedExpiryOptions {
  * command claims again with a takeover reload, and a later join reloads from the log — so letting go
  * can delay a racing command but never lose one. A lease this replica already held, or a game someone
  * here is watching, is left exactly as it was.
+ *
+ * A caller may pass an `AbortSignal` to abandon the call before it routes. Once the durable router
+ * call starts it is awaited rather than abandoned, since cancelling mid-call would leave its outcome
+ * ambiguous.
  */
 export function routedExpiry(
   options: RoutedExpiryOptions,
   actor: string,
   command: Command,
-): (gameId: string) => Promise<void> {
+): (gameId: string, signal?: AbortSignal) => Promise<void> {
   const { authority, router, ownership, hasLocalSessions } = options;
-  return async (gameId) => {
+  return async (gameId, signal) => {
+    signal?.throwIfAborted();
     const loadedForExpiry = !authority.has(gameId);
     const claimedForExpiry = ownership !== undefined && !ownership.holdsValidLease(gameId);
-    if (!(await authority.ensureLoaded(gameId))) return;
+    const loaded = await authority.ensureLoaded(gameId);
+    try {
+      signal?.throwIfAborted();
+    } catch (error) {
+      // Nothing was routed, so no lease was acquired here. Only a copy loaded for this cancelled
+      // call, still unwatched and now unowned, may be let go.
+      if (loaded && loadedForExpiry && !hasLocalSessions(gameId) && !ownership?.holdsValidLease(gameId)) {
+        authority.evict(gameId);
+      }
+      throw error;
+    }
+    if (!loaded) return;
     try {
       await router.route(gameId, actor, command);
     } finally {

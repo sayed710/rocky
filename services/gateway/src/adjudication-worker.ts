@@ -1011,7 +1011,9 @@ function describe(error: unknown): string {
  * Publish a durable adjudication change through the game's owner, exactly like a server expiry
  * (ADR-0176): the owner folds the new durable suffix into its copy and broadcasts it to the room.
  */
-export function routedAdjudicationChange(options: RoutedExpiryOptions): (change: AdjudicationChange) => Promise<void> {
+export function routedAdjudicationChange(
+  options: RoutedExpiryOptions,
+): (change: AdjudicationChange, signal?: AbortSignal) => Promise<void> {
   const notify = routedExpiry(options, ADJUDICATION_ACTOR, { kind: 'adjudicationChanged' });
-  return (change) => notify(change.gameId);
+  return (change, signal) => notify(change.gameId, signal);
 }
