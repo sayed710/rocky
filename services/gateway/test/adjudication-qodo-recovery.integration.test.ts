@@ -15,6 +15,7 @@ import { Game, type TimeControl } from '@chess-platform/game';
 import {
   ADJUDICATION_ACTOR,
   AuthorityError,
+  FLAG_ACTOR,
   GameAuthority,
   InMemoryConnection,
   InMemoryEventLog,
@@ -37,6 +38,7 @@ import { OwnerCommandConsumer, RedisCommandRouter } from '../src/command-forward
 import { createRedisPubSub } from '../src/redis-pubsub.js';
 import { AdjudicationResync } from '../src/adjudication-resync.js';
 import { AdjudicationWorker, routedAdjudicationChange, type AdjudicationChange } from '../src/adjudication-worker.js';
+import { routedExpiry } from '../src/deadline-expiry.js';
 
 type Pool = TestDatabase['pool'];
 
@@ -48,6 +50,8 @@ const stackTest = (name: string, fn: () => Promise<void>): void => {
 
 const TC: TimeControl = { initialMs: 180_000, incrementMs: 2_000, delayMs: 0, kind: 'increment' };
 const FEN_MATE1 = '7k/4Q3/6K1/8/8/8/8/8 w - - 0 1';
+// Closed-graph fixture from packages/game/test/adjudication-domain.test.ts (Correction 3).
+const FEN_CLOSED_DEAD = 'Bb2kb2/bKp1p1p1/1pP1P1P1/1P6/p5P1/P7/8/8 b - - 0 1';
 
 class SimpleTokenVerifier implements TokenVerifier {
   verify(token: string): { readonly userId: string } | null {
@@ -594,6 +598,77 @@ async function createGenuineApplyResult(): Promise<ApplyResult> {
     state,
   };
 }
+
+test('routedExpiry abandons a cancelled hydration before routing without releasing a lease', async () => {
+  const eventLog = new InMemoryEventLog();
+  const seeder = new GameAuthority(new InMemoryPubSub(), () => 1000, eventLog);
+  const gameId = 'abort-cancelled-hydration';
+  await seeder.createGame({
+    gameId,
+    players: { white: 'w-abort', black: 'b-abort' },
+    timeControl: TC,
+    rated: false,
+    at: 1000,
+  });
+
+  const authority = new GameAuthority(new InMemoryPubSub(), () => 1000, eventLog);
+  const routed: string[] = [];
+  const router: CommandRouter = {
+    route: async (id) => {
+      routed.push(id);
+      throw new Error('router must not run for a cancelled pre-route call');
+    },
+  };
+  const released: string[] = [];
+  const ownership = {
+    holdsValidLease: () => false,
+    release: async (id: string) => {
+      released.push(id);
+    },
+  };
+
+  const originalEnsureLoaded = authority.ensureLoaded.bind(authority);
+  let hydrated!: () => void;
+  const hydrationDone = new Promise<void>((resolve) => {
+    hydrated = resolve;
+  });
+  let releaseHydration!: () => void;
+  const hydrationBarrier = new Promise<void>((resolve) => {
+    releaseHydration = resolve;
+  });
+  let loadCalls = 0;
+  authority.ensureLoaded = async (id) => {
+    loadCalls += 1;
+    const loaded = await originalEnsureLoaded(id);
+    if (loaded) {
+      hydrated();
+      await hydrationBarrier;
+    }
+    return loaded;
+  };
+
+  const controller = new AbortController();
+  const reason = new Error('cancelled while hydrating');
+  const expire = routedExpiry(
+    { authority, router, ownership, hasLocalSessions: () => false },
+    ADJUDICATION_ACTOR,
+    { kind: 'adjudicationChanged' },
+  );
+  const pending = expire(gameId, controller.signal);
+  await hydrationDone;
+  controller.abort(reason);
+  releaseHydration();
+
+  await assert.rejects(pending, (error: unknown) => error === reason);
+  assert.deepEqual(routed, [], 'a cancelled call must not route');
+  assert.equal(authority.has(gameId), false, 'the copy loaded only for the cancelled call is evicted');
+  assert.deepEqual(released, [], 'a pre-route cancellation must not release a lease');
+
+  const loadsAfterCancellation = loadCalls;
+  await assert.rejects(expire(gameId, controller.signal), (error: unknown) => error === reason);
+  assert.equal(loadCalls, loadsAfterCancellation, 'an already-aborted signal is rejected before loading');
+  assert.deepEqual(routed, []);
+});
 
 test('AdjudicationResync enforces fallbackBatchSize budget and fair round-robin across passes', async () => {
   const dummyApplyResult = await createGenuineApplyResult();
@@ -1433,6 +1508,124 @@ stackTest('resync recovers same-revision stopped state when room observed settle
     } finally {
       await node.close();
       await redis.quit().catch(() => undefined);
+    }
+  });
+});
+
+stackTest('flag expiry on the closed-graph legacy position admits, settles one dead_position and publishes one terminal frame to the remote room', async () => {
+  await withTestDatabase(async ({ pool }) => {
+    const redis = new Redis(REDIS_URL!, { maxRetriesPerRequest: null });
+    const store = new PostgresEventStore(pool);
+    const adjudicationStore = new PgAdjudicationStore(pool);
+    const clock = { now: 2000 };
+    const nodeA = createNode(redis, store, adjudicationStore, clock);
+    const nodeB = createNode(redis, store, adjudicationStore, clock);
+    let worker: AdjudicationWorker | undefined;
+
+    try {
+      const { gameId } = await seedGame(pool, FEN_CLOSED_DEAD);
+
+      // Mirror the domain fixture: the legal legacy black move e8d8 at 1200 closes the board and
+      // hands the move to White. Append it before either node loads the game so all copies agree.
+      const legacy = Game.fromEvents((await store.load(gameId)).map((entry) => entry.event));
+      const played = legacy.playMove('e8d8', 1200);
+      await store.append(gameId, 0, played.events);
+      const deadline = played.game.flagDeadline;
+      if (deadline === null) throw new Error('expected a running clock with a flag deadline');
+      assert.equal(played.game.turn, 'w');
+      assert.equal(played.game.ply, 1);
+
+      // Owner A loads the same legacy head and holds the lease; its copy must admit and publish.
+      assert.equal((await nodeA.registry.claim(gameId)).owned, true);
+      assert.equal(await nodeA.authority.ensureLoaded(gameId), true);
+      assert.equal(nodeA.authority.getState(gameId).adjudication, undefined);
+      assert.equal(nodeA.authority.getState(gameId).status.over, false);
+
+      // Anonymous spectator joins the remote replica before admission.
+      const spectator = nodeB.connect();
+      spectator.deliver({ t: 'join', gameId });
+      await waitForCondition('spectator joined on node B', () => spectator.sent.some((m) => m.t === 'joined'));
+      assert.equal(nodeB.authority.has(gameId), true);
+      assert.equal(nodeB.registry.holdsValidLease(gameId), false);
+
+      // Past the real 180s deadline the owner admits the server flag expiry as an obligation.
+      clock.now = Math.ceil(deadline) + 1_000;
+      const admitted = await nodeA.router.route(gameId, FLAG_ACTOR, { kind: 'expireFlag' });
+      assert.deepEqual(admitted.events.map((e) => e.type), ['AdjudicationStarted']);
+      assert.equal(nodeA.authority.getState(gameId).adjudication, 'proving');
+      assert.equal(nodeA.authority.getState(gameId).status.over, false);
+      const admittedTypes = (await store.load(gameId)).map((entry) => entry.event.type);
+      assert.equal(admittedTypes.at(-1), 'AdjudicationStarted');
+      assert.equal(admittedTypes.includes('GameEnded'), false, 'admission must not end the game before proof settles');
+      await waitForCondition('spectator observed proving on node B', () =>
+        spectator.sent.some((m) => m.t === 'state' && m.state.adjudication === 'proving'),
+      );
+      assert.equal(spectator.sent.some((m) => m.t === 'ended'), false, 'no terminal frame before settlement');
+
+      // The real worker proves through PgAdjudicationStore; owner A publishes the durable change.
+      worker = new AdjudicationWorker({
+        store: adjudicationStore,
+        executorId: randomUUID(),
+        sliceBudget: 5_000,
+        releaseGraceMs: 0,
+        now: () => clock.now,
+        publish: routedAdjudicationChange({
+          authority: nodeA.authority,
+          router: nodeA.router,
+          hasLocalSessions: () => true,
+        }),
+      });
+
+      let settled = 0;
+      let released = 0;
+      for (let attempt = 0; attempt < 100 && settled === 0; attempt++) {
+        const pass = await worker.runPass();
+        settled += pass.settled;
+        released += pass.released;
+        assert.equal(pass.failed, 0);
+        if (settled === 0) await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      assert.equal(settled, 1, 'the flag expiry must settle exactly one adjudication');
+      assert.equal(released, 0, 'a terminal dead_position settlement releases no clock');
+
+      // One durable ending, and no second settlement after it.
+      const endings = (await store.load(gameId))
+        .map((entry) => entry.event)
+        .filter((event) => event.type === 'GameEnded');
+      assert.equal(endings.length, 1);
+      const ended = endings[0]!;
+      assert.equal(ended.type, 'GameEnded');
+      if (ended.type === 'GameEnded') {
+        assert.equal(ended.result, '1/2-1/2');
+        assert.equal(ended.termination, 'dead_position');
+        assert.equal(ended.winner, null);
+      }
+
+      // Exactly one matching terminal frame reached the connected remote room.
+      await waitForCondition('spectator received terminal frame on node B', () => spectator.all('ended').length > 0);
+      const terminals = spectator.all('ended').filter((m) => m.gameId === gameId);
+      assert.equal(terminals.length, 1, 'the remote room must see exactly one terminal frame');
+      assert.equal(terminals[0]!.result, '1/2-1/2');
+      assert.equal(terminals[0]!.termination, 'dead_position');
+      assert.equal(terminals[0]!.winner, null);
+
+      // A further pass after the terminal frame must neither settle nor release anything.
+      const quiet = await worker.runPass();
+      assert.equal(quiet.settled, 0, 'the settled adjudication must not settle a second time');
+      assert.equal(quiet.released, 0, 'the settled adjudication must not release a clock');
+      assert.equal(
+        spectator.all('ended').filter((m) => m.gameId === gameId).length,
+        1,
+        'the remote room must still hold exactly one terminal frame',
+      );
+    } finally {
+      try {
+        await worker?.stop();
+      } finally {
+        await nodeA.close();
+        await nodeB.close();
+        await redis.quit().catch(() => undefined);
+      }
     }
   });
 });
