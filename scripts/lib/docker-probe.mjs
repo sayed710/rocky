@@ -13,6 +13,11 @@ function defaultExec(timeoutMs) {
   });
 }
 
+/** True when the failure is a structured "binary not found" spawn error, not a daemon failure. */
+function isMissingBinary(error) {
+  return Boolean(error && typeof error === 'object' && error.code === 'ENOENT');
+}
+
 /** A one-line reason for a failed probe, preferring the daemon's own message. */
 function describeFailure(error) {
   if (error && typeof error === 'object') {
@@ -59,6 +64,8 @@ export async function probeDocker(options = {}) {
     } catch (error) {
       reason = describeFailure(error);
       options.log?.(`docker probe attempt ${made}/${attempts} failed: ${reason}`);
+      // A missing `docker` binary will never appear by retrying; fail fast instead of burning the budget.
+      if (isMissingBinary(error)) return { available: false, attempts: made, reason };
     }
     if (made < attempts && deadline - now() > backoffMs) await sleep(backoffMs);
   }

@@ -19,6 +19,7 @@ function harness(outcomes) {
       const outcome = outcomes[calls.length] ?? outcomes.at(-1);
       calls.push(timeoutMs);
       clock += Math.min(outcome.ms, timeoutMs);
+      if (outcome.code) throw Object.assign(new Error(outcome.message ?? 'Command failed'), { code: outcome.code });
       if (outcome.ms > timeoutMs) throw Object.assign(new Error('spawnSync docker ETIMEDOUT'), { code: 'ETIMEDOUT' });
       if (outcome.fail) throw Object.assign(new Error('Command failed'), { stderr: `${outcome.fail}\nmore detail` });
     },
@@ -45,6 +46,17 @@ test('a daemon that is briefly unreachable is retried with backoff until it answ
   assert.deepEqual(h.sleeps, [2_000, 2_000]);
   assert.match(logs[0], /attempt 1\/5 failed: Cannot connect to the Docker daemon/);
   assert.match(logs[1], /attempt 2\/5 failed: docker info timed out/);
+});
+
+test('a missing docker binary is unavailable after one attempt without sleeping', async () => {
+  const h = harness([{ ms: 3, code: 'ENOENT', message: 'spawnSync docker ENOENT' }]);
+  const logs = [];
+  const result = await probeDocker({ ...h, log: (m) => logs.push(m) });
+  assert.deepEqual(result, { available: false, attempts: 1, reason: 'spawnSync docker ENOENT' });
+  assert.deepEqual(h.calls, [20_000], 'exactly one spawn was attempted');
+  assert.deepEqual(h.sleeps, [], 'a missing binary is not retried with backoff');
+  assert.equal(logs.length, 1, 'the single attempt is still logged');
+  assert.match(logs[0], /attempt 1\/5 failed: spawnSync docker ENOENT/);
 });
 
 test('a daemon that never answers is reported unavailable with the last real reason', async () => {
