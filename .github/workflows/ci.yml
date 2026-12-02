@@ -84,7 +84,7 @@ jobs:
             # Both acceptance jobs build/use the API and its transitive workspace dependencies.
             # Cover every package conservatively: a partial list missed chess-core, persistence
             # and other backend dependencies, silently skipping affected acceptance checks.
-            grep -qE '^(services/gateway/|packages/|scripts/(run-gateway-tests|check-test-topology|test/gateway-signal-route\.test|nginx-trusted-edge-acceptance|nginx-web-delivery-acceptance|lib/wait-for-health)\.mjs|Dockerfile\.gateway-test$|docker/web/nginx\.conf\.template|package(-lock)?\.json|\.github/workflows/)' <<<"$changed" && gateway=true || gateway=false
+            grep -qE '^(services/gateway/|packages/|scripts/(run-gateway-tests|check-test-topology|test/gateway-signal-route\.test|nginx-trusted-edge-acceptance|nginx-web-delivery-acceptance|lib/wait-for-health|lib/docker-probe|test/docker-probe\.test)\.mjs|Dockerfile\.gateway-test$|docker/web/nginx\.conf\.template|package(-lock)?\.json|\.github/workflows/)' <<<"$changed" && gateway=true || gateway=false
             grep -qE '^(packages/|package(-lock)?\.json|\.github/workflows/)' <<<"$changed" && web=true || web=false
             grep -qE '^(deploy/|\.github/workflows/)' <<<"$changed" && deploy=true || deploy=false
             # Only what changes how an image is *built*. Application code is already compiled by
@@ -398,7 +398,14 @@ jobs:
   # repositories against a real database). Everything else is hermetic.
   postgres-integration:
     name: postgres integration (persistence)
-    runs-on: ubuntu-latest
+    # Pinned rather than `ubuntu-latest`, which moved to Ubuntu 26.04 (image 20261122.9) and
+    # carries a PostgreSQL client newer than 16. The two real backup/restore drills below restore
+    # into the pg16 service through native `pg_dump`/`pg_restore` from PATH, and the newer client
+    # emits `SET transaction_timeout` — a GUC introduced in PostgreSQL 17 — so the restore fails
+    # on a server that is otherwise correct. Ubuntu 24.04's official archive carries
+    # `postgresql-client-16`, matching the server image; pinning here keeps that client version
+    # tied to the image instead of tracking whatever `ubuntu-latest` becomes next.
+    runs-on: ubuntu-24.04
     services:
       postgres:
         # pgvector/pgvector:pgNN is the stock Postgres image plus the `vector`
@@ -441,8 +448,44 @@ jobs:
       - name: Test API concurrency controls against Postgres
         run: npm run test:integration:postgres --workspace @chess-platform/api
 
+      # The drills below resolve native `pg_dump`/`pg_restore` from PATH when they are present,
+      # so the client major must match the pg16 server image. Ubuntu 24.04's archive provides
+      # `postgresql-client-16`; install only that if it is missing, and fail here rather than
+      # letting the drills fall back to an unexpected client (or to Docker) silently.
+      - name: Ensure PostgreSQL 16 client tools
+        run: |
+          set -euo pipefail
+          if [ -x /usr/lib/postgresql/16/bin/pg_dump ] && [ -x /usr/lib/postgresql/16/bin/pg_restore ]; then
+            echo "PostgreSQL 16 client tools already installed."
+            exit 0
+          fi
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-client-16
+          for tool in pg_dump pg_restore; do
+            if [ ! -x "/usr/lib/postgresql/16/bin/${tool}" ]; then
+              echo "::error::postgresql-client-16 did not provide /usr/lib/postgresql/16/bin/${tool}"
+              exit 1
+            fi
+          done
+
       - name: Test scripts integration against Postgres
-        run: npm run test:scripts:integration
+        run: |
+          set -euo pipefail
+          export PATH="/usr/lib/postgresql/16/bin:${PATH}"
+          for tool in pg_dump pg_restore; do
+            if ! resolved="$(command -v "${tool}")"; then
+              echo "::error::${tool} not found on PATH after prepending /usr/lib/postgresql/16/bin"
+              exit 1
+            fi
+            reported="$("${resolved}" --version)"
+            major="$(printf '%s\n' "${reported}" | sed -nE 's/.*\(PostgreSQL\) ([0-9]+).*/\1/p')"
+            echo "${tool} -> ${resolved}: ${reported}"
+            if [ "${major}" != "16" ]; then
+              echo "::error::${tool} resolves to PostgreSQL major '${major}', expected 16: ${reported}"
+              exit 1
+            fi
+          done
+          npm run test:scripts:integration
 
   # The only job that runs a real engine binary (ADR-0113). Every other analysis test drives a
   # fake transport or a provider double, which keeps the main suite hermetic but leaves the
