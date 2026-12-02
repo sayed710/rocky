@@ -67,7 +67,7 @@ export interface AdjudicationWorkerOptions {
   readonly executorId: string;
   /**
    * Notify the game's owner of a durable change, so it folds the log into its copy and broadcasts
-   * promptly. A failed notice is retried every pass while this process runs, and a stop is not
+   * promptly. A failed notice is retried with backoff on later passes while this process runs, and a stop is not
    * released while its game has one outstanding. Delivery does not depend on it: an owner whose copy
    * shows a game proving or stopped re-reads the log on its own (ADR-0176).
    *
@@ -94,7 +94,7 @@ export interface AdjudicationWorkerOptions {
    * Maximum held proof claims permitted concurrently on this worker (default 8, max 100).
    */
   readonly maxHeldProofs?: number;
-  /** Monotonic milliseconds for proof time slices (default `performance.now`). */
+  /** Monotonic milliseconds for proof slices, lease deadlines, and publication backoff (default `performance.now`). */
   readonly monotonic?: () => number;
   /** Delay between passes once nothing more is waiting (default 250 ms). */
   readonly pollMs?: number;
@@ -138,17 +138,18 @@ interface InFlightJob {
   readonly gameId: string;
   readonly operationId: string;
   grant: AdjudicationClaimGrant;
+  deadlineMono: number;
   jobInitialized: boolean;
   renewing?: Promise<AdjudicationClaimGrant>;
   renewalAttempts?: number;
-  nextRenewalAt?: number;
+  nextRenewalAtMono?: number;
 }
 
 interface GameNoticeQueue {
   readonly items: AdjudicationChange[];
   drainer?: Promise<boolean>;
-  retryAt?: number;
-  timeoutCount?: number;
+  retryAtMono?: number;
+  retryCount?: number;
 }
 
 /** The release request id for a stop: one per stop, so every racing or retried release is the same. */
@@ -185,7 +186,7 @@ export class AdjudicationWorker {
   readonly #monotonic: () => number;
   /** Operations this worker holds a claim on whose proof needs more time, in claim order. */
   readonly #inFlight = new Map<string, InFlightJob>();
-  /** Publications that failed, by game; retried in strict FIFO order every pass. */
+  /** Publications that failed, by game; retried with backoff in strict FIFO order on later passes. */
   readonly #unpublished = new Map<string, GameNoticeQueue>();
   /** Releases whose outcome is unknown (possibly committed), by game and exact stop; survive stop/start. */
   readonly #pendingReleases = new Map<string, { gameId: string; stopOperationId: string; attempts: number; dueAt: number }>();
@@ -471,11 +472,12 @@ export class AdjudicationWorker {
   ): Promise<'settled' | 'skipped' | 'pending'> {
     const claimed = await this.#claim(gameId, operationId, generation);
     if (claimed === null) return 'skipped';
-    if (this.#halting) return 'skipped';
+    if (this.#halting || claimed.deadlineMono <= this.#monotonic()) return 'skipped';
     const heldJob: InFlightJob = {
       gameId,
       operationId,
-      grant: claimed,
+      grant: claimed.grant,
+      deadlineMono: claimed.deadlineMono,
       jobInitialized: false,
     };
     this.#inFlight.set(operationId, heldJob);
@@ -531,8 +533,9 @@ export class AdjudicationWorker {
     const { gameId, operationId } = heldJob;
     let keep = false;
     try {
+      if (!heldJob.renewing && this.#isLeaseExpired(heldJob)) return 'skipped';
       heldJob.grant = await this.#renewHeldJob(heldJob);
-      if (this.#halting) return 'skipped';
+      if (!this.#isHeldJobEligible(heldJob) || this.#isLeaseExpired(heldJob)) return 'skipped';
       const retained = this.#store.retainedResolutionAt(gameId, operationId);
       let grant = heldJob.grant;
       if (retained === undefined) {
@@ -546,7 +549,7 @@ export class AdjudicationWorker {
         }
         grant = proved.grant;
       }
-      if (!this.#isHeldJobEligible(heldJob) || heldJob.grant.leaseUntil.getTime() <= this.#now()) {
+      if (!this.#isHeldJobEligible(heldJob) || this.#isLeaseExpired(heldJob)) {
         return 'skipped';
       }
       await this.#settleAndRelease(gameId, operationId, grant, retained);
@@ -577,17 +580,18 @@ export class AdjudicationWorker {
       await this.#store.createProofJob(gameId, operationId);
       heldJob.jobInitialized = true;
     }
-    if (!this.#isHeldJobEligible(heldJob) || heldJob.grant.leaseUntil.getTime() <= this.#now()) {
+    if (!this.#isHeldJobEligible(heldJob) || this.#isLeaseExpired(heldJob)) {
       return null;
     }
     let step = this.#store.stepProofJob(operationId, 0);
     while (step.status === 'active' || step.status === 'resource_limit') {
       if (this.#halting) return null;
+      if (!heldJob.renewing && this.#isLeaseExpired(heldJob)) return null;
       grant = await this.#renewHeldJob(heldJob);
+      if (!this.#isHeldJobEligible(heldJob) || this.#isLeaseExpired(heldJob)) {
+        return null;
+      }
       if (step.status === 'resource_limit') {
-        if (!this.#isHeldJobEligible(heldJob) || heldJob.grant.leaseUntil.getTime() <= this.#now()) {
-          return null;
-        }
         step = this.#store.escalateProofJob(operationId)
           ? this.#store.stepProofJob(operationId, 0)
           : this.#store.concludeUnresolvedProofJob(operationId);
@@ -595,19 +599,23 @@ export class AdjudicationWorker {
       }
       if (this.#monotonic() - started >= this.#proofSliceMs) return { status: 'pending', grant };
       await yieldToLoop();
-      if (!this.#isHeldJobEligible(heldJob) || heldJob.grant.leaseUntil.getTime() <= this.#now()) {
+      const monoNow = this.#monotonic();
+      if (!this.#isHeldJobEligible(heldJob) || this.#isLeaseExpired(heldJob, monoNow)) {
         return null;
       }
       const stopAt = Math.min(
         started + this.#proofSliceMs,
-        this.#monotonic() + (heldJob.grant.leaseUntil.getTime() - this.#now()) / 2,
+        monoNow + (heldJob.deadlineMono - monoNow) / 2,
       );
       step = this.#store.stepProofJob(
         operationId,
         this.#sliceBudget,
-        () => this.#monotonic() >= stopAt || heldJob.grant.leaseUntil.getTime() <= this.#now(),
+        () => {
+          const checkMono = this.#monotonic();
+          return checkMono >= stopAt || heldJob.deadlineMono <= checkMono;
+        },
       );
-      if (!this.#isHeldJobEligible(heldJob) || heldJob.grant.leaseUntil.getTime() <= this.#now()) {
+      if (!this.#isHeldJobEligible(heldJob) || this.#isLeaseExpired(heldJob)) {
         return null;
       }
     }
@@ -630,7 +638,7 @@ export class AdjudicationWorker {
     }
   }
 
-  /** Publish once; a failure is queued and retried every pass until it succeeds in strict FIFO order. */
+  /** Publish once; a failure is queued and retried with backoff on later passes until it succeeds in strict FIFO order. */
   async #publish(change: AdjudicationChange): Promise<boolean> {
     let queue = this.#unpublished.get(change.gameId);
     if (!queue) {
@@ -644,7 +652,7 @@ export class AdjudicationWorker {
 
   /** Drain a single game's FIFO queue of unpublished changes; returns true if the queue is now empty. */
   async #drainGame(gameId: string, queue: GameNoticeQueue): Promise<boolean> {
-    if (this.#halting || queue.drainer || (queue.retryAt !== undefined && this.#now() < queue.retryAt)) {
+    if (this.#halting || queue.drainer || (queue.retryAtMono !== undefined && this.#monotonic() < queue.retryAtMono)) {
       return false;
     }
     let task!: Promise<boolean>;
@@ -655,23 +663,28 @@ export class AdjudicationWorker {
           const next = queue.items[0]!;
           const controller = new AbortController();
           let published = false;
+          let publishError: unknown;
+          let hasError = false;
           try {
             const publishTask = Promise.resolve(this.options.publish(next, controller.signal)).then(() => true);
             publishTask.catch(() => {});
             published = await this.#awaitDrain(gameId, publishTask, () => controller.abort());
           } catch (error) {
-            this.#fail('Publication of an adjudication change failed; it is retried every pass', error, { gameId });
-            return false;
+            hasError = true;
+            publishError = error;
           }
           if (!published) {
-            const timeoutCount = (queue.timeoutCount ?? 0) + 1;
-            queue.timeoutCount = timeoutCount;
-            const now = this.#now();
-            queue.retryAt = now + Math.min(this.#maxBackoffMs, this.#pollMs * 2 ** Math.min(timeoutCount, 20));
+            const retryCount = (queue.retryCount ?? 0) + 1;
+            queue.retryCount = retryCount;
+            const monoNow = this.#monotonic();
+            queue.retryAtMono = monoNow + Math.min(this.#maxBackoffMs, this.#pollMs * 2 ** Math.min(retryCount, 20));
+            if (hasError) {
+              this.#fail('Publication of an adjudication change failed; it is retried on a later pass', publishError, { gameId });
+            }
             return false;
           }
-          queue.timeoutCount = undefined;
-          queue.retryAt = undefined;
+          queue.retryCount = undefined;
+          queue.retryAtMono = undefined;
           const index = queue.items.indexOf(next);
           if (index !== -1) {
             queue.items.splice(index, 1);
@@ -719,7 +732,7 @@ export class AdjudicationWorker {
     }
   }
 
-  /** Retry every outstanding publication in per-game FIFO order; returns how many still failed. */
+  /** Retry due outstanding publications in per-game FIFO order; returns how many are still pending. */
   async #flushPublications(): Promise<number> {
     let failed = 0;
     const entries = [...this.#unpublished.entries()];
@@ -731,18 +744,44 @@ export class AdjudicationWorker {
     return failed;
   }
 
+  #grantDeadlineMono(grant: AdjudicationClaimGrant, requestStartMono: number, fallbackStartMono = requestStartMono): number {
+    const remainingMs = grant.leaseRemainingMs;
+    if (typeof remainingMs === 'number' && Number.isFinite(remainingMs)) {
+      return requestStartMono + remainingMs;
+    }
+    return fallbackStartMono + this.#leaseMs;
+  }
+
+  #isLeaseExpired(held: InFlightJob, monoNow = this.#monotonic()): boolean {
+    return held.deadlineMono <= monoNow;
+  }
+
   /** Claim with one intent, reusing it once when the reply is uncertain. A conflict means skip. */
-  async #claim(gameId: string, operationId: string, expectedGeneration: string): Promise<AdjudicationClaimGrant | null> {
+  async #claim(
+    gameId: string,
+    operationId: string,
+    expectedGeneration: string,
+  ): Promise<{ grant: AdjudicationClaimGrant; deadlineMono: number } | null> {
     const intent = this.#newIntent();
     const params: ClaimAdjudicationParams = {
       gameId, operationId, executorId: this.options.executorId, expectedGeneration, leaseMs: this.#leaseMs, intent,
     };
+    const firstAttemptMono = this.#monotonic();
     try {
-      return await this.#store.claimAdjudication(params);
+      const grant = await this.#store.claimAdjudication(params);
+      return {
+        grant,
+        deadlineMono: this.#grantDeadlineMono(grant, firstAttemptMono, firstAttemptMono),
+      };
     } catch (error) {
       if (error instanceof AdjudicationConflictError) return null;
+      const retryAttemptMono = this.#monotonic();
       try {
-        return await this.#store.claimAdjudication(params);
+        const grant = await this.#store.claimAdjudication(params);
+        return {
+          grant,
+          deadlineMono: this.#grantDeadlineMono(grant, retryAttemptMono, firstAttemptMono),
+        };
       } catch (retryError) {
         if (retryError instanceof AdjudicationConflictError) return null;
         throw retryError;
@@ -751,17 +790,18 @@ export class AdjudicationWorker {
   }
 
   #renewHeldJob(held: InFlightJob): Promise<AdjudicationClaimGrant> {
-    const now = this.#now();
-    const remaining = held.grant.leaseUntil.getTime() - now;
+    const monoNow = this.#monotonic();
+    const remaining = held.deadlineMono - monoNow;
     if (remaining > this.#leaseMs / 2) {
       return Promise.resolve(held.grant);
     }
     if (held.renewing) {
       return held.renewing;
     }
-    if (held.nextRenewalAt !== undefined && now < held.nextRenewalAt && remaining > 0) {
+    if (held.nextRenewalAtMono !== undefined && monoNow < held.nextRenewalAtMono && remaining > 0) {
       return Promise.resolve(held.grant);
     }
+    const requestStartMono = monoNow;
     const renewal = (async () => {
       try {
         const updated = await this.#store.renewAdjudication({
@@ -770,8 +810,9 @@ export class AdjudicationWorker {
         });
         if (this.#inFlight.get(held.operationId) === held) {
           held.grant = updated;
+          held.deadlineMono = this.#grantDeadlineMono(updated, requestStartMono);
           held.renewalAttempts = 0;
-          held.nextRenewalAt = undefined;
+          held.nextRenewalAtMono = undefined;
         }
         return updated;
       } catch (error) {
@@ -800,45 +841,49 @@ export class AdjudicationWorker {
       gameId: held.gameId,
       operationId: held.operationId,
     });
-    const now = this.#now();
-    if (held.grant.leaseUntil.getTime() <= now) {
+    const monoNow = this.#monotonic();
+    if (this.#isLeaseExpired(held, monoNow)) {
       this.#cleanupHeldJob(held);
       throw error;
     }
     if (this.#inFlight.get(held.operationId) === held) {
-      this.#recordRenewalFailure(held, now);
+      this.#recordRenewalFailure(held, monoNow);
     }
     return held.grant;
   }
 
-  #recordRenewalFailure(held: InFlightJob, now: number): void {
+  #recordRenewalFailure(held: InFlightJob, monoNow: number): void {
     held.renewalAttempts = (held.renewalAttempts ?? 0) + 1;
     const baseDelay = Math.max(1, Math.floor(this.#leaseMs / 20));
     const maxDelay = Math.max(1, Math.floor(this.#leaseMs / 4));
     const factor = 2 ** Math.min(held.renewalAttempts - 1, 6);
     const retryDelay = Math.min(maxDelay, baseDelay * factor);
-    held.nextRenewalAt = now + retryDelay;
+    held.nextRenewalAtMono = monoNow + retryDelay;
   }
 
   #renewAllDueHeldJobs(): void {
     if (this.#halting) return;
-    const now = this.#now();
-    for (const held of this.#inFlight.values()) {
+    const monoNow = this.#monotonic();
+    for (const held of [...this.#inFlight.values()]) {
       if (held.renewing) continue;
-      if (held.nextRenewalAt !== undefined && now < held.nextRenewalAt && held.grant.leaseUntil.getTime() > now) {
+      if (this.#isLeaseExpired(held, monoNow)) {
+        this.#cleanupHeldJob(held);
         continue;
       }
-      const remaining = held.grant.leaseUntil.getTime() - now;
+      if (held.nextRenewalAtMono !== undefined && monoNow < held.nextRenewalAtMono) {
+        continue;
+      }
+      const remaining = held.deadlineMono - monoNow;
       if (remaining <= this.#leaseMs / 2) {
         this.#renewHeldJob(held).catch(() => {});
       }
     }
   }
 
-  #renewalWaitForHeld(held: InFlightJob, now: number): number {
-    const remaining = held.grant.leaseUntil.getTime() - now;
-    if (held.nextRenewalAt !== undefined && held.nextRenewalAt > now && remaining > 0) {
-      return Math.min(held.nextRenewalAt - now, remaining);
+  #renewalWaitForHeld(held: InFlightJob, monoNow: number): number {
+    const remaining = held.deadlineMono - monoNow;
+    if (held.nextRenewalAtMono !== undefined && held.nextRenewalAtMono > monoNow && remaining > 0) {
+      return Math.min(held.nextRenewalAtMono - monoNow, remaining);
     }
     return Math.floor(remaining - this.#leaseMs / 2);
   }
@@ -849,11 +894,11 @@ export class AdjudicationWorker {
       this.#renewalTimer = undefined;
     }
     if (this.#halting || this.#inFlight.size === 0) return;
-    const now = this.#now();
+    const monoNow = this.#monotonic();
     let earliestWait = Number.POSITIVE_INFINITY;
     for (const held of this.#inFlight.values()) {
       if (held.renewing) continue;
-      const wait = this.#renewalWaitForHeld(held, now);
+      const wait = this.#renewalWaitForHeld(held, monoNow);
       if (wait < earliestWait) earliestWait = wait;
     }
     if (!Number.isFinite(earliestWait)) {
@@ -872,10 +917,10 @@ export class AdjudicationWorker {
 
   #boundDelayForHeld(delayMs: number): number {
     if (this.#inFlight.size === 0) return delayMs;
-    const now = this.#now();
+    const monoNow = this.#monotonic();
     let earliestRemaining = Number.POSITIVE_INFINITY;
     for (const held of this.#inFlight.values()) {
-      const remaining = held.grant.leaseUntil.getTime() - now;
+      const remaining = held.deadlineMono - monoNow;
       if (remaining < earliestRemaining) earliestRemaining = remaining;
     }
     const safeDelay = Math.max(0, Math.floor(earliestRemaining - this.#leaseMs / 2));

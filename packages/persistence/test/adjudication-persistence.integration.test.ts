@@ -499,6 +499,7 @@ test('lost replies: a claim is recovered by its intent; a settle is recovered af
     const recovered = await store.claimAdjudication(params);
     assert.equal(recovered.generation, '1');
     assert.equal(recovered.claimId, intent.claimId);
+    assert.ok(recovered.leaseRemainingMs !== undefined && recovered.leaseRemainingMs > 0 && recovered.leaseRemainingMs <= params.leaseMs);
     // Another intent cannot pass itself off as the live claim.
     await assert.rejects(
       store.claimAdjudication({ ...params, intent: PgAdjudicationStore.newClaimIntent() }),
@@ -602,8 +603,11 @@ test('renewal is bounded by database now and idempotent under retry', async () =
     const { gameId } = await createGame(pool, { fen: FEN_MATE1 });
     const operationId = await startMove(store, gameId, 'e7e4');
     const grant = await claim(store, gameId, operationId, '0', 60_000);
+    assert.equal(grant.leaseRemainingMs, 60_000);
     const first = await store.renewAdjudication({ grant, extensionMs: 60_000 });
     const second = await store.renewAdjudication({ grant: first, extensionMs: 60_000 });
+    assert.ok(first.leaseRemainingMs !== undefined && first.leaseRemainingMs >= 60_000);
+    assert.ok(second.leaseRemainingMs !== undefined && second.leaseRemainingMs >= 60_000);
     const now = (await pool.query<{ now: Date }>('SELECT clock_timestamp() AS now')).rows[0]!.now.getTime();
     assert.ok(second.leaseUntil.getTime() <= now + 60_000 + 50, 'renewals do not stack');
     assert.ok(second.leaseUntil.getTime() >= first.leaseUntil.getTime(), 'renewal never shortens');

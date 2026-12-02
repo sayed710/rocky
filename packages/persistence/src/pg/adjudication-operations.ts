@@ -66,7 +66,12 @@ export function assertClaimRequest(params: ClaimAdjudicationParams): void {
   }
 }
 
-function grantFor(params: ClaimAdjudicationParams, generation: string, leaseUntil: Date): AdjudicationClaimGrant {
+function grantFor(
+  params: ClaimAdjudicationParams,
+  generation: string,
+  leaseUntil: Date,
+  now: Date,
+): AdjudicationClaimGrant {
   return new AdjudicationClaimGrant({
     gameId: params.gameId,
     operationId: params.operationId,
@@ -74,6 +79,7 @@ function grantFor(params: ClaimAdjudicationParams, generation: string, leaseUnti
     executorId: params.executorId,
     generation,
     leaseUntil,
+    leaseRemainingMs: Math.max(0, leaseUntil.getTime() - now.getTime()),
     capability: params.intent.capability,
   });
 }
@@ -98,7 +104,7 @@ export function recoverClaim(
   const live = row.lease_until !== null && row.lease_until > now;
   if (rowHoldsIntent(row, params)) {
     if (!live) throw new AdjudicationClaimExpiredError('This claim committed but its lease has expired');
-    return grantFor(params, row.generation, row.lease_until!);
+    return grantFor(params, row.generation, row.lease_until!, now);
   }
   if (row.generation !== params.expectedGeneration) {
     throw new AdjudicationConflictError(`Generation mismatch: expected ${params.expectedGeneration}, actual ${row.generation}`);
@@ -124,7 +130,7 @@ export async function writeClaim(
     [params.gameId, params.operationId, next.toString(), params.intent.claimId, params.executorId,
       sha256(params.intent.capability), leaseUntil],
   );
-  return grantFor(params, next.toString(), leaseUntil);
+  return grantFor(params, next.toString(), leaseUntil, now);
 }
 
 /** The grant is the row's current claim and its lease is still live at database `now`. */
