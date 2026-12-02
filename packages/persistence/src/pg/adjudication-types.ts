@@ -72,6 +72,18 @@ function assertValidGrantCapability(capability: Buffer): void {
   }
 }
 
+function assertValidGrantDate(value: Date, field: string): void {
+  if (!(value instanceof Date) || !Number.isFinite(value.getTime())) {
+    throw new AdjudicationConflictError(`Invalid ${field} in claim grant`);
+  }
+}
+
+function assertValidGrantRemainingMs(value: number): void {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    throw new AdjudicationConflictError('Invalid leaseRemainingMs in claim grant');
+  }
+}
+
 export interface AdjudicationClaimGrantInit {
   readonly gameId: string;
   readonly operationId: string;
@@ -79,6 +91,7 @@ export interface AdjudicationClaimGrantInit {
   readonly executorId: string;
   readonly generation: string;
   readonly leaseUntil: Date;
+  readonly leaseRemainingMs?: number;
   readonly capability: Buffer;
 }
 
@@ -90,12 +103,17 @@ export class AdjudicationClaimGrant {
   readonly executorId: string;
   readonly generation: string;
   readonly leaseUntil: Date;
+  readonly leaseRemainingMs?: number;
   readonly #capability: Buffer;
 
   constructor(init: AdjudicationClaimGrantInit) {
     assertValidGrantUuids(init);
     assertValidGrantCapability(init.capability);
     validateGenerationString(init.generation);
+    assertValidGrantDate(init.leaseUntil, 'leaseUntil');
+    if (init.leaseRemainingMs !== undefined) {
+      assertValidGrantRemainingMs(init.leaseRemainingMs);
+    }
 
     this.gameId = init.gameId;
     this.operationId = init.operationId;
@@ -103,6 +121,7 @@ export class AdjudicationClaimGrant {
     this.executorId = init.executorId;
     this.generation = init.generation;
     this.leaseUntil = new Date(init.leaseUntil.getTime());
+    this.leaseRemainingMs = init.leaseRemainingMs;
     this.#capability = Buffer.from(init.capability);
     Object.freeze(this);
   }
@@ -119,6 +138,7 @@ export class AdjudicationClaimGrant {
       executorId: this.executorId,
       generation: this.generation,
       leaseUntil: this.leaseUntil.toISOString(),
+      ...(this.leaseRemainingMs !== undefined ? { leaseRemainingMs: this.leaseRemainingMs } : {}),
       capability: '[REDACTED]',
     };
   }

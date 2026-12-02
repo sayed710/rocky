@@ -30,6 +30,10 @@ import {
   resolveAdmissionPrepared,
 } from '../src/pg/adjudication-helpers';
 import {
+  recoverClaim,
+  writeClaim,
+} from '../src/pg/adjudication-operations';
+import {
   sha256,
   type AcceptanceAccounting,
   type AdjudicationDbRow,
@@ -121,6 +125,193 @@ test('AdjudicationClaimGrant rejects malformed UUIDs and non-32-byte capabilitie
     () => new AdjudicationClaimGrant({ gameId: VALID_UUID_1, operationId: VALID_UUID_2, claimId: VALID_UUID_3, executorId: VALID_UUID_4, generation: '9999999999999999999999999', leaseUntil: now, capability: cap }),
     RangeError,
   );
+  assert.throws(
+    () => new AdjudicationClaimGrant({ gameId: VALID_UUID_1, operationId: VALID_UUID_2, claimId: VALID_UUID_3, executorId: VALID_UUID_4, generation: '0', leaseUntil: new Date('invalid'), capability: cap }),
+    AdjudicationConflictError,
+  );
+  for (const badRemaining of [-1, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, '100' as unknown as number]) {
+    assert.throws(
+      () => new AdjudicationClaimGrant({ gameId: VALID_UUID_1, operationId: VALID_UUID_2, claimId: VALID_UUID_3, executorId: VALID_UUID_4, generation: '0', leaseUntil: now, leaseRemainingMs: badRemaining, capability: cap }),
+      AdjudicationConflictError,
+    );
+  }
+});
+
+test('AdjudicationClaimGrant exposes immutable optional leaseRemainingMs and includes it in redacted serialization', () => {
+  const cap = randomBytes(32);
+  const leaseUntil = new Date('2026-11-03T12:01:00Z');
+  const legacy = new AdjudicationClaimGrant({
+    gameId: VALID_UUID_1,
+    operationId: VALID_UUID_2,
+    claimId: VALID_UUID_3,
+    executorId: VALID_UUID_4,
+    generation: '1',
+    leaseUntil,
+    capability: cap,
+  });
+  assert.equal(legacy.leaseRemainingMs, undefined);
+  assert.equal(Object.isFrozen(legacy), true);
+
+  const sampled = new AdjudicationClaimGrant({
+    gameId: VALID_UUID_1,
+    operationId: VALID_UUID_2,
+    claimId: VALID_UUID_3,
+    executorId: VALID_UUID_4,
+    generation: '1',
+    leaseUntil,
+    leaseRemainingMs: 12_345,
+    capability: cap,
+  });
+  assert.equal(sampled.leaseRemainingMs, 12_345);
+  assert.equal(Object.isFrozen(sampled), true);
+  assert.throws(() => {
+    (sampled as { leaseRemainingMs?: number }).leaseRemainingMs = 99_999;
+  }, TypeError);
+
+  const jsonStr = JSON.stringify(sampled);
+  assert.match(jsonStr, /"leaseRemainingMs":12345/);
+  assert.match(jsonStr, /"capability":"\[REDACTED\]"/);
+  assert.doesNotMatch(jsonStr, new RegExp(cap.toString('hex')));
+  assert.match(inspect(sampled), /leaseRemainingMs:\s*12345/);
+});
+
+test('claim, recovery, and renewal populate DB-derived leaseRemainingMs from the same transaction clock_timestamp sample', async () => {
+  const intent = PgAdjudicationStore.newClaimIntent();
+  const dbTimeBase = Date.UTC(2035, 0, 1, 0, 0, 0); // Far ahead of local wall clock
+  const baseRow: AdjudicationDbRow = {
+    game_id: VALID_UUID_1,
+    operation_id: VALID_UUID_2,
+    base_revision: 0,
+    started_seq: 1,
+    started_type: 'AdjudicationStarted',
+    started_version: 1,
+    started_payload: {},
+    prepared: {} as unknown as PreparedOperation,
+    accepted_at: '1000',
+    rules_version: 'standard@1.0.0',
+    clock_policy: null,
+    original_clock: { turnStartedAt: null, remaining: { w: 180_000, b: 180_000 } },
+    thinking_elapsed_at_a: '0',
+    original_no_show_at: null,
+    remaining_no_show_time_at_a: null,
+    original_basis: null,
+    execution_state: 'proving',
+    generation: '0',
+    claim_id: null,
+    executor_id: null,
+    capability_hash: null,
+    lease_until: null,
+    start_permit_xact_id: '100',
+    start_permit_consumed: false,
+    settlement_batch: null,
+    settlement_receipt: null,
+    final_seq: null,
+    stopped_clock: null,
+    is_current_stop: false,
+    completed_generation: null,
+    completed_claim_id: null,
+    completed_executor_id: null,
+    completed_capability_hash: null,
+  };
+
+  // Fresh writeClaim sets leaseRemainingMs === leaseMs
+  const fakeClient = {
+    query: async () => ({ rows: [], rowCount: 1 }),
+  } as unknown as import('pg').PoolClient;
+  const fresh = await writeClaim(
+    fakeClient,
+    baseRow,
+    { gameId: VALID_UUID_1, operationId: VALID_UUID_2, executorId: VALID_UUID_4, expectedGeneration: '0', leaseMs: 10_000, intent },
+    new Date(dbTimeBase),
+  );
+  assert.equal(fresh.leaseUntil.getTime(), dbTimeBase + 10_000);
+  assert.equal(fresh.leaseRemainingMs, 10_000);
+
+  // Recovered claim computes remaining duration from DB row.lease_until - transaction now (not another full leaseMs)
+  const committedRow: AdjudicationDbRow = {
+    ...baseRow,
+    generation: '1',
+    claim_id: intent.claimId,
+    executor_id: VALID_UUID_4,
+    capability_hash: sha256(intent.capability),
+    lease_until: new Date(dbTimeBase + 10_000),
+  };
+  const recovered = recoverClaim(
+    committedRow,
+    { gameId: VALID_UUID_1, operationId: VALID_UUID_2, executorId: VALID_UUID_4, expectedGeneration: '0', leaseMs: 10_000, intent },
+    new Date(dbTimeBase + 6_250),
+  );
+  assert.ok(recovered);
+  assert.equal(recovered.leaseUntil.getTime(), dbTimeBase + 10_000);
+  assert.equal(recovered.leaseRemainingMs, 3_750);
+
+  // Store-level claimAdjudication and renewAdjudication use databaseNow in the same locked transaction
+  let currentDbNow = new Date(dbTimeBase);
+  let storedRow: AdjudicationDbRow = { ...baseRow };
+  const fakePool = {
+    connect: async () => ({
+      release: () => {},
+      query: async (sql: string, params: unknown[] = []) => {
+        if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') return { rows: [] };
+        if (sql.includes('transaction_isolation')) return { rows: [{ transaction_isolation: 'read committed' }] };
+        if (sql.includes('pg_advisory_xact_lock')) return { rows: [] };
+        if (sql.includes('FROM game_adjudications')) return { rows: [storedRow] };
+        if (sql.includes('max(seq)')) return { rows: [{ head: 1 }] };
+        if (sql.includes('clock_timestamp()')) return { rows: [{ now: currentDbNow }] };
+        if (sql.includes('SET generation = $3')) {
+          storedRow = {
+            ...storedRow,
+            generation: String(params[2]),
+            claim_id: String(params[3]),
+            executor_id: String(params[4]),
+            capability_hash: params[5] as Buffer,
+            lease_until: params[6] as Date,
+          };
+          return { rows: [], rowCount: 1 };
+        }
+        if (sql.includes('SET lease_until = $3')) {
+          storedRow = { ...storedRow, lease_until: params[2] as Date };
+          return { rows: [], rowCount: 1 };
+        }
+        throw new Error(`Unexpected query: ${sql}`);
+      },
+    }),
+  } as unknown as import('pg').Pool;
+
+  const store = new PgAdjudicationStore(fakePool);
+  const claimed = await store.claimAdjudication({
+    gameId: VALID_UUID_1,
+    operationId: VALID_UUID_2,
+    executorId: VALID_UUID_4,
+    expectedGeneration: '0',
+    leaseMs: 10_000,
+    intent,
+  });
+  assert.equal(claimed.leaseRemainingMs, 10_000);
+
+  // Replay at +4s returns 6s remaining
+  currentDbNow = new Date(dbTimeBase + 4_000);
+  const replayed = await store.claimAdjudication({
+    gameId: VALID_UUID_1,
+    operationId: VALID_UUID_2,
+    executorId: VALID_UUID_4,
+    expectedGeneration: '0',
+    leaseMs: 10_000,
+    intent,
+  });
+  assert.equal(replayed.leaseRemainingMs, 6_000);
+
+  // Renew at +5s extends by 8s -> leaseUntil = dbTimeBase + 13s, remaining = 8s
+  currentDbNow = new Date(dbTimeBase + 5_000);
+  const renewed = await store.renewAdjudication({ grant: replayed, extensionMs: 8_000 });
+  assert.equal(renewed.leaseUntil.getTime(), dbTimeBase + 13_000);
+  assert.equal(renewed.leaseRemainingMs, 8_000);
+
+  // Non-shortening renewal with smaller extensionMs keeps existing leaseUntil (dbTimeBase + 13s) -> remaining at +6s is 7s
+  currentDbNow = new Date(dbTimeBase + 6_000);
+  const nonShortened = await store.renewAdjudication({ grant: renewed, extensionMs: 2_000 });
+  assert.equal(nonShortened.leaseUntil.getTime(), dbTimeBase + 13_000);
+  assert.equal(nonShortened.leaseRemainingMs, 7_000);
 });
 
 test('typed adjudication persistence errors inherit from PersistenceError', () => {

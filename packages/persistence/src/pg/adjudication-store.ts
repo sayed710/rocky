@@ -338,6 +338,7 @@ export class PgAdjudicationStore {
         executorId: grant.executorId,
         generation: grant.generation,
         leaseUntil,
+        leaseRemainingMs: Math.max(0, leaseUntil.getTime() - now.getTime()),
         capability: grant.capabilityForQuery(),
       });
     });
