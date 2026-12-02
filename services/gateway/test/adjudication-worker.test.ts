@@ -147,7 +147,14 @@ class FakeStore implements AdjudicationWorkStore {
 
 function harness(configure?: (store: FakeStore) => void, failPublishes: Array<AdjudicationChange['kind']> = []) {
   const clock = { now: 1_000_000 };
+  const mono = { now: 0 };
   const store = new FakeStore(clock);
+  const origStep = store.stepProofJob.bind(store);
+  store.stepProofJob = (opId: string, budget: number) => {
+    const res = origStep(opId, budget);
+    mono.now += 10_000;
+    return res;
+  };
   configure?.(store);
   const published: AdjudicationChange[] = [];
   const attempts: AdjudicationChange[] = [];
@@ -158,6 +165,7 @@ function harness(configure?: (store: FakeStore) => void, failPublishes: Array<Ad
     executorId: EXECUTOR,
     leaseMs: 30_000,
     sliceBudget: 500,
+    proofSliceMs: 1_000_000,
     publish: async (change) => {
       attempts.push(change);
       const fail = failPublishes.indexOf(change.kind);
@@ -169,7 +177,7 @@ function harness(configure?: (store: FakeStore) => void, failPublishes: Array<Ad
       // Publication of a stopped settlement makes its stop releasable on the same pass.
       if (change.kind === 'released') store.stops = [];
     },
-    monotonic: () => 0,
+    monotonic: () => mono.now,
     newIntent: () => {
       const intent = { claimId: `018f2780-0000-7000-8000-${String(++n).padStart(12, '0')}`, capability: Buffer.alloc(32, n) };
       intents.push(intent);
@@ -184,7 +192,7 @@ function harness(configure?: (store: FakeStore) => void, failPublishes: Array<Ad
     store.stops = [{ gameId: GAME, stopOperationId: OP }];
     return receipt;
   };
-  return { clock, store, published, attempts, intents, worker };
+  return { clock, mono, store, published, attempts, intents, worker };
 }
 
 test('claims, proves in slices, settles at now, publishes, then releases the published stop', async () => {
@@ -227,6 +235,7 @@ test('a proof slice yields at half the remaining lease and skips settlement if a
     assert.equal(shouldYield(), true);
     assert.ok(clock.now < store.leaseUntil);
     clock.now = store.leaseUntil + 1;
+    mono = 1_001;
     return step('ready');
   };
   const worker = new AdjudicationWorker({
@@ -289,13 +298,14 @@ test('a retained evaluation is settled as it was, without proving again', async 
 });
 
 test('a failed settlement publication is retried, and the stop waits for it', async () => {
-  const { store, published, attempts, worker } = harness(undefined, ['settled']);
+  const { store, published, attempts, worker, mono } = harness(undefined, ['settled']);
   const first = await worker.runPass();
   assert.equal(first.settled, 1);
   assert.equal(first.released, 0, 'not released over an unpublished settlement');
   assert.deepEqual(store.releaseQueries.at(-1)!.exclude, [GAME], 'the blocked game is excluded before the page limit');
   assert.equal(worker.unpublishedCount, 1);
   assert.equal(published.length, 0);
+  mono.now += 500;
   const second = await worker.runPass();
   assert.deepEqual(published.map((c) => c.kind), ['settled', 'released']);
   assert.equal(second.released, 1);
@@ -305,10 +315,11 @@ test('a failed settlement publication is retried, and the stop waits for it', as
 });
 
 test('a failed release publication is retried on the next pass', async () => {
-  const { published, worker } = harness(undefined, ['released']);
+  const { published, worker, mono } = harness(undefined, ['released']);
   await worker.runPass();
   assert.deepEqual(published.map((c) => c.kind), ['settled']);
   assert.equal(worker.unpublishedCount, 1);
+  mono.now += 500;
   await worker.runPass();
   assert.deepEqual(published.map((c) => c.kind), ['settled', 'released']);
   assert.equal(worker.unpublishedCount, 0);
@@ -493,10 +504,11 @@ test('a terminal settlement is not released', async () => {
 });
 
 test('no immediate release over an undelivered notice; the sweep releases after it is delivered', async () => {
-  const { store, published, worker } = harness((s) => { s.completion = 'stopped'; }, ['settled']);
+  const { store, published, worker, mono } = harness((s) => { s.completion = 'stopped'; }, ['settled']);
   const first = await worker.runPass();
   assert.equal(first.released, 0);
   assert.deepEqual(store.releases, [], 'players must hear of the settlement first');
+  mono.now += 500;
   const second = await worker.runPass();
   assert.equal(second.released, 1);
   assert.deepEqual(published.map((c) => c.kind), ['settled', 'released']);
@@ -561,7 +573,7 @@ test('a definitive release conflict abandons that attempt only', async () => {
 
 test('an uncertain immediate release survives stop/start and failed release publication before a newer settlement notice can publish', async () => {
   const OP_2 = '018f2780-0000-7000-8000-000000000012';
-  const { store, published, worker, clock } = harness(
+  const { store, published, worker, clock, mono } = harness(
     (s) => {
       s.completion = 'stopped';
       s.releaseLostReplies = 1;
@@ -600,6 +612,7 @@ test('an uncertain immediate release survives stop/start and failed release publ
     assert.equal(third.released, 1);
     assert.deepEqual(describePublished(), [`settled:${OP}`]);
 
+    mono.now += 500;
     await worker.runPass();
     assert.deepEqual(describePublished(), [
       `settled:${OP}`,
@@ -736,13 +749,14 @@ test('manual runPass schedules background lease renewal before expiry and stop c
   mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   let worker: AdjudicationWorker | undefined;
   try {
+    const t0 = Date.now();
     const clock = { get now() { return Date.now(); } };
     const store = new FakeStore(clock);
     const originalLeaseUntil = Date.now() + 1_000;
     store.leaseUntil = originalLeaseUntil;
     let mono = 0;
     store.stepProofJob = (_op: string, budget: number) => {
-      if (budget > 0) mono += 100;
+      if (budget > 0) mono += 1;
       return step('active');
     };
 
@@ -752,7 +766,7 @@ test('manual runPass schedules background lease renewal before expiry and stop c
       leaseMs: 1_000,
       proofSliceMs: 50,
       publish: async () => {},
-      monotonic: () => mono,
+      monotonic: () => mono + (Date.now() - t0),
       now: () => Date.now(),
     });
 
@@ -835,6 +849,7 @@ test('error backoff with held leases renews leases before delay and bounds backo
   mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   let worker: AdjudicationWorker | undefined;
   try {
+    const t0 = Date.now();
     const clock = { get now() { return Date.now(); } };
     const store = new FakeStore(clock);
     store.leaseUntil = Date.now() + 10_000;
@@ -851,7 +866,7 @@ test('error backoff with held leases renews leases before delay and bounds backo
       maxBackoffMs: 30_000,
       proofSliceMs: 50,
       publish: async () => {},
-      monotonic: () => mono,
+      monotonic: () => mono + (Date.now() - t0),
       now: () => Date.now(),
     });
 
@@ -884,6 +899,7 @@ test('error backoff with held leases renews leases before delay and bounds backo
 
 test('per-game notice FIFO queue preserves strict order across failures and new notices, drains sequentially, and blocks release until empty', async () => {
   const clock = { now: 1_000_000 };
+  let mono = 0;
   const store = new FakeStore(clock);
   store.completion = 'stopped';
   const GAME1 = '018f2780-0000-7000-8000-000000000001';
@@ -916,6 +932,7 @@ test('per-game notice FIFO queue preserves strict order across failures and new 
       }
       published.push(change);
     },
+    monotonic: () => mono,
     now: () => clock.now,
     concurrency: 1,
   });
@@ -949,8 +966,9 @@ test('per-game notice FIFO queue preserves strict order across failures and new 
     { gameId: GAME2, kind: 'released' },
   ]);
 
-  // Step 3: Restore delivery for GAME1
+  // Step 3: Restore delivery for GAME1 and advance monotonic clock past backoff
   failGame1 = false;
+  mono += 500;
   // Pass 3: flush drains GAME1's older RELEASE first, then SETTLED second!
   // Then sweep releases OP1_NEW!
   const pass3 = await worker.runPass();
@@ -1216,6 +1234,7 @@ test('held slices create proof job exactly once, retain progress across slices, 
 test('coordinated renewal renews held jobs while waiting behind a slow lane, preserving progress under strict short leases', async () => {
   mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   try {
+    const t0 = Date.now();
     const clock = { get now() { return Date.now(); } };
     const store = new FakeStore(clock);
     const JOB_A = '018f2780-0000-7000-8000-0000000000a1';
@@ -1229,7 +1248,7 @@ test('coordinated renewal renews held jobs while waiting behind a slow lane, pre
     ];
     let mono = 0;
     store.stepProofJob = (_op: string, budget: number) => {
-      if (budget > 0) mono += 100;
+      if (budget > 0) mono += 1;
       return step('active');
     };
 
@@ -1240,7 +1259,7 @@ test('coordinated renewal renews held jobs while waiting behind a slow lane, pre
       concurrency: 1,
       proofSliceMs: 50,
       publish: async () => {},
-      monotonic: () => mono,
+      monotonic: () => mono + (Date.now() - t0),
       now: () => Date.now(),
     });
 
@@ -1276,6 +1295,7 @@ test('stop() awaits in-flight renewal IO, and no further renewal or step happens
   mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   let worker: AdjudicationWorker | undefined;
   try {
+    const t0 = Date.now();
     const clock = { get now() { return Date.now(); } };
     const store = new FakeStore(clock);
     const JOB_A = '018f2780-0000-7000-8000-0000000000a1';
@@ -1314,9 +1334,9 @@ test('stop() awaits in-flight renewal IO, and no further renewal or step happens
       executorId: EXECUTOR,
       leaseMs: 10_000,
       concurrency: 1,
-      proofSliceMs: 50,
+      proofSliceMs: 1,
       publish: async () => {},
-      monotonic: () => mono,
+      monotonic: () => mono + (Date.now() - t0),
       now: () => Date.now(),
     });
 
@@ -1375,6 +1395,7 @@ test('background conflict cleanup drops held job and waiting lane skips without 
   mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   let worker: AdjudicationWorker | undefined;
   try {
+    const t0 = Date.now();
     const clock = { get now() { return Date.now(); } };
     const store = new FakeStore(clock);
     const JOB_A = '018f2780-0000-7000-8000-0000000000a1';
@@ -1387,7 +1408,7 @@ test('background conflict cleanup drops held job and waiting lane skips without 
     ];
     let mono = 0;
     store.stepProofJob = (_op: string, budget: number) => {
-      if (budget > 0) mono += 100;
+      if (budget > 0) mono += 1;
       return step('active');
     };
 
@@ -1396,9 +1417,9 @@ test('background conflict cleanup drops held job and waiting lane skips without 
       executorId: EXECUTOR,
       leaseMs: 10_000,
       concurrency: 1,
-      proofSliceMs: 50,
+      proofSliceMs: 1,
       publish: async () => {},
-      monotonic: () => mono,
+      monotonic: () => mono + (Date.now() - t0),
       now: () => Date.now(),
     });
 
@@ -1449,6 +1470,7 @@ test('stalled renewal on one held job does not block renewals or subsequent cycl
     resolveJobA = res;
   });
   try {
+    const t0 = Date.now();
     const clock = { get now() { return Date.now(); } };
     const store = new FakeStore(clock);
     const JOB_A = '018f2780-0000-7000-8000-0000000000a1';
@@ -1491,9 +1513,9 @@ test('stalled renewal on one held job does not block renewals or subsequent cycl
       executorId: EXECUTOR,
       leaseMs: 10_000,
       concurrency: 1,
-      proofSliceMs: 50,
+      proofSliceMs: 1,
       publish: async () => {},
-      monotonic: () => mono,
+      monotonic: () => mono + (Date.now() - t0),
       now: () => Date.now(),
     });
 
@@ -1559,6 +1581,7 @@ test('late stale conflict and late stale expired transient failure preserve repl
   let rejectRenewalA: ((err: Error) => void) | undefined;
   let rejectRenewalB: ((err: Error) => void) | undefined;
   try {
+    const t0 = Date.now();
     const clock = { get now() { return Date.now(); } };
     const store = new FakeStore(clock);
     const JOB_OP = '018f2780-0000-7000-8000-0000000000a1';
@@ -1573,7 +1596,7 @@ test('late stale conflict and late stale expired transient failure preserve repl
       concurrency: 1,
       proofSliceMs: 50,
       publish: async () => {},
-      monotonic: () => mono,
+      monotonic: () => mono + (Date.now() - t0),
       now: () => Date.now(),
     });
     worker.start();
@@ -1617,7 +1640,7 @@ test('late stale conflict and late stale expired transient failure preserve repl
     store.leaseUntil = Date.now() + 10_000;
     store.claimable = [{ gameId: GAME, operationId: JOB_OP, generation: '1' }];
     store.stepProofJob = (_op: string, budget: number) => {
-      if (budget > 0) mono += 100;
+      if (budget > 0) mono += 1;
       return step('active');
     };
 
@@ -1678,7 +1701,7 @@ test('late stale conflict and late stale expired transient failure preserve repl
     store.leaseUntil = Date.now() + 10_000;
     store.claimable = [{ gameId: GAME, operationId: JOB_OP, generation: '3' }];
     store.stepProofJob = (_op: string, budget: number) => {
-      if (budget > 0) mono += 100;
+      if (budget > 0) mono += 1;
       return step('active');
     };
     mock.timers.tick(100);
@@ -1725,6 +1748,7 @@ test('transient outage has bounded attempts across a long mock-time window and n
     resolveStalledIO = resolve;
   });
   try {
+    const t0 = Date.now();
     const clock = { get now() { return Date.now(); } };
     const store = new FakeStore(clock);
     const JOB_HEALTHY = '018f2780-0000-7000-8000-0000000000a1';
@@ -1737,7 +1761,7 @@ test('transient outage has bounded attempts across a long mock-time window and n
       { gameId: GAME, operationId: JOB_FAILING, generation: '0' },
     ];
     store.stepProofJob = (_op: string, budget: number) => {
-      if (budget > 0) mono += 100;
+      if (budget > 0) mono += 1;
       return step('active');
     };
 
@@ -1769,9 +1793,9 @@ test('transient outage has bounded attempts across a long mock-time window and n
       executorId: EXECUTOR,
       leaseMs: 10_000,
       concurrency: 1,
-      proofSliceMs: 50,
+      proofSliceMs: 1,
       publish: async () => {},
-      monotonic: () => mono,
+      monotonic: () => mono + (Date.now() - t0),
       now: () => Date.now(),
     });
 
@@ -1812,6 +1836,7 @@ test('transient outage has bounded attempts across a long mock-time window and n
     pauseFailingIO = true;
     store.claimable = [{ gameId: GAME, operationId: JOB_FAILING, generation: '1' }];
     mock.timers.tick(0);
+    await pumpUntil(() => store.claims.some((c) => c.operationId === JOB_FAILING && c.expectedGeneration === '1'));
     mock.timers.tick(5_000);
     const attemptsBeforeStop = jobBAttempts;
     await pumpUntil(() => jobBAttempts > attemptsBeforeStop);
@@ -1840,6 +1865,7 @@ test('foreground continuation retains live proof progress through transient rene
   mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   let worker: AdjudicationWorker | undefined;
   try {
+    const t0 = Date.now();
     const clock = { get now() { return Date.now(); } };
     const store = new FakeStore(clock);
     const JOB_OP = '018f2780-0000-7000-8000-0000000000a1';
@@ -1879,7 +1905,7 @@ test('foreground continuation retains live proof progress through transient rene
       concurrency: 1,
       proofSliceMs: 50,
       publish: async () => {},
-      monotonic: () => mono,
+      monotonic: () => mono + (Date.now() - t0),
       now: () => Date.now(),
     });
 
@@ -1935,6 +1961,7 @@ test('short 10ms leases renew strictly before expiry across multiple intervals, 
     resolveJobA = resolve;
   });
   try {
+    const t0 = Date.now();
     const clock = { get now() { return Date.now(); } };
     const store = new FakeStore(clock);
     const JOB_A = '018f2780-0000-7000-8000-0000000000a1';
@@ -1949,7 +1976,7 @@ test('short 10ms leases renew strictly before expiry across multiple intervals, 
     ];
     store.stepProofJob = (op: string, budget: number) => {
       if (budget > 0) {
-        mono += 10;
+        mono += 2;
         if (op === JOB_B) jobBSlices += 1;
       }
       return step('active');
@@ -1982,7 +2009,7 @@ test('short 10ms leases renew strictly before expiry across multiple intervals, 
       concurrency: 1,
       proofSliceMs: 2,
       publish: async () => {},
-      monotonic: () => mono,
+      monotonic: () => mono + (Date.now() - t0),
       now: () => Date.now(),
     });
 
@@ -2067,6 +2094,7 @@ test('non-async publish callback throwing synchronously on first delivery retrie
       return Promise.resolve();
     };
 
+    let mono = 0;
     worker = new AdjudicationWorker({
       store,
       executorId: EXECUTOR,
@@ -2074,6 +2102,7 @@ test('non-async publish callback throwing synchronously on first delivery retrie
       pollMs: 100,
       concurrency: 1,
       publish: publishCallback,
+      monotonic: () => mono,
       now: () => Date.now(),
     });
 
@@ -2085,6 +2114,7 @@ test('non-async publish callback throwing synchronously on first delivery retrie
     assert.equal(published.length, 0, 'notice not delivered due to synchronous publish error');
     assert.equal(store.releases.length, 0, 'clock release blocked while notice is unpublished');
 
+    mono += 200;
     // Pass 2: Retry flushes OP notice first, and clock release occurs only after delivery.
     const pass2 = await worker.runPass();
     assert.equal(pass2.settled, 0, 'no new operations settled in pass 2');
@@ -2338,6 +2368,7 @@ test('manual stop during awaited claim or renew waits for in-flight pass IO, hal
 
       // Advance clock so renewal is due
       clock.now += 6_000;
+      mono += 6_000;
 
       const origRenew = store.renewAdjudication.bind(store);
       store.renewAdjudication = async (params) => {
@@ -3422,6 +3453,7 @@ test('a hung publisher retries the same head after restart and ignores old compl
   const OTHER_OP = '018f2780-0000-7000-8000-0000000000a2';
   const OP_2 = '018f2780-0000-7000-8000-000000000012';
   const clock = { now: 1_000_000 };
+  let mono = 0;
   const store = new FakeStore(clock);
   store.completion = 'terminal';
   store.claimable = [
@@ -3461,6 +3493,7 @@ test('a hung publisher retries the same head after restart and ignores old compl
         gameCompletedOps.push(opId);
       }
     },
+    monotonic: () => mono,
     now: () => clock.now,
   });
 
@@ -3518,8 +3551,8 @@ test('a hung publisher retries the same head after restart and ignores old compl
     await worker.stop();
     worker.start();
 
-    // Advance fake injected clock by 1_000 and explicitly run pass3 while original barrier still unresolved.
-    clock.now += 1_000;
+    // Advance injected monotonic clock by 1_000 and explicitly run pass3 while original barrier still unresolved.
+    mono += 1_000;
     const pass3 = await worker.runPass();
     assert.equal(pass3.settled, 0);
     assert.equal(pass3.failed, 0);
@@ -3547,5 +3580,831 @@ test('a hung publisher retries the same head after restart and ignores old compl
     } finally {
       mock.timers.reset();
     }
+  }
+});
+
+test('sync throw and rejected publish promise retain same FIFO head, apply capped exponential backoff, and reset on delivery', async () => {
+  const OP_1 = '018f2780-0000-7000-8000-000000000e01';
+  const OP_2 = '018f2780-0000-7000-8000-000000000e02';
+  const OP_3 = '018f2780-0000-7000-8000-000000000e03';
+  const clock = { now: 1_000_000 };
+  let mono = 0;
+  const store = new FakeStore(clock);
+  store.completion = 'terminal';
+  store.claimable = [{ gameId: GAME, operationId: OP_1, generation: '0' }];
+  store.stepProofJob = () => step('ready');
+
+  const modes: Array<'sync-throw' | 'reject' | 'ok'> = ['sync-throw', 'reject', 'reject', 'reject', 'ok', 'ok', 'reject', 'ok'];
+  const invokedOps: string[] = [];
+  const deliveredOps: string[] = [];
+
+  const worker = new AdjudicationWorker({
+    store,
+    executorId: EXECUTOR,
+    pollMs: 100,
+    maxBackoffMs: 500,
+    publish: (change) => {
+      assert.equal(change.kind, 'settled');
+      invokedOps.push(change.receipt.operationId);
+      const mode = modes.shift() ?? 'ok';
+      if (mode === 'sync-throw') {
+        throw new Error('sync publish failure');
+      }
+      if (mode === 'reject') {
+        return Promise.reject(new Error('async publish rejection'));
+      }
+      deliveredOps.push(change.receipt.operationId);
+      return Promise.resolve();
+    },
+    now: () => clock.now,
+    monotonic: () => mono,
+  });
+
+  // Pass 1: OP_1 settles, publish throws synchronously -> retryCount=1, retryAtMono=mono+200
+  const pass1 = await worker.runPass();
+  assert.equal(pass1.settled, 1);
+  assert.equal(worker.unpublishedCount, 1);
+  assert.deepEqual(invokedOps, [OP_1]);
+
+  // Queue OP_2 behind OP_1 while backed off; immediate pass before retryAtMono must not retry OP_1 or bypass to OP_2
+  store.claimable = [{ gameId: GAME, operationId: OP_2, generation: '1' }];
+  mono += 199;
+  const pass2 = await worker.runPass();
+  assert.equal(pass2.settled, 1);
+  assert.equal(worker.unpublishedCount, 2);
+  assert.deepEqual(invokedOps, [OP_1], 'backed-off FIFO head is neither retried early nor bypassed by OP_2');
+
+  // At +200ms (due), OP_1 retries and rejects asynchronously -> retryCount=2, retryAtMono=mono+400
+  mono += 1;
+  await worker.runPass();
+  assert.deepEqual(invokedOps, [OP_1, OP_1]);
+  assert.deepEqual(deliveredOps, []);
+
+  // Before +400ms, no retry
+  mono += 399;
+  await worker.runPass();
+  assert.deepEqual(invokedOps, [OP_1, OP_1]);
+
+  // At +400ms, OP_1 retries and rejects -> retryCount=3, delay capped at maxBackoffMs (500, not 800)
+  mono += 1;
+  await worker.runPass();
+  assert.deepEqual(invokedOps, [OP_1, OP_1, OP_1]);
+
+  // Verify cap at 500ms (not 800ms): at +499ms no retry, at +500ms retries
+  mono += 499;
+  await worker.runPass();
+  assert.deepEqual(invokedOps, [OP_1, OP_1, OP_1]);
+  mono += 1;
+  await worker.runPass();
+  assert.deepEqual(invokedOps, [OP_1, OP_1, OP_1, OP_1]);
+
+  // At +500ms, OP_1 succeeds and OP_2 drains immediately behind it in strict FIFO order
+  mono += 500;
+  await worker.runPass();
+  assert.deepEqual(deliveredOps, [OP_1, OP_2]);
+  assert.equal(worker.unpublishedCount, 0);
+
+  // Backoff reset check: a fresh failure on OP_3 starts back at 200ms (retryCount=1), not capped 500ms
+  store.claimable = [{ gameId: GAME, operationId: OP_3, generation: '2' }];
+  await worker.runPass();
+  assert.deepEqual(invokedOps.slice(-1), [OP_3]);
+  assert.equal(worker.unpublishedCount, 1);
+
+  mono += 199;
+  await worker.runPass();
+  assert.equal(worker.unpublishedCount, 1, 'not retried at +199ms');
+
+  mono += 1;
+  await worker.runPass();
+  assert.deepEqual(deliveredOps, [OP_1, OP_2, OP_3], 'retried at +200ms after backoff reset');
+  assert.equal(worker.unpublishedCount, 0);
+});
+
+test('publication backoff uses monotonic time across forward and backward wall jumps, expires cleanly, and resets on delivery', async () => {
+  // Part A: Backward wall jump cannot stall FIFO head or block clock release past monotonic backoff
+  {
+    const OP_1 = '018f2780-0000-7000-8000-000000000f01';
+    const OP_2 = '018f2780-0000-7000-8000-000000000f02';
+    const clock = { now: 1_000_000 };
+    let mono = 0;
+    const store = new FakeStore(clock);
+    store.completion = 'stopped';
+    store.claimable = [{ gameId: GAME, operationId: OP_1, generation: '0' }];
+    store.stops = [];
+    store.stepProofJob = () => step('ready');
+    const origSettle = store.settleAdjudication.bind(store);
+    store.settleAdjudication = async (params) => {
+      const receipt = await origSettle(params);
+      if (params.operationId === OP_1) {
+        store.stops = [{ gameId: params.gameId, stopOperationId: params.operationId }];
+      }
+      return receipt;
+    };
+
+    let rejectOnce = true;
+    const published: AdjudicationChange[] = [];
+    const worker = new AdjudicationWorker({
+      store,
+      executorId: EXECUTOR,
+      pollMs: 100,
+      maxBackoffMs: 500,
+      publish: (change) => {
+        if (rejectOnce) {
+          rejectOnce = false;
+          return Promise.reject(new Error('transient reject'));
+        }
+        published.push(change);
+        if (change.kind === 'released') store.stops = [];
+        return Promise.resolve();
+      },
+      monotonic: () => mono,
+      now: () => clock.now,
+    });
+
+    const pass1 = await worker.runPass();
+    assert.equal(pass1.settled, 1);
+    assert.equal(pass1.released, 0, 'release blocked while OP_1 settlement notice unpublished');
+    assert.equal(worker.unpublishedCount, 1);
+    assert.equal(store.releases.length, 0);
+
+    // Queue OP_2 behind OP_1, jump wall clock backward by 1_000_000ms, and advance monotonic time by exact 200ms backoff
+    store.claimable = [{ gameId: GAME, operationId: OP_2, generation: '1' }];
+    store.completion = 'terminal';
+    clock.now -= 1_000_000;
+    mono += 200;
+
+    const pass2 = await worker.runPass();
+    assert.equal(pass2.settled, 1);
+    assert.equal(pass2.released, 1, 'OP_1 drained and released despite 1_000s backward wall jump');
+    assert.equal(worker.unpublishedCount, 0);
+    assert.equal(store.releases.length, 1);
+    assert.deepEqual(
+      published.map((c) => (c.kind === 'settled' ? `settled:${c.receipt.operationId}` : `released:${c.receipt.releaseRequestId}`)),
+      [`settled:${OP_1}`, `settled:${OP_2}`, `released:${stopReleaseRequestId(OP_1)}`],
+    );
+  }
+
+  // Part B: Forward wall jump cannot trigger premature retry before monotonic backoff elapses; resets on delivery
+  {
+    const OP_1 = '018f2780-0000-7000-8000-000000000f03';
+    const OP_2 = '018f2780-0000-7000-8000-000000000f04';
+    const clock = { now: 1_000_000 };
+    let mono = 0;
+    const store = new FakeStore(clock);
+    store.completion = 'terminal';
+    store.claimable = [{ gameId: GAME, operationId: OP_1, generation: '0' }];
+    store.stepProofJob = () => step('ready');
+
+    const modes: Array<'sync-throw' | 'ok' | 'reject' | 'ok2'> = ['sync-throw', 'ok', 'reject', 'ok2'];
+    const invokedOps: string[] = [];
+    const deliveredOps: string[] = [];
+    const worker = new AdjudicationWorker({
+      store,
+      executorId: EXECUTOR,
+      pollMs: 100,
+      maxBackoffMs: 500,
+      publish: (change) => {
+        assert.equal(change.kind, 'settled');
+        invokedOps.push(change.receipt.operationId);
+        const mode = modes.shift() ?? 'ok';
+        if (mode === 'sync-throw') throw new Error('sync throw');
+        if (mode === 'reject') return Promise.reject(new Error('async reject'));
+        deliveredOps.push(change.receipt.operationId);
+        return Promise.resolve();
+      },
+      monotonic: () => mono,
+      now: () => clock.now,
+    });
+
+    await worker.runPass();
+    assert.deepEqual(invokedOps, [OP_1]);
+    assert.equal(worker.unpublishedCount, 1);
+
+    // Wall jumps forward 1_000_000ms while only 199ms monotonic time elapsed -> must NOT retry early
+    clock.now += 1_000_000;
+    mono += 199;
+    await worker.runPass();
+    assert.deepEqual(invokedOps, [OP_1], 'forward wall jump did not trigger premature retry at mono +199ms');
+    assert.equal(worker.unpublishedCount, 1);
+
+    // Advancing the final 1ms monotonic reaches 200ms backoff and delivers OP_1, resetting backoff
+    mono += 1;
+    await worker.runPass();
+    assert.deepEqual(deliveredOps, [OP_1]);
+    assert.equal(worker.unpublishedCount, 0);
+
+    // Next failure on OP_2 starts fresh at 200ms monotonic delay even with another wall jump
+    store.claimable = [{ gameId: GAME, operationId: OP_2, generation: '1' }];
+    await worker.runPass();
+    assert.deepEqual(invokedOps, [OP_1, OP_1, OP_2]);
+    assert.equal(worker.unpublishedCount, 1);
+
+    clock.now += 1_000_000;
+    mono += 199;
+    await worker.runPass();
+    assert.deepEqual(invokedOps, [OP_1, OP_1, OP_2], 'reset backoff not bypassed by forward wall jump');
+
+    mono += 1;
+    await worker.runPass();
+    assert.deepEqual(deliveredOps, [OP_1, OP_2]);
+    assert.equal(worker.unpublishedCount, 0);
+  }
+
+  // Part C: Timeout backoff also uses measured monotonic time across wall jumps
+  {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    let worker: AdjudicationWorker | undefined;
+    let pass1Promise: ReturnType<AdjudicationWorker['runPass']> | undefined;
+    const hungBarrier = createBarrier();
+    try {
+      const OP_1 = '018f2780-0000-7000-8000-000000000f05';
+      const clock = { now: 1_000_000 };
+      let mono = 0;
+      const store = new FakeStore(clock);
+      store.completion = 'terminal';
+      store.claimable = [{ gameId: GAME, operationId: OP_1, generation: '0' }];
+      store.stepProofJob = () => step('ready');
+
+      let attempt = 0;
+      const deliveredOps: string[] = [];
+      worker = new AdjudicationWorker({
+        store,
+        executorId: EXECUTOR,
+        pollMs: 100,
+        maxBackoffMs: 500,
+        publishWaitMs: 20,
+        publish: async (change) => {
+          attempt += 1;
+          if (attempt === 1) {
+            await hungBarrier.promise;
+            return;
+          }
+          if (change.kind === 'settled') deliveredOps.push(change.receipt.operationId);
+        },
+        monotonic: () => mono,
+        now: () => clock.now,
+      });
+
+      let pass1Done = false;
+      pass1Promise = worker.runPass().then((r) => {
+        pass1Done = true;
+        return r;
+      });
+      await pumpUntil(() => attempt === 1);
+      mock.timers.tick(20);
+      await pumpUntil(() => pass1Done);
+      await pass1Promise;
+      assert.equal(worker.unpublishedCount, 1);
+
+      // Forward wall jump with only 199ms monotonic elapsed must not retry timeout yet
+      clock.now += 1_000_000;
+      mono += 199;
+      await worker.runPass();
+      assert.equal(attempt, 1, 'timeout backoff did not retry early on forward wall jump');
+
+      // Reaches 200ms monotonic -> retries and succeeds
+      mono += 1;
+      await worker.runPass();
+      assert.equal(attempt, 2);
+      assert.deepEqual(deliveredOps, [OP_1]);
+      assert.equal(worker.unpublishedCount, 0);
+    } finally {
+      hungBarrier.resolve();
+      try { await pass1Promise; } catch {}
+      if (worker) await worker.stop();
+      mock.timers.reset();
+    }
+  }
+});
+
+test('gateway wall far ahead and far behind DB epoch still performs live proof, renews, and settles at normal now', async () => {
+  // Part A: Gateway wall 1 hour AHEAD of DB epoch
+  {
+    const dbNow = 1_000_000;
+    const clock = { now: dbNow + 3_600_000 };
+    let mono = 0;
+    const store = new FakeStore(clock);
+    store.completion = 'terminal';
+    let remainingSlices = 3;
+    store.stepProofJob = (_op, budget) => {
+      if (budget > 0) {
+        mono += 300;
+        remainingSlices -= 1;
+      }
+      return step(remainingSlices > 0 ? 'active' : 'ready');
+    };
+    store.claimAdjudication = async (params) => {
+      store.claims.push(params);
+      return new AdjudicationClaimGrant({
+        gameId: params.gameId,
+        operationId: params.operationId,
+        claimId: CLAIM,
+        executorId: params.executorId,
+        generation: '1',
+        leaseUntil: new Date(dbNow + params.leaseMs),
+        leaseRemainingMs: params.leaseMs,
+        capability: Buffer.alloc(32, 7),
+      });
+    };
+    store.renewAdjudication = async (params) => {
+      store.renewals.push(params);
+      return new AdjudicationClaimGrant({
+        gameId: params.grant.gameId,
+        operationId: params.grant.operationId,
+        claimId: params.grant.claimId,
+        executorId: params.grant.executorId,
+        generation: params.grant.generation,
+        leaseUntil: new Date(dbNow + mono + params.extensionMs),
+        leaseRemainingMs: params.extensionMs,
+        capability: params.grant.capabilityForQuery(),
+      });
+    };
+
+    const worker = new AdjudicationWorker({
+      store,
+      executorId: EXECUTOR,
+      leaseMs: 1_000,
+      proofSliceMs: 10_000,
+      publish: async () => {},
+      monotonic: () => mono,
+      now: () => clock.now,
+    });
+
+    const pass = await worker.runPass();
+    assert.equal(pass.settled, 1, 'live proof completes even with gateway wall 1h ahead of DB');
+    assert.ok(store.renewals.length >= 1, 'renewed based on monotonic deadline');
+    assert.equal(store.settles[0]!.resolutionAt, clock.now, 'game event at still uses normal now source');
+  }
+
+  // Part B: Gateway wall 1 hour BEHIND DB epoch (renews while live, expires when monotonic deadline lapses)
+  {
+    const dbNow = 10_000_000;
+    const clock = { now: dbNow - 3_600_000 };
+    let mono = 0;
+    const store = new FakeStore(clock);
+    store.completion = 'terminal';
+    let stepCount = 0;
+    store.stepProofJob = (_op, budget) => {
+      if (budget > 0) {
+        stepCount += 1;
+        mono += stepCount === 1 ? 600 : 1_200; // step 1 triggers renewal due (>500ms); step 2 exceeds 1000ms without renewal
+      }
+      return step(stepCount >= 2 ? 'ready' : 'active');
+    };
+    store.claimAdjudication = async (params) => {
+      store.claims.push(params);
+      return new AdjudicationClaimGrant({
+        gameId: params.gameId,
+        operationId: params.operationId,
+        claimId: CLAIM,
+        executorId: params.executorId,
+        generation: '1',
+        leaseUntil: new Date(dbNow + params.leaseMs),
+        leaseRemainingMs: params.leaseMs,
+        capability: Buffer.alloc(32, 7),
+      });
+    };
+    let renewCalls = 0;
+    store.renewAdjudication = async () => {
+      renewCalls += 1;
+      throw new Error('transient outage');
+    };
+
+    const worker = new AdjudicationWorker({
+      store,
+      executorId: EXECUTOR,
+      leaseMs: 1_000,
+      proofSliceMs: 10_000,
+      publish: async () => {},
+      monotonic: () => mono,
+      now: () => clock.now,
+    });
+
+    const pass = await worker.runPass();
+    assert.equal(renewCalls, 1, 'attempted renewal at half-lease despite gateway wall 1h behind DB');
+    assert.equal(pass.settled, 0, 'did not settle after monotonic lease expired despite gateway wall behind DB');
+    assert.equal(pass.skipped, 1);
+    assert.equal(store.settles.length, 0);
+  }
+});
+
+test('local wall clock jump forward or backward cannot extend or prematurely expire lease deadline', async () => {
+  // Part A: Wall clock jump BACKWARD cannot extend an expired monotonic lease
+  {
+    const clock = { now: 1_000_000 };
+    let mono = 0;
+    const store = new FakeStore(clock);
+    store.claimAdjudication = async (params) => {
+      store.claims.push(params);
+      return new AdjudicationClaimGrant({
+        gameId: params.gameId,
+        operationId: params.operationId,
+        claimId: CLAIM,
+        executorId: params.executorId,
+        generation: '1',
+        leaseUntil: new Date(clock.now + params.leaseMs),
+        leaseRemainingMs: params.leaseMs,
+        capability: Buffer.alloc(32, 7),
+      });
+    };
+    store.stepProofJob = (_op, budget) => {
+      if (budget === 0) return step('active');
+      clock.now -= 500_000; // Backward wall jump
+      mono += 1_001; // Monotonic deadline exceeded
+      return step('ready');
+    };
+
+    const worker = new AdjudicationWorker({
+      store,
+      executorId: EXECUTOR,
+      leaseMs: 1_000,
+      proofSliceMs: 10_000,
+      publish: async () => {},
+      monotonic: () => mono,
+      now: () => clock.now,
+    });
+
+    const pass = await worker.runPass();
+    assert.equal(pass.settled, 0);
+    assert.equal(pass.skipped, 1);
+    assert.equal(store.settles.length, 0, 'backward wall jump could not extend expired monotonic lease');
+  }
+
+  // Part B: Wall clock jump FORWARD cannot falsely expire a live monotonic lease
+  {
+    const clock = { now: 1_000_000 };
+    let mono = 0;
+    const store = new FakeStore(clock);
+    store.completion = 'terminal';
+    store.claimAdjudication = async (params) => {
+      store.claims.push(params);
+      return new AdjudicationClaimGrant({
+        gameId: params.gameId,
+        operationId: params.operationId,
+        claimId: CLAIM,
+        executorId: params.executorId,
+        generation: '1',
+        leaseUntil: new Date(clock.now + params.leaseMs),
+        leaseRemainingMs: params.leaseMs,
+        capability: Buffer.alloc(32, 7),
+      });
+    };
+    store.stepProofJob = (_op, budget) => {
+      if (budget === 0) return step('active');
+      clock.now += 500_000; // Forward wall jump far past leaseUntil
+      mono += 100; // Only 100ms of 1000ms monotonic lease elapsed
+      return step('ready');
+    };
+
+    const worker = new AdjudicationWorker({
+      store,
+      executorId: EXECUTOR,
+      leaseMs: 1_000,
+      proofSliceMs: 10_000,
+      publish: async () => {},
+      monotonic: () => mono,
+      now: () => clock.now,
+    });
+
+    const pass = await worker.runPass();
+    assert.equal(pass.settled, 1, 'forward wall jump could not falsely expire live monotonic lease');
+    assert.equal(store.settles[0]!.resolutionAt, 1_500_000);
+  }
+});
+
+test('delayed claim/renew replies and lost-response replay consume lease from request start and do not grant a full lease on replay', async () => {
+  // Scenario A: Delayed claim response consumes lease; full-lease delay skips before proof
+  {
+    const clock = { now: 1_000_000 };
+    let mono = 0;
+    const store = new FakeStore(clock);
+    store.claimAdjudication = async (params) => {
+      store.claims.push(params);
+      mono += 1_000; // Reply arrives after entire 1000ms lease elapsed
+      return new AdjudicationClaimGrant({
+        gameId: params.gameId,
+        operationId: params.operationId,
+        claimId: CLAIM,
+        executorId: params.executorId,
+        generation: '1',
+        leaseUntil: new Date(clock.now + params.leaseMs),
+        leaseRemainingMs: params.leaseMs,
+        capability: Buffer.alloc(32, 7),
+      });
+    };
+
+    const worker = new AdjudicationWorker({
+      store,
+      executorId: EXECUTOR,
+      leaseMs: 1_000,
+      publish: async () => {},
+      monotonic: () => mono,
+      now: () => clock.now,
+    });
+
+    const pass = await worker.runPass();
+    assert.equal(pass.skipped, 1);
+    assert.equal(store.calls.length, 0, 'expired delayed claim never creates or steps proof');
+    assert.equal(store.settles.length, 0);
+  }
+
+  // Scenario B: Lost-response claim replay uses DB-measured remaining lease anchored to replay request start
+  {
+    const clock = { now: 1_000_000 };
+    let mono = 0;
+    const store = new FakeStore(clock);
+    let claimAttempt = 0;
+    store.claimAdjudication = async (params) => {
+      claimAttempt += 1;
+      store.claims.push(params);
+      if (claimAttempt === 1) {
+        mono += 400; // Attempt 1 committed on DB at mono ~0, reply lost at mono=400
+        throw new Error('connection reset after commit');
+      }
+      // Replay starts at mono=400; DB sees 600ms remaining; reply delayed 200ms -> returns at mono=600
+      mono += 200;
+      return new AdjudicationClaimGrant({
+        gameId: params.gameId,
+        operationId: params.operationId,
+        claimId: params.intent.claimId,
+        executorId: params.executorId,
+        generation: '1',
+        leaseUntil: new Date(clock.now + 600),
+        leaseRemainingMs: 600,
+        capability: params.intent.capability,
+      });
+    };
+    let renewCalls = 0;
+    store.renewAdjudication = async (params) => {
+      renewCalls += 1;
+      store.renewals.push(params);
+      throw new Error('renew unavailable');
+    };
+    let stepCalls = 0;
+    store.stepProofJob = (_op, budget) => {
+      if (budget === 0) return step('active');
+      stepCalls += 1;
+      // Deadline is 400 + 600 = 1000 (not 400 + 1000 = 1400). Advance 400ms from 600 -> 1000 (expired!).
+      mono += 400;
+      return step('ready');
+    };
+
+    const worker = new AdjudicationWorker({
+      store,
+      executorId: EXECUTOR,
+      leaseMs: 1_000,
+      proofSliceMs: 10_000,
+      publish: async () => {},
+      monotonic: () => mono,
+      now: () => clock.now,
+    });
+
+    const pass = await worker.runPass();
+    assert.equal(store.claims.length, 2);
+    assert.equal(renewCalls, 1, 'remaining 400ms <= 500ms triggered renewal attempt');
+    assert.equal(stepCalls, 1);
+    assert.equal(pass.settled, 0, 'replay did not grant another full 1000ms lease');
+    assert.equal(pass.skipped, 1);
+    assert.equal(store.settles.length, 0);
+  }
+
+  // Scenario C: Delayed renewal reply consumes extension from renewal request start
+  {
+    const clock = { now: 1_000_000 };
+    let mono = 0;
+    const store = new FakeStore(clock);
+    store.claimAdjudication = async (params) => {
+      return new AdjudicationClaimGrant({
+        gameId: params.gameId,
+        operationId: params.operationId,
+        claimId: CLAIM,
+        executorId: params.executorId,
+        generation: '1',
+        leaseUntil: new Date(clock.now + params.leaseMs),
+        leaseRemainingMs: params.leaseMs,
+        capability: Buffer.alloc(32, 7),
+      });
+    };
+    store.renewAdjudication = async (params) => {
+      store.renewals.push(params);
+      mono += 400; // Renewal request started at mono=600, reply delayed until mono=1000 -> deadline=1600 (600ms left)
+      return new AdjudicationClaimGrant({
+        gameId: params.grant.gameId,
+        operationId: params.grant.operationId,
+        claimId: params.grant.claimId,
+        executorId: params.grant.executorId,
+        generation: params.grant.generation,
+        leaseUntil: new Date(clock.now + params.extensionMs),
+        leaseRemainingMs: params.extensionMs,
+        capability: params.grant.capabilityForQuery(),
+      });
+    };
+    let workSteps = 0;
+    store.stepProofJob = (_op, budget) => {
+      if (budget === 0) return step('active');
+      workSteps += 1;
+      // Slice 1 at mono=0 advances to 600 (triggers renewal); Slice 2 at mono=1000 advances by 600 -> 1600 (expired!)
+      mono += 600;
+      return step(workSteps >= 2 ? 'ready' : 'active');
+    };
+
+    const worker = new AdjudicationWorker({
+      store,
+      executorId: EXECUTOR,
+      leaseMs: 1_000,
+      proofSliceMs: 10_000,
+      publish: async () => {},
+      monotonic: () => mono,
+      now: () => clock.now,
+    });
+
+    const pass = await worker.runPass();
+    assert.equal(store.renewals.length, 1);
+    assert.equal(pass.settled, 0, 'delayed renewal reply left only 600ms, expiring at mono=1600');
+    assert.equal(pass.skipped, 1);
+    assert.equal(store.settles.length, 0);
+  }
+});
+
+test('monotonic expiry cleans up failing renewal and prevents settlement even with local wall behind DB', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  let worker: AdjudicationWorker | undefined;
+  try {
+    const t0 = Date.now();
+    const dbEpoch = t0 + 3_600_000;
+    let monoOffset = 0;
+    const store = new FakeStore({ now: dbEpoch });
+    store.claimAdjudication = async (params) => {
+      store.claims.push(params);
+      return new AdjudicationClaimGrant({
+        gameId: params.gameId,
+        operationId: params.operationId,
+        claimId: CLAIM,
+        executorId: params.executorId,
+        generation: '1',
+        leaseUntil: new Date(dbEpoch + params.leaseMs),
+        leaseRemainingMs: params.leaseMs,
+        capability: Buffer.alloc(32, 7),
+      });
+    };
+    store.stepProofJob = (_op, budget) => {
+      if (budget > 0) monoOffset += 1;
+      return step('active');
+    };
+    let renewAttempts = 0;
+    store.renewAdjudication = async () => {
+      renewAttempts += 1;
+      throw new Error('transient DB outage');
+    };
+
+    worker = new AdjudicationWorker({
+      store,
+      executorId: EXECUTOR,
+      leaseMs: 1_000,
+      proofSliceMs: 1,
+      publish: async () => {},
+      monotonic: () => monoOffset + (Date.now() - t0),
+      now: () => Date.now(),
+    });
+
+    const pass1 = await worker.runPass();
+    assert.equal(pass1.pending, 1);
+
+    // Advance past half-lease (500ms): renewal fails transiently, job remains held during backoff
+    mock.timers.tick(550);
+    await pumpUntil(() => renewAttempts >= 1);
+    assert.equal(store.calls.filter((c) => c === 'cancel').length, 0, 'live job retained on transient error before expiry');
+
+    // Advance past monotonic deadline (1000ms total): cleanup cancels and evicts job
+    mock.timers.tick(500);
+    await pumpUntil(() => store.calls.filter((c) => c === 'cancel').length >= 1);
+    assert.equal(store.calls.filter((c) => c === 'cancel').length, 1);
+    assert.equal(store.calls.filter((c) => c === 'evict').length, 1);
+    assert.equal(store.settles.length, 0);
+
+    // Subsequent pass sees 0 pending and never settles
+    store.stepProofJob = () => step('ready');
+    const pass2 = await worker.runPass();
+    assert.equal(pass2.pending, 0);
+    assert.equal(pass2.settled, 0);
+    assert.equal(store.settles.length, 0);
+  } finally {
+    try {
+      if (worker) await worker.stop();
+    } finally {
+      mock.timers.reset();
+    }
+  }
+});
+
+test('legacy grants lacking leaseRemainingMs use conservative request-start fallback without epoch assumptions', async () => {
+  // Part A: Gateway wall far behind DB epoch
+  {
+    const dbNow = 50_000_000;
+    const clock = { now: 1_000_000 };
+    let mono = 0;
+    const store = new FakeStore(clock);
+    store.completion = 'terminal';
+    let remainingSlices = 2;
+    store.stepProofJob = (_op, budget) => {
+      if (budget > 0) {
+        mono += 300;
+        remainingSlices -= 1;
+      }
+      return step(remainingSlices > 0 ? 'active' : 'ready');
+    };
+    store.claimAdjudication = async (params) => {
+      store.claims.push(params);
+      return new AdjudicationClaimGrant({
+        gameId: params.gameId,
+        operationId: params.operationId,
+        claimId: CLAIM,
+        executorId: params.executorId,
+        generation: '1',
+        leaseUntil: new Date(dbNow + params.leaseMs),
+        capability: Buffer.alloc(32, 7),
+      });
+    };
+    store.renewAdjudication = async (params) => {
+      store.renewals.push(params);
+      return new AdjudicationClaimGrant({
+        gameId: params.grant.gameId,
+        operationId: params.grant.operationId,
+        claimId: params.grant.claimId,
+        executorId: params.grant.executorId,
+        generation: params.grant.generation,
+        leaseUntil: new Date(dbNow + params.extensionMs),
+        capability: params.grant.capabilityForQuery(),
+      });
+    };
+
+    const worker = new AdjudicationWorker({
+      store,
+      executorId: EXECUTOR,
+      leaseMs: 1_000,
+      proofSliceMs: 10_000,
+      publish: async () => {},
+      monotonic: () => mono,
+      now: () => clock.now,
+    });
+
+    const pass = await worker.runPass();
+    assert.equal(pass.settled, 1, 'legacy grant settles when wall is behind DB');
+    assert.equal(store.settles[0]!.resolutionAt, clock.now);
+  }
+
+  // Part B: Gateway wall far ahead of DB epoch
+  {
+    const dbNow = 1_000_000;
+    const clock = { now: 50_000_000 };
+    let mono = 0;
+    const store = new FakeStore(clock);
+    store.completion = 'terminal';
+    let remainingSlices = 2;
+    store.stepProofJob = (_op, budget) => {
+      if (budget > 0) {
+        mono += 300;
+        remainingSlices -= 1;
+      }
+      return step(remainingSlices > 0 ? 'active' : 'ready');
+    };
+    store.claimAdjudication = async (params) => {
+      store.claims.push(params);
+      return new AdjudicationClaimGrant({
+        gameId: params.gameId,
+        operationId: params.operationId,
+        claimId: CLAIM,
+        executorId: params.executorId,
+        generation: '1',
+        leaseUntil: new Date(dbNow + params.leaseMs),
+        capability: Buffer.alloc(32, 7),
+      });
+    };
+    store.renewAdjudication = async (params) => {
+      store.renewals.push(params);
+      return new AdjudicationClaimGrant({
+        gameId: params.grant.gameId,
+        operationId: params.grant.operationId,
+        claimId: params.grant.claimId,
+        executorId: params.grant.executorId,
+        generation: params.grant.generation,
+        leaseUntil: new Date(dbNow + params.extensionMs),
+        capability: params.grant.capabilityForQuery(),
+      });
+    };
+
+    const worker = new AdjudicationWorker({
+      store,
+      executorId: EXECUTOR,
+      leaseMs: 1_000,
+      proofSliceMs: 10_000,
+      publish: async () => {},
+      monotonic: () => mono,
+      now: () => clock.now,
+    });
+
+    const pass = await worker.runPass();
+    assert.equal(pass.settled, 1, 'legacy grant settles when wall is ahead of DB');
+    assert.equal(store.settles[0]!.resolutionAt, clock.now);
   }
 });
