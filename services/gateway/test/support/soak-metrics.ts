@@ -97,7 +97,14 @@ export interface PhaseEvidence {
   readonly lastExecutorId?: string;
   readonly claimsCount: number;
   readonly claims: readonly ClaimTimelineRecord[];
+  /** A cross-executor successor handoff restarted this operation's proof. */
   readonly isTakeover: boolean;
+  /** A newer same-executor claim generation restarted this operation's proof. */
+  readonly isGenerationReclaim: boolean;
+  /**
+   * Sum of winning-claim-reply-to-next-winning-claim-reply intervals, including the time the prior
+   * claim was held. This measures claim-round-trip delay, not lease outage duration.
+   */
   readonly claimGapWallMs: number;
   readonly activeProofSliceWallMs: number;
   readonly activeProofCpuMs: number;
@@ -143,7 +150,10 @@ export interface TailSample {
   readonly proofSlices: number;
   readonly roles: readonly string[];
   readonly questionKind: string;
+  /** A cross-executor successor handoff restarted this operation's proof. */
   readonly isCausalTakeover: boolean;
+  /** A newer same-executor claim generation restarted this operation's proof. */
+  readonly isGenerationReclaim: boolean;
   readonly faultAssociated: boolean;
   readonly faultReasons: readonly string[];
   readonly evidence: PhaseEvidence;
@@ -400,6 +410,11 @@ export class TopKCollector<T> {
   }
 }
 
+/** Claims increment the decimal BIGINT generation; renewals keep it unchanged. */
+function isNewerClaimGeneration(next: string, prev: string): boolean {
+  return BigInt(next) > BigInt(prev);
+}
+
 interface ActiveOperation {
   readonly operationId: string;
   readonly gameId: string;
@@ -409,7 +424,11 @@ interface ActiveOperation {
   admissionDurationMs: number;
   hasBoundStart: boolean;
   readonly claims: ClaimTimelineRecord[];
+  /** Most recent claim with the highest observed generation; stale arrivals never replace it. */
+  latestClaim?: ClaimTimelineRecord;
   isTakeover: boolean;
+  isGenerationReclaim: boolean;
+  successorTakeoverCounted: boolean;
   claimGapWallMs: number;
   activeProofSliceWallMs: number;
   activeProofCpuMs: number;
@@ -709,6 +728,7 @@ export class SoakMetricsTracker {
   #matchedMovesCount = 0;
   #settledCommittedCount = 0;
   #successorTakeoversCount = 0;
+  #generationReclaimsCount = 0;
 
   constructor(topKCapacity = 10) {
     for (const b of PLY_BUCKETS) {
@@ -1138,7 +1158,10 @@ export class SoakMetricsTracker {
       admissionDurationMs: durationMs,
       hasBoundStart: true,
       claims: [],
+      latestClaim: undefined,
       isTakeover: false,
+      isGenerationReclaim: false,
+      successorTakeoverCounted: false,
       claimGapWallMs: 0,
       activeProofSliceWallMs: 0,
       activeProofCpuMs: 0,
@@ -1170,7 +1193,10 @@ export class SoakMetricsTracker {
         admissionDurationMs: 0,
         hasBoundStart: unresolved !== undefined,
         claims: [],
+        latestClaim: undefined,
         isTakeover: false,
+        isGenerationReclaim: false,
+        successorTakeoverCounted: false,
         claimGapWallMs: 0,
         activeProofSliceWallMs: 0,
         activeProofCpuMs: 0,
@@ -1190,16 +1216,23 @@ export class SoakMetricsTracker {
       claimedAtMonotonicMs: now,
       leaseDeadlineEpochMs: claim.leaseUntil.getTime(),
     };
-    if (op.claims.length > 0) {
-      const prevClaim = op.claims[op.claims.length - 1]!;
-      if (prevClaim.executorId !== claim.executorId) {
-        if (!op.isTakeover) {
+    const latestClaim = op.latestClaim;
+    if (latestClaim === undefined) {
+      op.latestClaim = claimRecord;
+    } else if (isNewerClaimGeneration(claim.generation, latestClaim.generation)) {
+      op.proofCompletedAtMs = undefined;
+      op.claimGapWallMs += Math.max(0, now - latestClaim.claimedAtMonotonicMs);
+      if (latestClaim.executorId !== claim.executorId) {
+        op.isTakeover = true;
+        if (!op.successorTakeoverCounted) {
+          op.successorTakeoverCounted = true;
           this.#successorTakeoversCount++;
         }
-        op.isTakeover = true;
-        op.proofCompletedAtMs = undefined;
-        op.claimGapWallMs += Math.max(0, now - prevClaim.claimedAtMonotonicMs);
+      } else if (!op.isGenerationReclaim) {
+        op.isGenerationReclaim = true;
+        this.#generationReclaimsCount++;
       }
+      op.latestClaim = claimRecord;
     }
     op.claims.push(claimRecord);
   }
@@ -1247,11 +1280,10 @@ export class SoakMetricsTracker {
     this.#getStoreMetric('settleAdjudication').record(durationMs);
     if (op) {
       if (op.firstSettleAttemptAtMs === undefined) {
-        const lastClaimAtMs = op.claims[op.claims.length - 1]?.claimedAtMonotonicMs;
         const minBound = Math.max(
           op.admissionStartAt,
           op.proofCompletedAtMs ?? -Infinity,
-          lastClaimAtMs ?? -Infinity,
+          op.latestClaim?.claimedAtMonotonicMs ?? -Infinity,
         );
         op.firstSettleAttemptAtMs = Math.max(minBound, now - durationMs);
       }
@@ -1273,7 +1305,7 @@ export class SoakMetricsTracker {
 
     const faultCheck = isFaultAssociated(op.admissionStartAt, endMs, this.#faults, op.isTakeover);
     const firstClaim = op.claims[0];
-    const lastClaim = op.claims[op.claims.length - 1];
+    const lastClaim = op.latestClaim;
     const roundedProvingWall = +(provingWallMs.toFixed(1));
     const roundedLifecycleWall = +(lifecycleWallMs.toFixed(1));
 
@@ -1292,6 +1324,7 @@ export class SoakMetricsTracker {
       roles: op.roles,
       questionKind: op.questionKind,
       isCausalTakeover: op.isTakeover,
+      isGenerationReclaim: op.isGenerationReclaim,
       faultAssociated: faultCheck.faultAssociated,
       faultReasons: faultCheck.faultReasons,
       evidence: {
@@ -1305,6 +1338,7 @@ export class SoakMetricsTracker {
         claimsCount: op.claims.length,
         claims: op.claims,
         isTakeover: op.isTakeover,
+        isGenerationReclaim: op.isGenerationReclaim,
         claimGapWallMs: +(op.claimGapWallMs.toFixed(1)),
         activeProofSliceWallMs: +(op.activeProofSliceWallMs.toFixed(1)),
         activeProofCpuMs: +(op.activeProofCpuMs.toFixed(1)),
@@ -1400,6 +1434,10 @@ export class SoakMetricsTracker {
 
   get successorTakeoversCount(): number {
     return this.#successorTakeoversCount;
+  }
+
+  get generationReclaimsCount(): number {
+    return this.#generationReclaimsCount;
   }
 
   get moveLatencyProvenanceCounts(): MoveLatencyProvenanceCounts {
@@ -2104,6 +2142,54 @@ export class LostCommitTracker {
   }
 }
 
+export interface ProofJobStepTimingSample {
+  readonly operationId: string;
+  readonly wallMs: number;
+  readonly cpuMs: number;
+  readonly deltaWork: number;
+  readonly status: string;
+  /** `performance.now()` immediately after the wrapped step returned. */
+  readonly endedAtMs: number;
+}
+
+interface ProofJobStepOutcome {
+  readonly status: string;
+  readonly deltaWork: number;
+}
+
+type ProofJobStep = (
+  operationId: string,
+  totalWorkBudget: number,
+  shouldYield?: () => boolean,
+) => ProofJobStepOutcome;
+
+/**
+ * Times one proof-job step without changing its call shape. `stepProofJob` accepts an optional
+ * cooperative-yield callback, so the wrapper must forward the caller's exact callback: dropping it
+ * makes a long proof ignore the harness's slice boundary and inflates measured wall time.
+ */
+export function wrapProofJobStepTiming<TStep extends ProofJobStep>(
+  step: TStep,
+  onTimed: (sample: ProofJobStepTimingSample) => void,
+): TStep {
+  return ((operationId: string, totalWorkBudget: number, shouldYield?: () => boolean) => {
+    const startedAt = performance.now();
+    const cpu0 = process.cpuUsage();
+    const result = step(operationId, totalWorkBudget, shouldYield);
+    const endedAtMs = performance.now();
+    const cpuDiff = process.cpuUsage(cpu0);
+    onTimed({
+      operationId,
+      wallMs: endedAtMs - startedAt,
+      cpuMs: (cpuDiff.user + cpuDiff.system) / 1000,
+      deltaWork: result.deltaWork,
+      status: result.status,
+      endedAtMs,
+    });
+    return result;
+  }) as TStep;
+}
+
 export interface ReplicaIdentity {
   readonly executorId: string;
 }
@@ -2120,8 +2206,8 @@ export interface ReplicaPublicationGuard {
   readonly staleAppendBlockedCount: number;
   readonly staleBroadcastBlockedCount: number;
   wrapPublish<TChange extends { readonly gameId: string }>(
-    publish: (change: TChange) => Promise<void>,
-  ): (change: TChange) => Promise<void>;
+    publish: (change: TChange, signal?: AbortSignal) => Promise<void>,
+  ): (change: TChange, signal?: AbortSignal) => Promise<void>;
   wrapAsyncCall<TArgs extends unknown[], TResult>(
     action: 'authority.apply' | 'eventStore.append' | 'startAdjudication',
     fn: (...args: TArgs) => Promise<TResult>,
@@ -2190,12 +2276,12 @@ export function createReplicaPublicationGuard<R extends ReplicaIdentity>(
       return staleBroadcastBlockedCount;
     },
     wrapPublish<TChange extends { readonly gameId: string }>(
-      publish: (change: TChange) => Promise<void>,
-    ): (change: TChange) => Promise<void> {
-      return async (change: TChange): Promise<void> => {
+      publish: (change: TChange, signal?: AbortSignal) => Promise<void>,
+    ): (change: TChange, signal?: AbortSignal) => Promise<void> {
+      return async (change: TChange, signal?: AbortSignal): Promise<void> => {
         checkActive(`publishing for game ${change.gameId}`);
         publishCount++;
-        return publish(change);
+        return publish(change, signal);
       };
     },
     wrapAsyncCall<TArgs extends unknown[], TResult>(

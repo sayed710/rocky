@@ -2,6 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { IllegalMoveError, Position } from '@chess-platform/core';
 import {
+  GameAuthority,
+  InMemoryEventLog,
+  InMemoryPubSub,
+  type CommandRouter,
+} from '@chess-platform/realtime-gateway';
+import { routedAdjudicationChange, type AdjudicationChange } from '../src/adjudication-worker.js';
+import {
   BoundedReservoir,
   LostCommitTracker,
   ReplicaRouteGate,
@@ -24,6 +31,7 @@ import {
   verifyLostCommitAdmissionStarted,
   verifyLostCommitDurableEvidence,
   WorkerLossBarrier,
+  wrapProofJobStepTiming,
   assertRecoveryStateMatchesReplayPrefix,
   assertStateViewMatchesReplay,
   type DurableLostCommitAdmissionEvidence,
@@ -33,6 +41,7 @@ import {
   type LossyCommitCounter,
   type LostCommitInjectionRecord,
   type MovePositionContext,
+  type ProofJobStepTimingSample,
   type ReplayedGameLike,
   type StateViewSnapshotLike,
 } from './support/soak-metrics.js';
@@ -343,7 +352,7 @@ test('SoakMetricsTracker tracks activeOpsCount and successorTakeoversCount accur
   });
   assert.equal(tracker.successorTakeoversCount, 0);
 
-  // Renewal claim by same worker-0 (not a takeover)
+  // Same-executor generation reclaim (not a successor takeover)
   tracker.recordClaim({
     gameId: 'game-1',
     operationId: 'op-1',
@@ -363,7 +372,7 @@ test('SoakMetricsTracker tracks activeOpsCount and successorTakeoversCount accur
   });
   assert.equal(tracker.successorTakeoversCount, 1);
 
-  // Additional renewal by worker-1 doesn't re-increment
+  // A later generation by worker-1 doesn't re-increment the successor count
   tracker.recordClaim({
     gameId: 'game-1',
     operationId: 'op-1',
@@ -378,6 +387,74 @@ test('SoakMetricsTracker tracks activeOpsCount and successorTakeoversCount accur
   tracker.recordSettlementCommitted('op-1');
   assert.equal(tracker.activeOpsCount, 0);
   assert.equal(tracker.successorTakeoversCount, 1);
+});
+
+test('SoakMetricsTracker treats a newer same-executor generation as a reclaim and ignores renewals or stale claims', async () => {
+  const tracker = new SoakMetricsTracker(5);
+  const game = 'game-generation-reclaim';
+  const claim = (operationId: string, executorId: string, generation: string): void => {
+    tracker.recordClaim({
+      gameId: game,
+      operationId,
+      executorId,
+      generation,
+      leaseUntil: new Date(Date.now() + 5000),
+    });
+  };
+
+  // A proof completed under generation 7 must not survive a same-executor reclaim at generation 8.
+  tracker.recordStartAttempt(10, 77);
+  tracker.recordStartAdmitted(game, 'op-reclaim', 77, 10);
+  claim('op-reclaim', 'worker-0', '7');
+  tracker.recordProofCompleted('op-reclaim', performance.now());
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  claim('op-reclaim', 'worker-0', '8');
+  tracker.recordSettlementCommitted('op-reclaim');
+
+  const reclaimed = tracker.getTopProvingWall().find((sample) => sample.operationId === 'op-reclaim');
+  assert.ok(reclaimed);
+  assert.equal(reclaimed.isCausalTakeover, false);
+  assert.equal(reclaimed.isGenerationReclaim, true);
+  assert.equal(reclaimed.evidence.isTakeover, false, 'the reclaim is not a cross-executor handoff');
+  assert.equal(reclaimed.faultAssociated, false, 'an organic same-worker reclaim is not an injected lease takeover');
+  assert.deepEqual(reclaimed.faultReasons, []);
+  assert.equal(reclaimed.evidence.proofCompletedAtMs, undefined);
+  assert.ok(reclaimed.evidence.claimGapWallMs > 0);
+
+  // A duplicate generation, a same-generation renewal, and an out-of-order claim must leave the
+  // current completion and claim-gap evidence intact.
+  tracker.recordStartAttempt(10, 78);
+  tracker.recordStartAdmitted(game, 'op-renewal', 78, 10);
+  claim('op-renewal', 'worker-0', '7');
+  tracker.recordProofCompleted('op-renewal', performance.now());
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  claim('op-renewal', 'worker-0', '8');
+  tracker.recordProofCompleted('op-renewal', performance.now());
+  claim('op-renewal', 'worker-0', '8');
+  claim('op-renewal', 'worker-0', '6');
+  claim('op-renewal', 'worker-1', '8');
+  const claims = tracker.getOperationClaims('op-renewal');
+  assert.ok(claims);
+  assert.equal(claims[claims.length - 1]?.executorId, 'worker-1', 'the delayed equal-generation receipt remains in the raw timeline');
+  const winningClaim = claims.find((claim) => claim.executorId === 'worker-0' && claim.generation === '8');
+  assert.ok(winningClaim);
+  tracker.recordSettlementCommitted('op-renewal');
+
+  const renewed = tracker.getTopProvingWall().find((sample) => sample.operationId === 'op-renewal');
+  assert.ok(renewed);
+  assert.equal(renewed.isCausalTakeover, false);
+  assert.equal(renewed.isGenerationReclaim, true);
+  assert.notEqual(renewed.evidence.proofCompletedAtMs, undefined);
+  assert.equal(renewed.evidence.lastExecutorId, 'worker-0', 'the stale cross-executor claim did not become the latest claim');
+  assert.equal(
+    renewed.evidence.lastClaimAtMs,
+    +(winningClaim.claimedAtMonotonicMs.toFixed(1)),
+    'the delayed wrong-executor equal generation did not replace the winning claim time',
+  );
+  assert.equal(renewed.faultAssociated, false, 'an organic same-worker reclaim is not an injected lease takeover');
+  assert.deepEqual(renewed.faultReasons, []);
+  assert.equal(tracker.successorTakeoversCount, 0);
+  assert.equal(tracker.generationReclaimsCount, 2);
 });
 
 test('LossyCommitControl deterministically forces at least targetMinLost commits', () => {
@@ -2750,6 +2827,89 @@ test('createReplicaPublicationGuard blocks stale and disposed replica publicatio
   await newPublish({ gameId: 'g-1' });
   assert.equal(newGuard.publishCount, 1);
   assert.deepEqual(publishedBy, ['old:g-1', 'new:g-1']);
+});
+
+test('proof-job timing wrapper forwards the exact shouldYield callback so the step stops at the slice boundary', () => {
+  const shouldYield = () => true;
+  const seenCallbacks: Array<(() => boolean) | undefined> = [];
+  const samples: ProofJobStepTimingSample[] = [];
+
+  const wrapped = wrapProofJobStepTiming(
+    (operationId, _totalWorkBudget, callback) => {
+      seenCallbacks.push(callback);
+      let slices = 0;
+      while (!callback?.() && slices < 4) slices++;
+      return {
+        operationId,
+        status: 'active',
+        workCompleted: 0,
+        deltaWork: slices,
+        slicesExecuted: slices,
+        handlesReady: false,
+      };
+    },
+    (sample) => samples.push(sample),
+  );
+
+  const result = wrapped('op-forwarded', 32, shouldYield);
+
+  assert.equal(seenCallbacks.length, 1);
+  assert.equal(seenCallbacks[0], shouldYield, 'the worker callback reaches stepProofJob by identity');
+  assert.equal(result.deltaWork, 0, 'the forwarded callback stops the proof before any slice');
+  assert.equal(samples.length, 1);
+});
+
+test('createReplicaPublicationGuard forwards the publish AbortSignal by identity and aborts before routing', async () => {
+  const live = { executorId: 'exec-live' };
+  const guard = createReplicaPublicationGuard(
+    0,
+    () => live,
+    () => live,
+  );
+
+  const signal = new AbortController().signal;
+  let observed: AbortSignal | undefined;
+  const identityPublish: (change: { readonly gameId: string }, signal?: AbortSignal) => Promise<void> =
+    guard.wrapPublish(async (_change: { readonly gameId: string }, forwarded?: AbortSignal) => {
+      observed = forwarded;
+    });
+  await identityPublish({ gameId: 'game-signal' }, signal);
+  assert.equal(observed, signal);
+
+  const eventLog = new InMemoryEventLog();
+  const seeder = new GameAuthority(new InMemoryPubSub(), () => 1000, eventLog);
+  const gameId = 'guard-cancelled-notice';
+  await seeder.createGame({
+    gameId,
+    players: { white: 'w-guard', black: 'b-guard' },
+    timeControl: { kind: 'increment', initialMs: 300_000, incrementMs: 2_000, delayMs: 0 },
+    rated: false,
+    at: 1000,
+  });
+
+  const authority = new GameAuthority(new InMemoryPubSub(), () => 1000, eventLog);
+  const routed: string[] = [];
+  const router: CommandRouter = {
+    route: async (id) => {
+      routed.push(id);
+      throw new Error('a cancelled notice must not route');
+    },
+  };
+  const publish: (change: AdjudicationChange, signal?: AbortSignal) => Promise<void> =
+    guard.wrapPublish<AdjudicationChange>(
+      routedAdjudicationChange({ authority, router, hasLocalSessions: () => false }),
+    );
+
+  const controller = new AbortController();
+  const reason = new Error('cancelled before publish');
+  controller.abort(reason);
+  const change = { kind: 'released', gameId, receipt: {} } as AdjudicationChange;
+  const publishCountBefore = guard.publishCount;
+
+  await assert.rejects(publish(change, controller.signal), (error: unknown) => error === reason);
+  assert.equal(guard.publishCount, publishCountBefore + 1);
+  assert.deepEqual(routed, [], 'the abort reached routedExpiry before it routed');
+  assert.equal(authority.has(gameId), false, 'a pre-route cancellation leaves no loaded copy');
 });
 
 test('LostCommitTracker Stage 1 admission verification rejects wrong identity and requires final MovePlayed proof', () => {

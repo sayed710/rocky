@@ -60,6 +60,7 @@ import {
   runWithLossyTransactionScope,
   runWithMoveRouteCorrelation,
   selectSeededMoveUci,
+  wrapProofJobStepTiming,
   type LossyCommitControl,
   type LossyTransactionPurpose,
   type MovePositionContext,
@@ -296,18 +297,12 @@ soakTest('adjudicated play under load survives worker death, lost replies and an
         };
 
         const origStep = store.stepProofJob.bind(store);
-        store.stepProofJob = (operationId: string, totalWorkBudget: number) => {
-          const t0 = performance.now();
-          const cpu0 = process.cpuUsage();
-          try {
-            const res = origStep(operationId, totalWorkBudget);
-            const stepEnd = performance.now();
-            const wallMs = stepEnd - t0;
-            const cpuDiff = process.cpuUsage(cpu0);
-            const cpuMs = (cpuDiff.user + cpuDiff.system) / 1000;
-            tracker.recordStep(operationId, wallMs, cpuMs, res.deltaWork);
-            if (res.status === 'ready') {
-              tracker.recordProofCompleted(operationId, stepEnd);
+        const timedStep = wrapProofJobStepTiming(
+          origStep,
+          ({ operationId, wallMs, cpuMs, deltaWork, status, endedAtMs }) => {
+            tracker.recordStep(operationId, wallMs, cpuMs, deltaWork);
+            if (status === 'ready') {
+              tracker.recordProofCompleted(operationId, endedAtMs);
             }
             try {
               const view = store.getProofJob(operationId);
@@ -319,7 +314,12 @@ soakTest('adjudicated play under load survives worker death, lost replies and an
             } catch {
               /* seam job view transient or evicted */
             }
-            return res;
+          },
+        );
+        store.stepProofJob = (operationId: string, totalWorkBudget: number, shouldYield?: () => boolean) => {
+          const t0 = performance.now();
+          try {
+            return timedStep(operationId, totalWorkBudget, shouldYield);
           } finally {
             tracker.recordStoreCall('stepProofJob', performance.now() - t0);
           }
