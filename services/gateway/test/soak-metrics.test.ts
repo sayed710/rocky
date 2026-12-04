@@ -3,6 +3,7 @@ import net from 'node:net';
 import { test } from 'node:test';
 import { IllegalMoveError, Position } from '@chess-platform/core';
 import { createPool } from '@chess-platform/persistence/pg';
+import { attachTeardownCause } from '@chess-platform/persistence/test-support';
 import {
   GameAuthority,
   InMemoryEventLog,
@@ -4433,4 +4434,51 @@ test('computeSoakBudget, createDeadlineTracker, abortableSleep, and awaitWithAbo
   ]);
   controller.abort(abortErr);
   await abortAssertions;
+});
+
+test('finalizeSoakOutcome composed with outer attachTeardownCause keeps original Error identity, prior/soak cleanup cause, and fixture teardown failure reachable', () => {
+  const priorCause = new Error('original cause inside workload failure');
+  const workloadErr = new Error('workload assertion failed', { cause: priorCause });
+  const soakSummary = {
+    unresolved: [{ kind: 'task' as const, id: 'game:0:g0', detail: 'did not settle' }],
+    failures: [{ kind: 'replica_dispose_error' as const, id: 'slot-0:e0', error: new Error('dispose failed') }],
+  };
+  const fixtureTeardownErr = new Error('database "test_db_x" was still in use');
+
+  let innerCaught: unknown;
+  try {
+    finalizeSoakOutcome({ failed: true, error: workloadErr }, soakSummary);
+  } catch (err) {
+    innerCaught = err;
+  }
+
+  assert.equal(innerCaught, workloadErr);
+  attachTeardownCause(innerCaught, fixtureTeardownErr);
+
+  assert.equal(innerCaught, workloadErr, 'strict object identity retained for ordinary Error');
+  const outerCause = (innerCaught as Error).cause;
+  assert.ok(outerCause instanceof AggregateError);
+  assert.equal(outerCause.errors.length, 2);
+
+  const soakLayer = outerCause.errors[0];
+  assert.ok(soakLayer instanceof AggregateError);
+  assert.equal(soakLayer.errors[0], priorCause, 'prior cause remains reachable');
+  assert.ok(soakLayer.errors[1] instanceof SoakTeardownError, 'soak cleanup cause remains reachable');
+  assert.equal(soakLayer.errors[1].unresolved[0]?.id, 'game:0:g0');
+  assert.equal(outerCause.errors[1], fixtureTeardownErr, 'fixture cleanup failure remains reachable');
+
+  // Also test workload Error without a prior cause -> SoakTeardownError -> fixtureTeardownErr
+  const simpleWorkloadErr = new Error('simple workload failure');
+  let simpleCaught: unknown;
+  try {
+    finalizeSoakOutcome({ failed: true, error: simpleWorkloadErr }, soakSummary);
+  } catch (err) {
+    simpleCaught = err;
+  }
+  attachTeardownCause(simpleCaught, fixtureTeardownErr);
+  assert.equal(simpleCaught, simpleWorkloadErr);
+  const simpleCause = (simpleCaught as Error).cause;
+  assert.ok(simpleCause instanceof AggregateError);
+  assert.ok(simpleCause.errors[0] instanceof SoakTeardownError);
+  assert.equal(simpleCause.errors[1], fixtureTeardownErr);
 });

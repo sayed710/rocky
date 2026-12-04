@@ -8,6 +8,9 @@
 
 import type { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
 import { createPool } from '../pg/pool';
+import { reportUnattachableTeardownFailure, UNATTACHABLE_TEARDOWN_WARNING } from './fixtures';
+
+export { UNATTACHABLE_TEARDOWN_WARNING };
 
 /** A backend still attached to the disposable database when teardown wanted to drop it. */
 export interface LingeringBackend {
@@ -463,6 +466,40 @@ async function tearDown(
 }
 
 /**
+ * Attach `teardownError` onto `bodyError`'s `cause` without masking `bodyError` or dropping a
+ * pre-existing `cause`. Ordinary `Error`s keep strict object identity; when `bodyError.cause`
+ * is already populated, it wraps `[priorCause, teardownError]` in a structured `AggregateError`.
+ * Frozen, custom non-writable/throwing `cause`, or non-`Error` values emit a process warning
+ * instead so the primary rejection still surfaces untouched.
+ */
+export function attachTeardownCause(bodyError: unknown, teardownError: unknown): void {
+  try {
+    if (!(bodyError instanceof Error)) {
+      reportUnattachableTeardownFailure(teardownError);
+      return;
+    }
+    const priorCause: unknown = bodyError.cause;
+    const nextCause: unknown =
+      priorCause === undefined
+        ? teardownError
+        : new AggregateError(
+            [priorCause, teardownError],
+            'Multiple causes: primary error cause and fixture teardown failure',
+          );
+    bodyError.cause = nextCause;
+    if (!Object.is(bodyError.cause, nextCause)) {
+      reportUnattachableTeardownFailure(teardownError);
+    }
+  } catch {
+    try {
+      reportUnattachableTeardownFailure(teardownError);
+    } catch {
+      // Nowhere left to put it; never mask the primary failure.
+    }
+  }
+}
+
+/**
  * Run `body` against a database created for it alone, and take that database away afterwards.
  *
  * **Why this is not simply `DROP DATABASE ... WITH (FORCE)`.** `pool.end()` resolves before its
@@ -600,8 +637,8 @@ export async function withTestDatabase<T>(
   if (bodyFailed) {
     // The test's own failure is the one worth reading. A teardown failure rides along as its cause
     // rather than replacing it: losing the assertion that actually failed would be the worse trade.
-    if (teardownFailed && bodyError instanceof Error && bodyError.cause === undefined) {
-      bodyError.cause = teardownError;
+    if (teardownFailed) {
+      attachTeardownCause(bodyError, teardownError);
     }
     throw bodyError;
   }
