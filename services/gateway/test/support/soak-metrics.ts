@@ -1176,6 +1176,8 @@ export class SoakMetricsTracker {
   }
 
   recordClaim(claim: ClaimEvidenceInput): void {
+    // A delayed claim can arrive after settlement; ignore it instead of recreating active state.
+    if (this.isOperationSettled(claim.operationId)) return;
     const now = performance.now();
     let op = this.#activeOps.get(claim.operationId);
     if (!op) {

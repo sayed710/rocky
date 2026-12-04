@@ -1183,6 +1183,33 @@ test('SoakMetricsTracker tracks exact target operation claims and settlement sta
   assert.equal(claimsAfterSettle.length, 2);
 });
 
+test('delayed claim after settlement does not recreate active op or mutate settled claim history', () => {
+  const tracker = new SoakMetricsTracker(5);
+  const game = 'game-delayed-claim-after-settlement';
+  const op = 'op-delayed-claim-after-settlement';
+  const leaseUntil = new Date(Date.now() + 5000);
+
+  tracker.recordStartAttempt(10, 0);
+  tracker.recordStartAdmitted(game, op, 0, 10);
+  tracker.recordClaim({ gameId: game, operationId: op, executorId: 'worker-1', generation: '1', leaseUntil });
+  // Legitimate retry/takeover on a newer generation before settlement.
+  tracker.recordClaim({ gameId: game, operationId: op, executorId: 'worker-0', generation: '2', leaseUntil });
+  tracker.recordStep(op, 10, 2, 500);
+  tracker.recordSettleAttempt(op, 4);
+  tracker.recordSettlementCommitted(op);
+
+  const activeCountBefore = tracker.activeOpsCount;
+  const settledClaimsBefore = tracker.getOperationClaims(op)!.map((claim) => ({ ...claim }));
+  assert.equal(activeCountBefore, 0);
+  assert.equal(settledClaimsBefore.length, 2);
+
+  // Older delayed grant arrives after settlement; it must not reopen active tracking or alter stored history.
+  tracker.recordClaim({ gameId: game, operationId: op, executorId: 'worker-1', generation: '1', leaseUntil });
+
+  assert.equal(tracker.activeOpsCount, activeCountBefore, 'delayed claim must not recreate active op');
+  assert.deepEqual(tracker.getOperationClaims(op), settledClaimsBefore, 'stored settled claim history unchanged');
+});
+
 test('SoakMetricsTracker correlates move latency on state snapshot recovery without move broadcast and prevents double counting', () => {
   const tracker = new SoakMetricsTracker(5);
   const game = 'game-cold-restart';
