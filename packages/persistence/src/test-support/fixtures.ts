@@ -168,7 +168,7 @@ function tryAttachCause(error: unknown, addition: unknown): boolean {
  * of whoever reads the output, which is the whole difference between a documented limitation and
  * a swallowed error.
  */
-function reportUnattachableTeardownFailure(teardownError: unknown): void {
+export function reportUnattachableTeardownFailure(teardownError: unknown): void {
   // Describing the failure reads properties, and `String()` runs `toString`, on an object this
   // helper did not create. If even that throws there is still something worth saying, and saying
   // it beats emitting nothing because the description of the problem was itself a problem.
