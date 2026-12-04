@@ -1240,3 +1240,24 @@ test('a proving readiness shows the proof status, not the readiness text', () =>
   controller.stop();
   sync.stop();
 });
+
+test('a stopped readiness shows the paused-clock status, not readiness; ordinary unready after release shows readiness', () => {
+  const { factory, sync, controller, statuses } = setup();
+  controller.start();
+  sync.start();
+  factory.last.open();
+  const pregame = { ...stateView(0, 'w', 'startpos'), ready: { w: false, b: false } } as StateView;
+  factory.last.emit({ t: 'joined', gameId: 'g1', role: 'white', state: pregame });
+  // Ordinary unready readiness applies before any stopped snapshot.
+  assert.equal(statuses.at(-1), 'Joining…');
+  // A genuine stopped snapshot wins over readiness.
+  factory.last.emit({ t: 'state', gameId: 'g1', state: { ...pregame, adjudication: 'stopped' } });
+  assert.equal(sync.getState().adjudication, 'stopped');
+  assert.equal(statuses.at(-1), 'Clocks paused. Play resumes in a moment.');
+  // The release clears the phase; ordinary unready readiness returns.
+  factory.last.emit({ t: 'state', gameId: 'g1', state: pregame });
+  assert.equal(sync.getState().adjudication, null);
+  assert.equal(statuses.at(-1), 'Joining…');
+  controller.stop();
+  sync.stop();
+});

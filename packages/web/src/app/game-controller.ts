@@ -568,8 +568,9 @@ export class GameController {
       if (state.turn === null) return t('game.status.waiting');
       // A pending proof outranks readiness: a seat's readiness is itself adjudicated on join.
       if (state.adjudication === 'proving') return t('game.status.adjudicating');
-      if (awaitingReadiness(state)) return this.readinessText(state);
+      // Only a genuine stopped snapshot outranks readiness; ordinary unready readiness is unchanged.
       if (state.adjudication === 'stopped') return t('game.status.clocksPaused');
+      if (awaitingReadiness(state)) return this.readinessText(state);
       const turnLabel = state.turn === 'w' ? t('game.player.white') : t('game.player.black');
       const turnText = state.turn === state.myColor
         ? t('game.status.yourTurn')
