@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import net from 'node:net';
 import { test } from 'node:test';
 import { IllegalMoveError, Position } from '@chess-platform/core';
+import { createPool } from '@chess-platform/persistence/pg';
 import {
   GameAuthority,
   InMemoryEventLog,
@@ -31,6 +33,7 @@ import {
   verifyLostCommitAdmissionStarted,
   verifyLostCommitDurableEvidence,
   WorkerLossBarrier,
+  wrapCreateProofJobWithBarrier,
   wrapProofJobStepTiming,
   assertRecoveryStateMatchesReplayPrefix,
   assertStateViewMatchesReplay,
@@ -45,6 +48,19 @@ import {
   type ReplayedGameLike,
   type StateViewSnapshotLike,
 } from './support/soak-metrics.js';
+import {
+  SoakTeardownError,
+  abortableSleep,
+  awaitNamedTasksBounded,
+  awaitWithAbort,
+  computeSoakBudget,
+  createCancellableTestPool,
+  createDeadlineTracker,
+  disposeReplicasBounded,
+  finalizeSoakOutcome,
+  type CancellablePoolClientConstructor,
+  type PrimaryFailureState,
+} from './support/soak-teardown.js';
 
 test('parseSoakConfig validates positive integers and rejects invalid/blank env', () => {
   const defaults = parseSoakConfig({});
@@ -3888,4 +3904,533 @@ test('SoakMetricsTracker protects late admission binding and active proving inte
   assert.equal(activeLateSample.evidence.firstSettleAttemptAtMs, 20_080);
   assert.equal(activeLateSample.provingWallMs, 110);
   assert.equal(activeLateSample.lifecycleWallMs, 310);
+});
+
+test('wrapCreateProofJobWithBarrier times only createProofJob, preserves errors before barrier delay, and omits zero-budget probe from store/slice metrics', async (t) => {
+  let currentNow = 10_000;
+  t.mock.method(performance, 'now', () => currentNow);
+
+  const makeHarness = (mode: 'no_step_inspection' | 'bound_orig_step', createErr?: Error) => {
+    const tracker = new SoakMetricsTracker(5);
+    const barrier = new WorkerLossBarrier();
+    const jobStates = new Map<string, string>();
+    const rawStepCalls: Array<{ operationId: string; budget: number }> = [];
+
+    const rawStore = {
+      async createProofJob(_gameId: string, operationId: string): Promise<string> {
+        currentNow += 7;
+        if (createErr) {
+          throw createErr;
+        }
+        jobStates.set(operationId, 'active');
+        return operationId;
+      },
+      getProofJob(operationId: string): { readonly status: string } | undefined {
+        const status = jobStates.get(operationId);
+        return status !== undefined ? { status } : undefined;
+      },
+      stepProofJob(operationId: string, totalWorkBudget: number, _shouldYield?: () => boolean) {
+        rawStepCalls.push({ operationId, budget: totalWorkBudget });
+        if (totalWorkBudget <= 0) {
+          return {
+            operationId,
+            status: jobStates.get(operationId) ?? 'active',
+            workCompleted: 0,
+            deltaWork: 0,
+            slicesExecuted: 0,
+            handlesReady: false,
+          };
+        }
+        currentNow += 12;
+        jobStates.set(operationId, 'ready');
+        return {
+          operationId,
+          status: 'ready',
+          workCompleted: 10,
+          deltaWork: 10,
+          slicesExecuted: 1,
+          handlesReady: true,
+        };
+      },
+    };
+
+    const origStep = rawStore.stepProofJob.bind(rawStore);
+    const origCreateJob = rawStore.createProofJob.bind(rawStore);
+    rawStore.createProofJob = wrapCreateProofJobWithBarrier({
+      createProofJob: origCreateJob,
+      onTimed: (durationMs) => tracker.recordStoreCall('createProofJob', durationMs),
+      barrier,
+      inspectJobStatus:
+        mode === 'no_step_inspection'
+          ? (opId) => rawStore.getProofJob(opId)?.status
+          : (opId) => origStep(opId, 0).status,
+    });
+
+    const timedStep = wrapProofJobStepTiming(origStep, ({ operationId, wallMs, cpuMs, deltaWork, status, endedAtMs }) => {
+      tracker.recordStep(operationId, wallMs, cpuMs, deltaWork);
+      if (status === 'ready') {
+        tracker.recordProofCompleted(operationId, endedAtMs);
+      }
+    });
+    rawStore.stepProofJob = (operationId: string, totalWorkBudget: number, shouldYield?: () => boolean) => {
+      const t0 = performance.now();
+      try {
+        return timedStep(operationId, totalWorkBudget, shouldYield);
+      } finally {
+        tracker.recordStoreCall('stepProofJob', performance.now() - t0);
+      }
+    };
+
+    return { tracker, barrier, store: rawStore, rawStepCalls };
+  };
+
+  // 1) No-step inspection: deliberate 5000ms barrier delay is excluded from createProofJob, and 0 stepProofJob/slice recorded
+  {
+    const { tracker, barrier, store, rawStepCalls } = makeHarness('no_step_inspection');
+    tracker.recordStartRequest({ gameId: 'g-1', operationId: 'op-1', basePly: 0, atMs: currentNow });
+    tracker.recordStartAdmitted('g-1', 'op-1', 0, 1);
+    tracker.recordClaim({
+      gameId: 'g-1',
+      operationId: 'op-1',
+      executorId: 'exec-1',
+      generation: '1',
+      leaseUntil: new Date(60_000),
+    });
+
+    barrier.arm();
+    const createPromise = store.createProofJob('g-1', 'op-1');
+    const paused = await barrier.waitForPause(1_000);
+    assert.equal(paused.operationId, 'op-1');
+    assert.equal(tracker.getStoreMs()['createProofJob']?.n, 1);
+    assert.equal(tracker.getStoreMs()['createProofJob']?.max, 7, 'createProofJob timer closes before barrier delay');
+    assert.equal(tracker.getStoreMs()['stepProofJob'], undefined, 'no diagnostic stepProofJob recorded');
+    assert.equal(rawStepCalls.length, 0, 'no-step inspection does not invoke stepProofJob at all');
+
+    // Simulate long barrier pause while preCheck/worker.stop run
+    currentNow += 5_000;
+    barrier.release();
+    assert.equal(await createPromise, 'op-1');
+    assert.equal(tracker.getStoreMs()['createProofJob']?.max, 7, 'barrier pause never inflates createProofJob');
+
+    store.stepProofJob('op-1', 100);
+    tracker.recordSettleAttempt('op-1', 2);
+    tracker.recordSettlementCommitted('op-1');
+    const sample = tracker.getTopProvingWall().find((s) => s.operationId === 'op-1')!;
+    assert.equal(sample.proofSlices, 1, 'only the real worker step counts as a proof slice');
+    assert.equal(tracker.getStoreMs()['stepProofJob']?.n, 1);
+  }
+
+  // 2) Bound original stepProbe(0) fallback: excluded from wrapped storeMs.stepProofJob and proofSlices
+  {
+    const { tracker, barrier, store, rawStepCalls } = makeHarness('bound_orig_step');
+    tracker.recordStartRequest({ gameId: 'g-2', operationId: 'op-2', basePly: 0, atMs: currentNow });
+    tracker.recordStartAdmitted('g-2', 'op-2', 0, 1);
+    tracker.recordClaim({
+      gameId: 'g-2',
+      operationId: 'op-2',
+      executorId: 'exec-1',
+      generation: '1',
+      leaseUntil: new Date(60_000),
+    });
+
+    barrier.arm();
+    const createPromise = store.createProofJob('g-2', 'op-2');
+    await barrier.waitForPause(1_000);
+    assert.deepEqual(rawStepCalls, [{ operationId: 'op-2', budget: 0 }]);
+    assert.equal(tracker.getStoreMs()['stepProofJob'], undefined, 'bound original step(0) bypasses measured store call');
+    currentNow += 4_000;
+    barrier.release();
+    await createPromise;
+    assert.equal(tracker.getStoreMs()['createProofJob']?.max, 7);
+
+    store.stepProofJob('op-2', 100);
+    tracker.recordSettleAttempt('op-2', 2);
+    tracker.recordSettlementCommitted('op-2');
+    const sample = tracker.getTopProvingWall().find((s) => s.operationId === 'op-2')!;
+    assert.equal(sample.proofSlices, 1, 'bound zero-budget probe is absent from proofSlices');
+    assert.equal(tracker.getStoreMs()['stepProofJob']?.n, 1);
+  }
+
+  // 3) Errors in createProofJob are preserved immediately without entering WorkerLossBarrier delay
+  {
+    const createErr = new Error('loadDurableEvents failed');
+    const { tracker, barrier, store } = makeHarness('no_step_inspection', createErr);
+    barrier.arm();
+    await assert.rejects(() => store.createProofJob('g-err', 'op-err'), (err: unknown) => err === createErr);
+    assert.equal(barrier.isTriggered, false, 'barrier must not intercept or delay when createProofJob throws');
+    assert.equal(tracker.getStoreMs()['createProofJob']?.n, 1);
+    assert.equal(tracker.getStoreMs()['createProofJob']?.max, 7);
+  }
+});
+
+test('createCancellableTestPool sets native PG connectionTimeoutMillis & statement_timeout, rejects URI overrides, preserves Pool.query release(err), cancels active queries, and fences late work', async () => {
+  const controller = new AbortController();
+  const executedSql: string[] = [];
+  const releaseCalls: Array<boolean | Error | undefined> = [];
+  let lateConnectReleaseArg: boolean | Error | undefined;
+
+  const hungQueryPromise = new Promise<never>(() => {});
+  const sqlQueryErr = new Error('syntax error or constraint violation');
+
+  const mockClient = {
+    on: () => mockClient,
+    async query(sql: unknown) {
+      const text = typeof sql === 'string' ? sql : String(sql);
+      executedSql.push(text);
+      if (text.includes('THROW_SQL_ERR')) {
+        throw sqlQueryErr;
+      }
+      if (text.includes('HUNG_QUERY')) {
+        return hungQueryPromise;
+      }
+      return { rows: [{ ok: 1 }] };
+    },
+    release(err?: boolean | Error) {
+      releaseCalls.push(err);
+    },
+  };
+
+  let connectCount = 0;
+  let releaseSlowConnect!: (c: typeof lateMockClient) => void;
+  let lateConnectReleaseCount = 0;
+  const lateMockClient = {
+    on: () => lateMockClient,
+    async query() {
+      return { rows: [] };
+    },
+    release(err?: boolean | Error) {
+      lateConnectReleaseCount++;
+      lateConnectReleaseArg = err;
+    },
+  };
+
+  const rawPool = {
+    options: { max: 4 } as {
+      max: number;
+      connectionString?: string;
+      connectionTimeoutMillis?: number;
+      statement_timeout?: number;
+    },
+    totalCount: 0,
+    async connect() {
+      connectCount++;
+      if (connectCount === 5) {
+        return new Promise<typeof lateMockClient>((resolve) => {
+          releaseSlowConnect = resolve;
+        });
+      }
+      return mockClient;
+    },
+    async query(_sql: unknown, _values?: unknown[]) {
+      throw new Error('rawPool.query should be routed through wrapped connect');
+    },
+  };
+
+  const pool = createCancellableTestPool(rawPool, {
+    signal: controller.signal,
+    statementTimeoutMs: 12_500,
+    connectTimeoutMs: 3_500,
+  });
+
+  // 1) Native options configured directly on rawPool.options with zero SET query overhead
+  assert.equal(rawPool.options.connectionTimeoutMillis, 3_500);
+  assert.equal(rawPool.options.statement_timeout, 12_500);
+  await pool.query('SELECT 1');
+  await pool.query('SELECT 2');
+  // Non-abort query error preserves native pg-pool Pool.query client.release(err) behavior
+  await assert.rejects(() => pool.query('SELECT THROW_SQL_ERR'), (err: unknown) => err === sqlQueryErr);
+  assert.deepEqual(executedSql, ['SELECT 1', 'SELECT 2', 'SELECT THROW_SQL_ERR']);
+  assert.deepEqual(releaseCalls, [undefined, undefined, sqlQueryErr]);
+
+  // 2) Hung in-flight client.query cancels immediately on abort,
+  //    destroys client idempotently, and destroys any pending connect arrival on abort
+  const leased = (await pool.connect()) as typeof mockClient;
+  const inFlight = leased.query('UPDATE games SET HUNG_QUERY = 1');
+  const pendingConnect = pool.connect();
+  const abortReason = new Error('SOAK_TIMEOUT_MS deadline reached');
+  const assertions = Promise.all([
+    assert.rejects(() => inFlight, (err: unknown) => err === abortReason),
+    assert.rejects(() => pendingConnect, (err: unknown) => err === abortReason),
+  ]);
+  controller.abort(abortReason);
+  await assertions;
+  assert.equal(releaseCalls.at(-1), true, 'aborted active lease must be destroyed via release(true)');
+
+  releaseSlowConnect(lateMockClient);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(lateConnectReleaseCount, 1, 'late-arriving connect client after abort must be destroyed once');
+  assert.equal(lateConnectReleaseArg, true, 'late-arriving connect client must be destroyed with release(true)');
+
+  // Caller finally { leased.release(); } must be idempotent without double-release error
+  const releaseCountBefore = releaseCalls.length;
+  assert.doesNotThrow(() => leased.release());
+  assert.equal(releaseCalls.length, releaseCountBefore);
+
+  // Post-abort late queries / connects / mutations are rejected without touching underlying client/pool
+  const sqlCountAfterAbort = executedSql.length;
+  await assert.rejects(() => leased.query('COMMIT'), (err: unknown) => err === abortReason);
+  await assert.rejects(() => pool.query('INSERT INTO games VALUES (1)'), (err: unknown) => err === abortReason);
+  await assert.rejects(() => pool.connect(), (err: unknown) => err === abortReason);
+  assert.equal(executedSql.length, sqlCountAfterAbort, 'late DB mutations must never execute after abort');
+});
+
+test('real PG Pool receives native connectionTimeoutMillis & startup statement_timeout, rejects URI overrides, and closes stalled TCP startup sockets cleanly', async () => {
+  // 1) Reject URI query parameter overrides before opening any connection
+  const overridePool = createPool({
+    connectionString: 'postgresql://u:p@127.0.0.1:5432/db?statement_timeout=0',
+    max: 1,
+  });
+  try {
+    assert.throws(
+      () =>
+        createCancellableTestPool(overridePool, {
+          signal: new AbortController().signal,
+          connectTimeoutMs: 500,
+          statementTimeoutMs: 5_000,
+        }),
+      /must not override native pool timeout setting "statement_timeout"/,
+    );
+  } finally {
+    await overridePool.end();
+  }
+
+  // 2) Reject configuration if connections were already opened
+  const activeCountStub = {
+    options: { max: 1 },
+    totalCount: 1,
+    connect: async () => ({ query: async () => ({}), release: () => {} }),
+    query: async () => ({}),
+  };
+  assert.throws(
+    () =>
+      createCancellableTestPool(activeCountStub, {
+        signal: new AbortController().signal,
+        connectTimeoutMs: 500,
+        statementTimeoutMs: 5_000,
+      }),
+    /after connections have already been opened/,
+  );
+
+  // 3) Real PG Pool against silent loopback TCP server: verify startup statement_timeout AND
+  //    that native connectionTimeoutMillis terminates the underlying TCP socket with zero leak
+  const serverSockets = new Set<net.Socket>();
+  let serverSocketClosedCount = 0;
+  const silentServer = net.createServer((socket) => {
+    serverSockets.add(socket);
+    // Drain incoming PG startup bytes so Node emits 'end'/'close' when the client destroys the socket.
+    socket.resume();
+    socket.on('error', () => {});
+    socket.on('close', () => {
+      serverSocketClosedCount++;
+      serverSockets.delete(socket);
+    });
+  });
+  await new Promise<void>((resolve) => silentServer.listen(0, '127.0.0.1', resolve));
+  const address = silentServer.address() as net.AddressInfo;
+
+  const rawPgPool = createPool({
+    connectionString: `postgresql://postgres:postgres@127.0.0.1:${address.port}/testdb`,
+    max: 1,
+  });
+
+  try {
+    const controller = new AbortController();
+    const wrappedPool = createCancellableTestPool(rawPgPool, {
+      signal: controller.signal,
+      connectTimeoutMs: 45,
+      statementTimeoutMs: 12_345,
+    });
+
+    assert.equal(rawPgPool.options.connectionTimeoutMillis, 45);
+    assert.equal(rawPgPool.options.statement_timeout, 12_345);
+
+    // Verify pg.Client itself constructs startup parameters with native statement_timeout
+    const clientCtor = (rawPgPool as { Client?: CancellablePoolClientConstructor }).Client;
+    assert.ok(typeof clientCtor === 'function', 'real PG Pool must expose Client constructor');
+    const probeClient = new clientCtor(rawPgPool.options);
+    assert.equal(probeClient.getStartupConf?.()['statement_timeout'], '12345');
+    assert.equal(probeClient.connectionParameters?.statement_timeout, 12_345);
+
+    // Trigger real TCP startup to the silent server; pg-pool must kill the TCP socket at 45ms
+    await assert.rejects(
+      () => wrappedPool.connect(),
+      /Connection terminated due to connection timeout|timeout exceeded/,
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(serverSocketClosedCount, 1, 'native connectionTimeoutMillis must destroy the underlying TCP socket');
+    assert.equal(serverSockets.size, 0, 'no pending TCP startup socket may remain open');
+    assert.equal(rawPgPool.totalCount, 0, 'failed TCP startup must leave zero clients in pg Pool');
+  } finally {
+    await rawPgPool.end();
+    for (const socket of serverSockets) {
+      socket.destroy();
+    }
+    await new Promise<void>((resolve) => silentServer.close(() => resolve()));
+  }
+});
+
+test('bounded task joins, bounded replica dispose, and finalizeSoakOutcome report primary failures and unresolved resources losslessly', async () => {
+  // 1) Bounded task join distinguishes primary error, distinct secondary errors, and hung tasks
+  const primaryErr = new Error('primary soak failure');
+  const secondaryErr = new Error('secondary play task failure');
+  const joinRes = await awaitNamedTasksBounded(
+    [
+      { name: 'faults', promise: Promise.reject(primaryErr) },
+      { name: 'game:0:g0', promise: Promise.reject(secondaryErr) },
+      { name: 'game:1:g1', promise: Promise.resolve() },
+      { name: 'game:2:g2', promise: new Promise<void>(() => {}) },
+    ],
+    25,
+    { failed: true, error: primaryErr },
+  );
+  assert.deepEqual(joinRes.unresolvedTasks, ['game:2:g2']);
+  assert.deepEqual(joinRes.secondaryErrors, [{ task: 'game:0:g0', error: secondaryErr }]);
+
+  // 1b) When primaryFailure.failed is false, a task rejecting with undefined must NOT be suppressed
+  const undefTaskJoin = await awaitNamedTasksBounded(
+    [{ name: 'undef-task', promise: Promise.reject(undefined) }],
+    25,
+    { failed: false },
+  );
+  assert.deepEqual(undefTaskJoin.secondaryErrors, [{ task: 'undef-task', error: undefined }]);
+
+  // 2) Bounded replica dispose detects hung replica, triggers onStall cancellation, and records errors
+  const disposeErr = new Error('closePlayerLocks failed');
+  let stallSignaled = 0;
+  const disposeRes = await disposeReplicasBounded(
+    [
+      { slotIndex: 0, executorId: 'exec-0', dispose: () => new Promise<void>(() => {}) },
+      { slotIndex: 1, executorId: 'exec-1', dispose: () => Promise.reject(disposeErr) },
+    ],
+    25,
+    () => {
+      stallSignaled++;
+    },
+  );
+  assert.equal(stallSignaled, 1);
+  assert.equal(disposeRes.unresolved.length, 1);
+  assert.equal(disposeRes.unresolved[0]?.kind, 'replica_dispose');
+  assert.equal(disposeRes.unresolved[0]?.id, 'slot-0:exec-0');
+  assert.equal(disposeRes.failures.length, 1);
+  assert.equal(disposeRes.failures[0]?.kind, 'replica_dispose_error');
+  assert.equal(disposeRes.failures[0]?.error, disposeErr);
+
+  const summary = {
+    unresolved: [
+      ...joinRes.unresolvedTasks.map((id) => ({ kind: 'task' as const, id, detail: 'timed out' })),
+      ...disposeRes.unresolved,
+    ],
+    failures: [
+      ...joinRes.secondaryErrors.map((s) => ({ kind: 'task_secondary_error' as const, id: s.task, error: s.error })),
+      ...disposeRes.failures,
+    ],
+  };
+
+  // 3) Primary failure wins by identity while carrying all unresolved & secondary failures losslessly
+  assert.throws(
+    () => finalizeSoakOutcome({ failed: true, error: primaryErr }, summary),
+    (thrown: unknown) => {
+      assert.equal(thrown, primaryErr);
+      const cause = (thrown as Error).cause;
+      assert.ok(cause instanceof SoakTeardownError);
+      assert.deepEqual(cause.unresolved.map((u) => u.id), ['game:2:g2', 'slot-0:exec-0']);
+      assert.deepEqual(cause.failures.map((f) => f.id), ['game:0:g0', 'slot-1:exec-1']);
+      return true;
+    },
+  );
+
+  // 4) Pre-existing primary.cause is never overwritten when teardown issues also occur
+  const existingCause = new Error('original primary cause');
+  const primaryWithCause = new Error('primary with cause', { cause: existingCause });
+  assert.throws(
+    () => finalizeSoakOutcome({ failed: true, error: primaryWithCause }, summary),
+    (thrown: unknown) => {
+      assert.equal(thrown, primaryWithCause);
+      const cause = (thrown as Error).cause;
+      assert.ok(cause instanceof AggregateError);
+      assert.equal(cause.errors[0], existingCause);
+      assert.ok(cause.errors[1] instanceof SoakTeardownError);
+      return true;
+    },
+  );
+
+  // 5) Real async Promise.reject(undefined) is observed as failure (clean teardown preserves undefined,
+  //    and teardown failures preserve both primary undefined rejection and SoakTeardownError cause)
+  const runAsyncRejectUndefined = async (withTeardownIssues: boolean) => {
+    let primaryFailure: PrimaryFailureState = { failed: false };
+    try {
+      await Promise.reject(undefined);
+    } catch (err) {
+      primaryFailure = { failed: true, error: err };
+    } finally {
+      finalizeSoakOutcome(primaryFailure, withTeardownIssues ? summary : { unresolved: [], failures: [] });
+    }
+  };
+  await assert.rejects(
+    () => runAsyncRejectUndefined(false),
+    (thrown: unknown) => thrown === undefined,
+  );
+  await assert.rejects(
+    () => runAsyncRejectUndefined(true),
+    (thrown: unknown) =>
+      thrown instanceof Error &&
+      thrown.message.includes('Primary failure (undefined)') &&
+      thrown.cause instanceof SoakTeardownError &&
+      thrown.cause.unresolved.length === 2 &&
+      thrown.cause.failures.length === 2,
+  );
+
+  // 6) Passing primary run with teardown failure/unresolved resource still fails loudly (never swallowed)
+  assert.throws(
+    () => finalizeSoakOutcome({ failed: false }, summary),
+    (thrown: unknown) => thrown instanceof SoakTeardownError && thrown.unresolved.length === 2 && thrown.failures.length === 2,
+  );
+
+  // 7) Clean run with no teardown issues succeeds
+  assert.doesNotThrow(() => finalizeSoakOutcome({ failed: false }, { unresolved: [], failures: [] }));
+});
+
+test('computeSoakBudget, createDeadlineTracker, abortableSleep, and awaitWithAbort enforce proven fixture/runner bounds across 10s and cap configs', async (t) => {
+  for (const [label, timeoutMs] of [
+    ['min-10s', 10_000],
+    ['default-900s', 900_000],
+    ['cap-3600s', 3_600_000],
+  ] as const) {
+    const b = computeSoakBudget(timeoutMs);
+    assert.equal(b.workloadTimeoutMs, timeoutMs, `${label}: workloadTimeoutMs must equal SOAK_TIMEOUT_MS`);
+    assert.ok(b.joinBudgetMs + b.disposeBudgetMs <= b.cleanupBudgetMs, `${label}: cleanup sub-budgets fit shared cleanupBudgetMs`);
+    const provenFloor = Math.max(b.workloadTimeoutMs, 60_000) + b.cleanupBudgetMs + (b.dbTeardownTimeoutMs * 7 + 3_000);
+    assert.ok(
+      b.nodeTestTimeoutMs > provenFloor,
+      `${label}: nodeTestTimeoutMs (${b.nodeTestTimeoutMs}) must exceed proven setup/workload + cleanup + 7t+3000 (${provenFloor}) with positive cushion`,
+    );
+    assert.notEqual(b.nodeTestTimeoutMs, b.workloadTimeoutMs, `${label}: runner backstop must not equal workload deadline`);
+    assert.ok(b.statementTimeoutMs < b.workloadTimeoutMs, `${label}: statementTimeoutMs bounded within workload`);
+  }
+
+  const defaultBudget = computeSoakBudget(900_000);
+  assert.equal(defaultBudget.statementTimeoutMs, 30_000);
+  assert.equal(defaultBudget.connectTimeoutMs, 10_000);
+
+  // Default createDeadlineTracker clock uses monotonic performance.now() (immune to Date.now wall-clock jumps)
+  let monoNow = 1_000;
+  t.mock.method(performance, 'now', () => monoNow);
+  t.mock.method(Date, 'now', () => 9_999_999);
+  const tracker = createDeadlineTracker(100);
+  assert.equal(tracker.remainingMs(60), 60);
+  monoNow = 1_080;
+  assert.equal(tracker.remainingMs(60), 20);
+  monoNow = 1_120;
+  assert.equal(tracker.remainingMs(60), 0);
+
+  const controller = new AbortController();
+  const sleepPromise = abortableSleep(60_000, controller.signal);
+  const waitPromise = awaitWithAbort(new Promise<void>(() => {}), controller.signal);
+  const abortErr = new Error('budget exhausted');
+  const abortAssertions = Promise.all([
+    assert.rejects(() => sleepPromise, (err: unknown) => err === abortErr),
+    assert.rejects(() => waitPromise, (err: unknown) => err === abortErr),
+  ]);
+  controller.abort(abortErr);
+  await abortAssertions;
 });

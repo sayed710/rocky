@@ -2190,6 +2190,45 @@ export function wrapProofJobStepTiming<TStep extends ProofJobStep>(
   }) as TStep;
 }
 
+export interface CreateProofJobWithBarrierOptions {
+  readonly createProofJob: (gameId: string, operationId: string) => Promise<string>;
+  readonly onTimed: (durationMs: number) => void;
+  readonly barrier?: WorkerLossBarrier;
+  /**
+   * Inspects proof job status after `createProofJob` succeeds without invoking the
+   * measured `stepProofJob` wrapper (no-step inspection or bound original zero-budget probe).
+   */
+  readonly inspectJobStatus?: (operationId: string) => string | undefined;
+}
+
+/**
+ * Times only the underlying `createProofJob` store call, preserving any error before
+ * consulting `WorkerLossBarrier` so deliberate barrier delays never inflate `createProofJob`
+ * latency and diagnostic status probes never appear in measured `stepProofJob` calls or slices.
+ */
+export function wrapCreateProofJobWithBarrier(
+  options: CreateProofJobWithBarrierOptions,
+): (gameId: string, operationId: string) => Promise<string> {
+  const { createProofJob, onTimed, barrier, inspectJobStatus } = options;
+  return async (gameId: string, operationId: string): Promise<string> => {
+    let res: string;
+    const t0 = performance.now();
+    try {
+      res = await createProofJob(gameId, operationId);
+    } finally {
+      onTimed(performance.now() - t0);
+    }
+
+    if (barrier && barrier.isArmed && !barrier.isTriggered) {
+      const status = inspectJobStatus?.(operationId);
+      if (status === 'active') {
+        await barrier.interceptProofBoundary(gameId, operationId, status);
+      }
+    }
+    return res;
+  };
+}
+
 export interface ReplicaIdentity {
   readonly executorId: string;
 }

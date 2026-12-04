@@ -11,7 +11,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
 import { Position } from '@chess-platform/core';
@@ -60,12 +60,29 @@ import {
   runWithLossyTransactionScope,
   runWithMoveRouteCorrelation,
   selectSeededMoveUci,
+  wrapCreateProofJobWithBarrier,
   wrapProofJobStepTiming,
   type LossyCommitControl,
   type LossyTransactionPurpose,
   type MovePositionContext,
   type MoveRouteCorrelation,
 } from './support/soak-metrics.js';
+import {
+  abortableSleep,
+  abortErrorFromSignal,
+  awaitBounded,
+  awaitNamedTasksBounded,
+  awaitWithAbort,
+  computeSoakBudget,
+  createCancellableTestPool,
+  createDeadlineTracker,
+  disposeReplicasBounded,
+  finalizeSoakOutcome,
+  type NamedTask,
+  type PrimaryFailureState,
+  type TeardownFailureRecord,
+  type UnresolvedResource,
+} from './support/soak-teardown.js';
 
 export type { LossyCommitControl };
 
@@ -73,11 +90,11 @@ const DATABASE_URL = process.env['DATABASE_URL'];
 const config = parseSoakConfig(process.env);
 const { seed: SOAK_SEED, games: GAMES, plies: PLIES, thinkMs: THINK_MS } = config;
 
-const soakTest = (name: string, fn: () => Promise<void>): void => {
-  (DATABASE_URL ? test : test.skip)(name, { timeout: config.timeoutMs }, fn);
-};
+const budget = computeSoakBudget(config.timeoutMs);
 
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const soakTest = (name: string, fn: (t: TestContext) => Promise<void>): void => {
+  (DATABASE_URL ? test : test.skip)(name, { timeout: budget.nodeTestTimeoutMs }, fn);
+};
 
 interface ReplicaStats {
   readonly disposed: boolean;
@@ -101,7 +118,7 @@ interface Replica {
   readonly executorId: string;
   readonly getStats: () => ReplicaStats;
   readonly stopWorkers: () => Promise<void>;
-  readonly dispose: () => Promise<void>;
+  readonly dispose: (timeoutMs?: number) => Promise<void>;
 }
 
 interface SoakGame {
@@ -112,57 +129,89 @@ interface SoakGame {
   readonly index: number;
 }
 
-soakTest('adjudicated play under load survives worker death, lost replies and an owner restart', async () => {
-  await withTestDatabase(async ({ pool }) => {
-    await migrate(pool, migrationsDir());
-    const pubsub = new InMemoryPubSub();
-    const commitControl: LossyCommitControl = {
-      enabled: false,
-      targetMinLost: 0,
-      rate: 0,
-      requireInsertInTx: true,
-    };
-    const lost = { lost: 0 };
-    const lostCommitTracker = new LostCommitTracker();
-    let heldAtDeathCount = 0;
-    let targetOpId = '';
-    let targetAbandonedGeneration = '';
-    let targetSuccessorGeneration = '';
-    let targetSuccessorExecutorId = '';
-    let targetSettled = false;
-    let targetResolvedEventsCount = 0;
-    let targetWrapperClaimsCount = 0;
-    let targetPreRemainingMs = 0;
-    let targetPostRemainingMs = 0;
-    let targetFaultDurationMs = 0;
-    let preRestartReplica0ExecutorId = '';
-    let postRestartReplica0ExecutorId = '';
-    let oldReplica0Ref: Replica | undefined;
-    let oldReplica0PublishCountAtDispose = 0;
-    let oldReplica0AppendCountAtDispose = 0;
-    let oldReplica0BroadcastCountAtDispose = 0;
-    let abandonedAtColdRestartCount = 0;
-    let abandonedColdRestartReclaimedCount = 0;
-    let coldRestartLiveRoutingVerified = false;
-    let coldRestartDistinctResourcesVerified = false;
-    let coldRestartStaleCommandBlockedVerified = false;
-    const faultRnd = createPrng(deriveFaultSeed(SOAK_SEED));
-    const lossy = lossyCommits(pool, commitControl, lost, faultRnd);
+soakTest('adjudicated play under load survives worker death, lost replies and an owner restart', async (t) => {
+  const runController = new AbortController();
+  const onRunnerAbort = () => {
+    if (!runController.signal.aborted) {
+      runController.abort(
+        abortErrorFromSignal(t.signal, `Node test runner aborted soak test (nodeTestTimeoutMs=${budget.nodeTestTimeoutMs})`),
+      );
+    }
+  };
+  if (t.signal.aborted) {
+    onRunnerAbort();
+  } else {
+    t.signal.addEventListener('abort', onRunnerAbort, { once: true });
+  }
+  const runDeadlineTimer = setTimeout(() => {
+    if (!runController.signal.aborted) {
+      runController.abort(
+        new Error(`Soak workload exceeded SOAK_TIMEOUT_MS=${budget.workloadTimeoutMs}ms`),
+      );
+    }
+  }, budget.workloadTimeoutMs);
 
-    const tracker = new SoakMetricsTracker(10);
-    const worker1Barrier = new WorkerLossBarrier();
-    const sampler = new MemorySampler();
-    sampler.start(200);
-    const loop = monitorEventLoopDelay({ resolution: 10 });
-    loop.enable();
-    const unsubs: Array<() => void> = [];
-    const replicas: Replica[] = [];
-    const owner0Gate = new ReplicaRouteGate(0);
-    const createdReplicas = new Set<Replica>();
-    let progressTimer: NodeJS.Timeout | undefined;
-    let running = true;
+  try {
+    await withTestDatabase(
+      async ({ pool: rawPool }) => {
+        const pool = createCancellableTestPool(rawPool, {
+          signal: runController.signal,
+          statementTimeoutMs: budget.statementTimeoutMs,
+          connectTimeoutMs: budget.connectTimeoutMs,
+        });
+        const sleep = (ms: number) => abortableSleep(ms, runController.signal);
 
-    try {
+        const pubsub = new InMemoryPubSub();
+        const commitControl: LossyCommitControl = {
+          enabled: false,
+          targetMinLost: 0,
+          rate: 0,
+          requireInsertInTx: true,
+        };
+        const lost = { lost: 0 };
+        const lostCommitTracker = new LostCommitTracker();
+        let heldAtDeathCount = 0;
+        let targetOpId = '';
+        let targetAbandonedGeneration = '';
+        let targetSuccessorGeneration = '';
+        let targetSuccessorExecutorId = '';
+        let targetSettled = false;
+        let targetResolvedEventsCount = 0;
+        let targetWrapperClaimsCount = 0;
+        let targetPreRemainingMs = 0;
+        let targetPostRemainingMs = 0;
+        let targetFaultDurationMs = 0;
+        let preRestartReplica0ExecutorId = '';
+        let postRestartReplica0ExecutorId = '';
+        let oldReplica0Ref: Replica | undefined;
+        let oldReplica0PublishCountAtDispose = 0;
+        let oldReplica0AppendCountAtDispose = 0;
+        let oldReplica0BroadcastCountAtDispose = 0;
+        let abandonedAtColdRestartCount = 0;
+        let abandonedColdRestartReclaimedCount = 0;
+        let coldRestartLiveRoutingVerified = false;
+        let coldRestartDistinctResourcesVerified = false;
+        let coldRestartStaleCommandBlockedVerified = false;
+        const faultRnd = createPrng(deriveFaultSeed(SOAK_SEED));
+        const lossy = lossyCommits(pool, commitControl, lost, faultRnd);
+
+        const tracker = new SoakMetricsTracker(10);
+        const worker1Barrier = new WorkerLossBarrier();
+        const sampler = new MemorySampler();
+        sampler.start(200);
+        const loop = monitorEventLoopDelay({ resolution: 10 });
+        loop.enable();
+        const unsubs: Array<() => void> = [];
+        const replicas: Replica[] = [];
+        const owner0Gate = new ReplicaRouteGate(0);
+        const createdReplicas = new Set<Replica>();
+        let progressTimer: NodeJS.Timeout | undefined;
+        let running = true;
+        let primaryFailure: PrimaryFailureState = { failed: false };
+        let namedTasks: NamedTask[] = [];
+
+        try {
+      await migrate(pool, migrationsDir());
       // --- games ---
       const tc = { kind: 'increment' as const, initialMs: 300_000, incrementMs: 2_000, delayMs: 0 };
       const games: SoakGame[] = [];
@@ -279,24 +328,15 @@ soakTest('adjudicated play under load survives worker death, lost replies and an
           }
         };
 
-        const origCreateJob = store.createProofJob.bind(store);
-        store.createProofJob = async (gameId: string, operationId: string) => {
-          const t0 = performance.now();
-          try {
-            const res = await origCreateJob(gameId, operationId);
-            if (barrier && barrier.isArmed && !barrier.isTriggered) {
-              const zeroStep = store.stepProofJob(operationId, 0);
-              if (zeroStep.status === 'active') {
-                await barrier.interceptProofBoundary(gameId, operationId, zeroStep.status);
-              }
-            }
-            return res;
-          } finally {
-            tracker.recordStoreCall('createProofJob', performance.now() - t0);
-          }
-        };
-
         const origStep = store.stepProofJob.bind(store);
+        const origCreateJob = store.createProofJob.bind(store);
+        store.createProofJob = wrapCreateProofJobWithBarrier({
+          createProofJob: origCreateJob,
+          onTimed: (durationMs) => tracker.recordStoreCall('createProofJob', durationMs),
+          barrier,
+          inspectJobStatus: (operationId) => store.getProofJob(operationId)?.status ?? origStep(operationId, 0).status,
+        });
+
         const timedStep = wrapProofJobStepTiming(
           origStep,
           ({ operationId, wallMs, cpuMs, deltaWork, status, endedAtMs }) => {
@@ -482,20 +522,47 @@ soakTest('adjudicated play under load survives worker death, lost replies and an
         const stopWorkers = (): Promise<void> => {
           if (stopWorkersPromise) return stopWorkersPromise;
           stopWorkersPromise = (async () => {
-            await Promise.allSettled([resync.stop(), worker.stop()]);
+            const results = await Promise.allSettled([resync.stop(), worker.stop()]);
+            const errors = results
+              .filter((r): r is PromiseRejectedResult => r.status === 'rejected')
+              .map((r) => r.reason);
+            if (errors.length === 1) throw errors[0];
+            if (errors.length > 1) throw new AggregateError(errors, `Replica ${slotIndex} stopWorkers failed`);
           })();
           return stopWorkersPromise;
         };
         let disposePromise: Promise<void> | undefined;
-        const dispose = (): Promise<void> => {
+        const dispose = (timeoutMs = budget.disposeBudgetMs): Promise<void> => {
           if (disposePromise) return disposePromise;
           disposePromise = (async () => {
             publicationGuard.markDisposed();
-            await stopWorkers();
+            const disposeBudget = createDeadlineTracker(timeoutMs);
+            const disposeErrors: unknown[] = [];
+            const stopRes = await awaitBounded(stopWorkers(), disposeBudget.remainingMs());
+            if (!stopRes.settled) {
+              disposeErrors.push(
+                new Error(`Replica ${slotIndex} (${executorId}) stopWorkers timed out after ${timeoutMs}ms`),
+              );
+            } else if (!stopRes.ok) {
+              disposeErrors.push(stopRes.error);
+            }
             for (const g of games) {
               authority.evict(g.id);
             }
-            await eventStore.closePlayerLocks();
+            const lockRes = await awaitBounded(eventStore.closePlayerLocks(), disposeBudget.remainingMs());
+            if (!lockRes.settled) {
+              disposeErrors.push(
+                new Error(
+                  `Replica ${slotIndex} (${executorId}) closePlayerLocks timed out within ${timeoutMs}ms dispose budget`,
+                ),
+              );
+            } else if (!lockRes.ok) {
+              disposeErrors.push(lockRes.error);
+            }
+            if (disposeErrors.length === 1) throw disposeErrors[0];
+            if (disposeErrors.length > 1) {
+              throw new AggregateError(disposeErrors, `Replica ${slotIndex} (${executorId}) dispose failed`);
+            }
           })();
           return disposePromise;
         };
@@ -741,7 +808,7 @@ soakTest('adjudicated play under load survives worker death, lost replies and an
 
         // Stage 2: Worker 1 simulated replica loss at active proof boundary
         worker1Barrier.arm();
-        const pausedTarget = await worker1Barrier.waitForPause(30_000);
+        const pausedTarget = await awaitWithAbort(worker1Barrier.waitForPause(30_000), runController.signal);
         targetOpId = pausedTarget.operationId;
 
         // Verify target operation is actively held in PostgreSQL and lease is unexpired before shutdown request
@@ -854,12 +921,16 @@ soakTest('adjudicated play under load survives worker death, lost replies and an
         }
 
         // Wait until database clock indicates the abandoned lease has lapsed
-        while (running) {
+        const lapseDeadline = performance.now() + 20_000;
+        while (running && !runController.signal.aborted) {
           const checkLapsed = await pool.query<{ lapsed: boolean }>(
             `SELECT (clock_timestamp() >= $1::timestamptz) AS lapsed`,
             [postRow.lease_until],
           );
           if (checkLapsed.rows[0]?.lapsed) break;
+          if (performance.now() > lapseDeadline) {
+            throw new Error(`Abandoned lease for ${targetOpId} did not lapse within 20000ms deadline`);
+          }
           await sleep(50);
         }
         tracker.recordFaultEnd('worker_1_death', performance.now());
@@ -971,12 +1042,12 @@ soakTest('adjudicated play under load survives worker death, lost replies and an
           // Pause new owner-0 work at route boundary, drain commands already dispatched to owner 0,
           // stop resync & worker (whose ADJUDICATION_ACTOR route paths bypass the pause so they cannot deadlock),
           // drain any residual bypass calls and fence the slot before disposing old replica.
-          await owner0Gate.pauseAndDrain();
-          await oldReplica.stopWorkers();
-          await owner0Gate.drainAndFence();
+          await awaitWithAbort(owner0Gate.pauseAndDrain(), runController.signal);
+          await awaitWithAbort(oldReplica.stopWorkers(), runController.signal);
+          await awaitWithAbort(owner0Gate.drainAndFence(), runController.signal);
           assert.equal(owner0Gate.inFlightCount, 0, 'owner 0 must have zero in-flight route calls at cutover');
 
-          await oldReplica.dispose();
+          await awaitWithAbort(oldReplica.dispose(), runController.signal);
           const oldStatsAtDispose = oldReplica.getStats();
           oldReplica0PublishCountAtDispose = oldStatsAtDispose.publishCount;
           oldReplica0AppendCountAtDispose = oldStatsAtDispose.appendCount;
@@ -1076,20 +1147,21 @@ soakTest('adjudicated play under load survives worker death, lost replies and an
         );
       }, 30_000);
 
-      const taskPromises = [...games.map(play), faults()];
-      try {
-        await Promise.all(taskPromises);
-      } catch (runErr) {
-        running = false;
-        worker1Barrier.abort('run error teardown');
-        await owner0Gate.abort(runErr instanceof Error ? runErr.message : String(runErr));
-        await Promise.allSettled(taskPromises);
-        throw runErr;
-      }
+      namedTasks = [
+        ...games.map((g) => ({ name: `game:${g.index}:${g.id}`, promise: play(g) })),
+        { name: 'faults', promise: faults() },
+      ];
+      await awaitWithAbort(
+        Promise.all(namedTasks.map((task) => task.promise)),
+        runController.signal,
+      );
 
       const deadline = performance.now() + 60_000;
       let open = 0;
       for (;;) {
+        if (runController.signal.aborted) {
+          throw abortErrorFromSignal(runController.signal, 'Soak drain aborted');
+        }
         open = (await pool.query(`SELECT count(*)::int AS n FROM game_adjudications WHERE execution_state = 'proving' OR is_current_stop`)).rows[0].n;
         if (open === 0 || performance.now() > deadline) break;
         await sleep(100);
@@ -1394,10 +1466,15 @@ soakTest('adjudicated play under load survives worker death, lost replies and an
         report.faultCoverage.targetTakeover.preRemainingMs + 1000,
         'finiteDurationMs must equal preRemainingMs + 1000 without string concatenation',
       );
+    } catch (err) {
+      primaryFailure = { failed: true, error: err };
+      if (!runController.signal.aborted) {
+        runController.abort(err);
+      }
     } finally {
+      clearTimeout(runDeadlineTimer);
       running = false;
       worker1Barrier.abort('test teardown');
-      await owner0Gate.abort('test teardown');
       if (progressTimer) {
         clearInterval(progressTimer);
         progressTimer = undefined;
@@ -1407,9 +1484,74 @@ soakTest('adjudicated play under load survives worker death, lost replies and an
       for (const unsub of unsubs) {
         try { unsub(); } catch { /* cleanup */ }
       }
-      for (const r of createdReplicas) {
-        try { await r.dispose(); } catch { /* cleanup */ }
+
+      const cleanup = createDeadlineTracker(budget.cleanupBudgetMs);
+      const unresolved: UnresolvedResource[] = [];
+      const failures: TeardownFailureRecord[] = [];
+
+      const joinWaitMs = cleanup.remainingMs(budget.joinBudgetMs);
+      const gateAbortReason =
+        primaryFailure.failed && primaryFailure.error instanceof Error
+          ? primaryFailure.error.message
+          : 'test teardown';
+      const [gateAbortRes, joinRes] = await Promise.all([
+        awaitBounded(owner0Gate.abort(gateAbortReason), joinWaitMs),
+        awaitNamedTasksBounded(namedTasks, joinWaitMs, primaryFailure),
+      ]);
+
+      if (!gateAbortRes.settled) {
+        unresolved.push({
+          kind: 'route_gate',
+          id: 'owner0Gate',
+          detail: `did not drain ${owner0Gate.inFlightCount} in-flight route(s) within ${joinWaitMs}ms`,
+        });
+      } else if (!gateAbortRes.ok) {
+        failures.push({
+          kind: 'route_gate_error',
+          id: 'owner0Gate',
+          error: gateAbortRes.error,
+        });
       }
+
+      for (const taskName of joinRes.unresolvedTasks) {
+        unresolved.push({
+          kind: 'task',
+          id: taskName,
+          detail: `did not settle within ${joinWaitMs}ms`,
+        });
+      }
+      for (const sec of joinRes.secondaryErrors) {
+        failures.push({
+          kind: 'task_secondary_error',
+          id: sec.task,
+          error: sec.error,
+        });
+      }
+
+      const disposeWaitMs = cleanup.remainingMs(budget.disposeBudgetMs);
+      const disposeRes = await disposeReplicasBounded(
+        createdReplicas,
+        disposeWaitMs,
+        () => {
+          if (!runController.signal.aborted) {
+            runController.abort(new Error('Replica dispose timed out during soak teardown'));
+          }
+        },
+      );
+      unresolved.push(...disposeRes.unresolved);
+      failures.push(...disposeRes.failures);
+
+      if (!runController.signal.aborted) {
+        runController.abort(new Error('Soak test completed; teardown finished'));
+      }
+
+      finalizeSoakOutcome(primaryFailure, { unresolved, failures });
     }
-  });
+  },
+  { teardownTimeoutMs: budget.dbTeardownTimeoutMs },
+  );
+  } finally {
+    clearTimeout(runDeadlineTimer);
+    t.signal.removeEventListener('abort', onRunnerAbort);
+  }
 });
