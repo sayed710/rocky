@@ -391,20 +391,32 @@ soakTest('adjudicated play under load survives worker death, lost replies and an
           }
         };
 
+        type ReleaseParams = Parameters<PgAdjudicationStore['releaseClocks']>[0];
+        type ReleaseReceipt = Awaited<ReturnType<PgAdjudicationStore['releaseClocks']>>;
+
+        const wrapRelease = (
+          original: (params: ReleaseParams) => Promise<ReleaseReceipt>,
+        ): ((params: ReleaseParams) => Promise<ReleaseReceipt>) =>
+          async (params) => {
+            const t0 = performance.now();
+            try {
+              const receipt = await original(params);
+              const duration = performance.now() - t0;
+              tracker.recordReleaseAttempt(duration);
+              tracker.recordReleaseCommitted(receipt.stopOperationId, duration);
+              return receipt;
+            } catch (err) {
+              tracker.recordReleaseAttempt(performance.now() - t0);
+              throw err;
+            }
+          };
+
+        // #152 routes worker releases through releaseClocksForWorker, so instrument that actual path;
+        // the strict path stays wrapped too, and each release still crosses exactly one wrapper.
+        const origWorkerRelease = store.releaseClocksForWorker.bind(store);
+        store.releaseClocksForWorker = wrapRelease(origWorkerRelease);
         const origRelease = store.releaseClocks.bind(store);
-        store.releaseClocks = async (params: { gameId: string; releaseRequestId: string; at: number }) => {
-          const t0 = performance.now();
-          try {
-            const receipt = await origRelease(params);
-            const duration = performance.now() - t0;
-            tracker.recordReleaseAttempt(duration);
-            tracker.recordReleaseCommitted(receipt.stopOperationId, duration);
-            return receipt;
-          } catch (err) {
-            tracker.recordReleaseAttempt(performance.now() - t0);
-            throw err;
-          }
-        };
+        store.releaseClocks = wrapRelease(origRelease);
 
         const origStart = store.startAdjudication.bind(store);
         store.startAdjudication = async (params: StartAdjudicationParams) => {
