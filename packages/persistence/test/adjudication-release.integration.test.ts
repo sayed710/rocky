@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Pool, PoolClient } from 'pg';
-import { Game } from '@chess-platform/game';
+import { Game, GameError } from '@chess-platform/game';
 import { AdjudicationConflictError } from '../src/errors';
 import { migrate } from '../src/pg/migrate';
 import { PgAdjudicationStore } from '../src/pg/adjudication-store';
@@ -330,5 +330,76 @@ test('forged, misplaced and tampered releases are refused immediately or at COMM
     await assert.rejects(pool.query(`UPDATE game_adjudication_releases SET consumed = false WHERE game_id = $1`, [gameId]), hasCode('PMA44'));
     await assert.rejects(pool.query(`DELETE FROM game_adjudication_releases WHERE game_id = $1`, [gameId]), hasCode('PMA30'));
     await assert.rejects(pool.query('TRUNCATE game_adjudication_releases'), hasCode('PMA30'));
+  });
+});
+
+test('worker release path clamps skewed valid wall to domain floor with PG permit while explicit releaseClocks stays strict', async () => {
+  await withTestDatabase(async ({ pool }) => {
+    await setup(pool);
+    const store = new PgAdjudicationStore(pool);
+    const gameId = await createGame(pool);
+    const settled = await adjudicate(store, gameId, { kind: 'move', uci: 'e7e4' }, 'w', 1100);
+
+    // Explicit caller releaseClocks still rejects early time (< stoppedAt 1200).
+    await assert.rejects(
+      store.releaseClocks({
+        gameId,
+        releaseRequestId: 'explicit-early',
+        at: 1150,
+        expectedStopOperationId: settled.operationId,
+      }),
+      GameError,
+    );
+
+    // Worker-only path fences wrong expectedStopOperationId before any permit is written.
+    await assert.rejects(
+      store.releaseClocksForWorker({
+        gameId,
+        releaseRequestId: `stop:${settled.operationId}`,
+        at: 1150,
+        expectedStopOperationId: uuid(),
+      }),
+      AdjudicationConflictError,
+    );
+    // Worker-only path clamps valid skewed wall (1150) to exact domain floor (1200) and commits PG permit.
+    const receipt = await store.releaseClocksForWorker({
+      gameId,
+      releaseRequestId: `stop:${settled.operationId}`,
+      at: 1150,
+      expectedStopOperationId: settled.operationId,
+    });
+    assert.equal(receipt.at, 1200);
+    assert.equal(receipt.stopOperationId, settled.operationId);
+    const replayed = await replay(pool, gameId);
+    assert.equal(replayed.stoppedClock, null);
+    assert.equal(replayed.releasedClock?.releasedAt, 1200);
+
+    // Invalid observed wall values are refused before clamping and write nothing.
+    for (const badAt of [-1, Number.NaN, 1.5, Number.MAX_SAFE_INTEGER]) {
+      await assert.rejects(
+        store.releaseClocksForWorker({ gameId, releaseRequestId: `bad-${String(badAt)}`, at: badAt, expectedStopOperationId: settled.operationId }),
+        GameError,
+      );
+    }
+
+    // Retrying the same request with a backward wall is idempotent: same receipt, one permit.
+    const again = await store.releaseClocksForWorker({
+      gameId,
+      releaseRequestId: `stop:${settled.operationId}`,
+      at: 100,
+      expectedStopOperationId: settled.operationId,
+    });
+    assert.deepEqual(again, receipt);
+    await assert.rejects(
+      store.releaseClocksForWorker({
+        gameId,
+        releaseRequestId: `stop:${settled.operationId}`,
+        at: 100,
+        expectedStopOperationId: uuid(),
+      }),
+      AdjudicationConflictError,
+    );
+    const permits = await pool.query('SELECT 1 FROM game_adjudication_releases WHERE game_id = $1', [gameId]);
+    assert.equal(permits.rowCount, 1);
   });
 });
