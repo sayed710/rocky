@@ -67,6 +67,7 @@ import {
   loadProvingRowAtHead,
   recoverClaim,
   loadRelease,
+  validateObservedReleaseTimestamp,
   writeClaim,
   writeRelease,
   writeSettlement,
@@ -167,8 +168,12 @@ export class PgAdjudicationStore {
     return this.#seam.createProofJob(pending.prepared, durableGame);
   }
 
-  stepProofJob(operationId: string, totalWorkBudget: number): JobStepResult {
-    return this.#seam.stepProofJob(operationId, totalWorkBudget);
+  stepProofJob(
+    operationId: string,
+    totalWorkBudget: number,
+    shouldYield?: () => boolean,
+  ): JobStepResult {
+    return this.#seam.stepProofJob(operationId, totalWorkBudget, shouldYield);
   }
 
   stepAllProofJobs(totalWorkBudget: number): AllStepResult {
@@ -185,6 +190,49 @@ export class PgAdjudicationStore {
 
   evictProofJob(operationId: string): boolean {
     return this.#seam.evictProofJob(operationId);
+  }
+
+  /** Continue an exhausted timeout question at its next effort tier; false when none remains. */
+  escalateProofJob(operationId: string): boolean {
+    return this.#seam.escalateProofJob(operationId);
+  }
+
+  /** Conclude an exhausted proof question as unresolved: it never declares a dead position. */
+  concludeUnresolvedProofJob(operationId: string): JobStepResult {
+    return this.#seam.concludeUnresolvedProofJob(operationId);
+  }
+
+  /** Proving operations nobody holds a live lease on, oldest first: work a worker may claim. */
+  async listClaimableAdjudications(limit: number): Promise<Array<{ gameId: string; operationId: string; generation: string }>> {
+    const rows = await this.pool.query<{ game_id: string; operation_id: string; generation: string }>(
+      `SELECT game_id, operation_id, generation::text AS generation FROM game_adjudications
+       WHERE execution_state = 'proving' AND (lease_until IS NULL OR lease_until <= clock_timestamp())
+       ORDER BY created_at, game_id LIMIT $1`,
+      [limit],
+    );
+    return rows.rows.map((r) => ({ gameId: r.game_id, operationId: r.operation_id, generation: r.generation }));
+  }
+
+  /**
+   * Current stops with no adjudication proving, settled at least `minAgeMs` ago by database time:
+   * ready to release once their settlement had time to be published.
+   */
+  async listReleasableStops(
+    limit: number,
+    minAgeMs = 0,
+    excludeGameIds: readonly string[] = [],
+  ): Promise<Array<{ gameId: string; stopOperationId: string }>> {
+    const rows = await this.pool.query<{ game_id: string; operation_id: string }>(
+      `SELECT a.game_id, a.operation_id FROM game_adjudications a
+       WHERE a.is_current_stop
+         AND a.game_id <> ALL($3::uuid[])
+         AND a.completed_at <= clock_timestamp() - make_interval(secs => $2::double precision / 1000)
+         AND NOT EXISTS (
+           SELECT 1 FROM game_adjudications p WHERE p.game_id = a.game_id AND p.execution_state = 'proving')
+       ORDER BY a.completed_at, a.game_id LIMIT $1`,
+      [limit, minAgeMs, excludeGameIds],
+    );
+    return rows.rows.map((r) => ({ gameId: r.game_id, stopOperationId: r.operation_id }));
   }
 
   stepJob(operationId: string, totalWorkBudget: number): JobStepResult {
@@ -291,6 +339,7 @@ export class PgAdjudicationStore {
         executorId: grant.executorId,
         generation: grant.generation,
         leaseUntil,
+        leaseRemainingMs: Math.max(0, leaseUntil.getTime() - now.getTime()),
         capability: grant.capabilityForQuery(),
       });
     });
@@ -401,22 +450,58 @@ export class PgAdjudicationStore {
   /**
    * Release the game's current managed stop at `at` (the authoritative instant S). Idempotent by
    * `releaseRequestId`: a retry after any failure, including a lost COMMIT reply, answers with the
-   * release that committed and never releases twice.
+   * release that committed and never releases twice. Rejects any supplied `at` earlier than the
+   * domain causal floor.
    */
   async releaseClocks(params: {
     readonly gameId: string;
     readonly releaseRequestId: string;
     readonly at: number;
+    readonly expectedStopOperationId?: string;
   }): Promise<AdjudicationReleaseReceipt> {
+    return this.#executeReleaseClocks(params, false);
+  }
+
+  /**
+   * Worker-only authoritative release path: under the game's persistence lock, derives the exact
+   * domain floor `max(activeCausalBasis, stopped.basis.stoppedAt)` and releases at
+   * `max(validObservedLocalWall, floor)`, rejecting invalid observed timestamps. Preserves
+   * `releaseRequestId` idempotency, `expectedStopOperationId`, and the PostgreSQL release permit.
+   * General explicit callers must use {@link releaseClocks}.
+   */
+  async releaseClocksForWorker(params: {
+    readonly gameId: string;
+    readonly releaseRequestId: string;
+    readonly at: number;
+    readonly expectedStopOperationId?: string;
+  }): Promise<AdjudicationReleaseReceipt> {
+    validateObservedReleaseTimestamp(params.at);
+    return this.#executeReleaseClocks(params, true);
+  }
+
+  async #executeReleaseClocks(
+    params: {
+      readonly gameId: string;
+      readonly releaseRequestId: string;
+      readonly at: number;
+      readonly expectedStopOperationId?: string;
+    },
+    clampToDomainFloor: boolean,
+  ): Promise<AdjudicationReleaseReceipt> {
     if (typeof params.releaseRequestId !== 'string' || params.releaseRequestId.length === 0 || params.releaseRequestId.length > 200) {
       throw new AdjudicationConflictError('releaseRequestId must be a non-empty string of at most 200 characters');
     }
     return this.#inGameTransaction(params.gameId, async (client) => {
       const existing = await loadRelease(client, params.gameId, params.releaseRequestId);
-      if (existing) return existing;
+      if (existing) {
+        if (params.expectedStopOperationId !== undefined && params.expectedStopOperationId !== existing.stopOperationId) {
+          throw new AdjudicationConflictError('The recorded release is for a different stop than expected');
+        }
+        return existing;
+      }
       const events = await loadDurableEvents(client, params.gameId);
       if (events.length === 0) throw new PersistenceError(`Game ${params.gameId} not found`);
-      return writeRelease(client, Game.fromEvents(events.map((e) => e.event)), params);
+      return writeRelease(client, Game.fromEvents(events.map((e) => e.event)), params, { clampToDomainFloor });
     });
   }
 
