@@ -7,7 +7,13 @@
  */
 
 import type { PoolClient } from 'pg';
-import type { Game, SettlementResult } from '@chess-platform/game';
+import {
+  GameError,
+  MAX_SAFE_TIMESTAMP_MS,
+  getActiveCausalBasis,
+  type Game,
+  type SettlementResult,
+} from '@chess-platform/game';
 import { CURRENT_EVENT_VERSION } from '../event-store';
 import { AdjudicationClaimExpiredError, AdjudicationConflictError, PersistenceError } from '../errors';
 import {
@@ -280,14 +286,37 @@ function wholeMs(value: number | null): number | null {
   return value === null ? null : Math.ceil(value);
 }
 
+/** Validate an observed local wall timestamp before floor clamping. */
+export function validateObservedReleaseTimestamp(at: number): number {
+  if (typeof at !== 'number' || !Number.isSafeInteger(at) || at < 0 || at > MAX_SAFE_TIMESTAMP_MS) {
+    throw new GameError(`Observed release timestamp must be a non-negative safe integer <= ${MAX_SAFE_TIMESTAMP_MS}; got ${String(at)}`);
+  }
+  return at;
+}
+
+/** Derive `max(validObservedLocalWall, floor)` where `floor = max(activeCausalBasis, stopped.basis.stoppedAt)`. */
+export function deriveWorkerReleaseTimestamp(game: Game, observedAt: number): number {
+  const validObserved = validateObservedReleaseTimestamp(observedAt);
+  const state = game.snapshot();
+  if (!state.stoppedClock || state.status.over || state.phase === 'proving') {
+    throw new GameError('No managed stop to release');
+  }
+  const causalFloor = getActiveCausalBasis(state);
+  const stoppedAt = state.stoppedClock.basis.stoppedAt;
+  const floor = stoppedAt !== null ? Math.max(causalFloor, stoppedAt) : causalFloor;
+  return Math.max(validObserved, floor);
+}
+
 /**
- * Release `game`'s current stop at `at`: the permit row (with the deadlines the released clocks
- * imply), the exact event, and those deadlines in the queues. The database checks every part.
+ * Release `game`'s current stop at `at` (or at `max(observedAt, domainFloor)` when `clampToDomainFloor`
+ * is enabled for the worker-only authoritative path): the permit row (with the deadlines the released
+ * clocks imply), the exact event, and those deadlines in the queues. The database checks every part.
  */
 export async function writeRelease(
   client: PoolClient,
   game: Game,
   params: { readonly releaseRequestId: string; readonly at: number; readonly expectedStopOperationId?: string },
+  options?: { readonly clampToDomainFloor?: boolean },
 ): Promise<AdjudicationReleaseReceipt> {
   const stop = (await client.query<{ operation_id: string }>(
     'SELECT operation_id FROM game_adjudications WHERE game_id = $1 AND is_current_stop',
@@ -297,7 +326,13 @@ export async function writeRelease(
   if (params.expectedStopOperationId !== undefined && params.expectedStopOperationId !== stop.operation_id) {
     throw new AdjudicationConflictError('The current managed stop is not the expected stop to release');
   }
-  const { event, game: released } = game.prepareClockRelease(params);
+  const releaseAt = options?.clampToDomainFloor
+    ? deriveWorkerReleaseTimestamp(game, params.at)
+    : params.at;
+  const { event, game: released } = game.prepareClockRelease({
+    releaseRequestId: params.releaseRequestId,
+    at: releaseAt,
+  });
   const releaseSeq = game.eventSequence + 1;
   const flagDueMs = wholeMs(released.flagDeadline);
   const pregameDueMs = released.ply === 0 ? wholeMs(released.noShowDeadline) : null;
