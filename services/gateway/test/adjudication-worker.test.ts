@@ -8,6 +8,7 @@ import { test, mock } from 'node:test';
 import { setImmediate as yieldToLoop } from 'node:timers/promises';
 import type { JobStatus, JobStepResult } from '@chess-platform/game';
 import {
+  AdjudicationClaimExpiredError,
   AdjudicationClaimGrant,
   AdjudicationConflictError,
   type AdjudicationReleaseReceipt,
@@ -53,6 +54,7 @@ class FakeStore implements AdjudicationWorkStore {
   leaseUntil = 1_000_000 + 30_000;
   enforceLease = false;
   stopWhenStepping: (() => void) | undefined;
+  releaseClocksForWorker?: AdjudicationWorkStore['releaseClocksForWorker'];
   constructor(private readonly clock: { now: number }) {}
 
   async listClaimableAdjudications(limit = 20): Promise<Array<{ gameId: string; operationId: string; generation: string }>> {
@@ -68,10 +70,12 @@ class FakeStore implements AdjudicationWorkStore {
   cancelProofJob(): void {
     this.calls.push('cancel');
   }
-  grant(leaseUntil: number, gameId = GAME, operationId = OP, generation = '1'): AdjudicationClaimGrant {
+  grant(leaseUntil: number, gameId = GAME, operationId = OP, generation = '1', leaseRemainingMs?: number): AdjudicationClaimGrant {
     return new AdjudicationClaimGrant({
       gameId, operationId, claimId: CLAIM, executorId: EXECUTOR, generation,
-      leaseUntil: new Date(leaseUntil), capability: Buffer.alloc(32, 7),
+      leaseUntil: new Date(leaseUntil),
+      ...(leaseRemainingMs !== undefined ? { leaseRemainingMs } : {}),
+      capability: Buffer.alloc(32, 7),
     });
   }
   async claimAdjudication(params: ClaimAdjudicationParams): Promise<AdjudicationClaimGrant> {
@@ -357,13 +361,14 @@ test('an uncertain settlement is retried with the same grant; a superseded one i
 });
 
 test('a failed release is counted and retried on a later pass with the same request id', async () => {
-  const { store, worker, clock } = harness((s) => {
+  const { store, worker, clock, mono } = harness((s) => {
     s.claimable = [];
     s.stops = [{ gameId: GAME, stopOperationId: OP }];
     s.releaseFailures = 1;
   });
   assert.deepEqual(await worker.runPass(), { settled: 0, released: 0, skipped: 0, failed: 1, pending: 0, more: false });
   clock.now += 1_000; // the retry waits out its backoff
+  mono.now += 1_000;
   assert.deepEqual(await worker.runPass(), { settled: 0, released: 1, skipped: 0, failed: 0, pending: 0, more: false });
   assert.equal(store.releases.length, 2);
   assert.equal(store.releases[0]!.releaseRequestId, store.releases[1]!.releaseRequestId);
@@ -515,11 +520,11 @@ test('no immediate release over an undelivered notice; the sweep releases after 
 });
 
 test('a failed immediate release is retried after its backoff', async () => {
-  const { store, published, worker, clock } = harness((s) => { s.completion = 'stopped'; s.releaseFailures = 1; });
+  const { store, published, worker, mono } = harness((s) => { s.completion = 'stopped'; s.releaseFailures = 1; });
   const first = await worker.runPass();
   assert.equal(first.settled, 1);
   assert.equal(first.released, 0);
-  clock.now += 1_000;
+  mono.now += 1_000;
   const second = await worker.runPass();
   assert.equal(second.released, 1);
   assert.deepEqual(store.releases.map((r) => r.releaseRequestId), [stopReleaseRequestId(OP), stopReleaseRequestId(OP)]);
@@ -527,7 +532,7 @@ test('a failed immediate release is retried after its backoff', async () => {
 });
 
 test('a release whose COMMIT reply is lost twice is recovered by exact stop though discovery lost it, once through FIFO', async () => {
-  const { store, published, worker, clock } = harness((s) => { s.completion = 'stopped'; s.releaseLostReplies = 2; });
+  const { store, published, worker, clock, mono } = harness((s) => { s.completion = 'stopped'; s.releaseLostReplies = 2; });
   assert.equal((await worker.runPass()).settled, 1); // immediate release: reply lost, stop gone from discovery
   assert.deepEqual(store.stops, []);
   for (let i = 0; i < 3; i++) {
@@ -535,11 +540,14 @@ test('a release whose COMMIT reply is lost twice is recovered by exact stop thou
     assert.equal(store.releases.length, 1, 'no hot loop: nothing is due before the backoff');
   }
   clock.now += 1_000;
+  mono.now += 1_000;
   assert.equal((await worker.runPass()).released, 0); // second lost reply
   assert.equal(published.filter((c) => c.kind === 'released').length, 0);
   clock.now += 2_000;
+  mono.now += 2_000;
   assert.equal((await worker.runPass()).released, 1);
   clock.now += 60_000;
+  mono.now += 60_000;
   await worker.runPass();
   assert.deepEqual(published.map((c) => c.kind), ['settled', 'released']);
   assert.equal(store.releases.length, 3);
@@ -548,10 +556,10 @@ test('a release whose COMMIT reply is lost twice is recovered by exact stop thou
 });
 
 test('a swept release whose COMMIT reply is lost is recovered after discovery drops the stop', async () => {
-  const { store, published, worker, clock } = harness((s) => { s.claimable = []; s.stops = [{ gameId: GAME, stopOperationId: OP }]; s.releaseLostReplies = 1; });
+  const { store, published, worker, mono } = harness((s) => { s.claimable = []; s.stops = [{ gameId: GAME, stopOperationId: OP }]; s.releaseLostReplies = 1; });
   assert.equal((await worker.runPass()).failed, 1);
   assert.deepEqual(store.stops, []);
-  clock.now += 1_000;
+  mono.now += 1_000;
   assert.equal((await worker.runPass()).released, 1);
   await worker.runPass();
   assert.deepEqual(published.map((c) => c.kind), ['released']);
@@ -608,6 +616,7 @@ test('an uncertain immediate release survives stop/start and failed release publ
     worker.start();
 
     clock.now += 1_000;
+    mono.now += 1_000;
     const third = await worker.runPass();
     assert.equal(third.released, 1);
     assert.deepEqual(describePublished(), [`settled:${OP}`]);
@@ -675,6 +684,7 @@ test('release sweep with pageSize 1 rotates due pending retries so a repeatedly 
   const GAME_B = '018f2780-0000-7000-8000-000000000011';
   const OP_B = '018f2780-0000-7000-8000-000000000012';
   const clock = { now: 1_000_000 };
+  let mono = 0;
   const store = new FakeStore(clock);
   store.claimable = [];
   store.stops = [
@@ -709,6 +719,7 @@ test('release sweep with pageSize 1 rotates due pending retries so a repeatedly 
     publish: async (change) => {
       published.push(change);
     },
+    monotonic: () => mono,
     now: () => clock.now,
   });
 
@@ -721,11 +732,13 @@ test('release sweep with pageSize 1 rotates due pending retries so a repeatedly 
   assert.equal(pass2.released, 0);
 
   clock.now += 1_000;
+  mono += 1_000;
   const pass3 = await worker.runPass();
   assert.equal(pass3.failed, 1);
   assert.equal(pass3.released, 0);
 
   clock.now += 30_000;
+  mono += 30_000;
   const pass4 = await worker.runPass();
   assert.equal(pass4.failed, 0);
   assert.equal(pass4.released, 1);
@@ -4407,4 +4420,109 @@ test('legacy grants lacking leaseRemainingMs use conservative request-start fall
     assert.equal(pass.settled, 1, 'legacy grant settles when wall is ahead of DB');
     assert.equal(store.settles[0]!.resolutionAt, clock.now);
   }
+});
+
+/** A PG-shaped claim whose reply crosses the DB fence: granted with measured leaseRemainingMs, while `claimMs` of local time elapsed. */
+function slowClaim(claimMs: number, renew: (store: FakeStore, params: RenewAdjudicationParams, mono: { now: number }) => Promise<AdjudicationClaimGrant>) {
+  const h = harness((s) => { s.completion = 'terminal'; s.steps = ['ready']; });
+  const { store, mono } = h;
+  store.claimAdjudication = async (params) => {
+    store.claims.push(params);
+    mono.now += claimMs;
+    return store.grant(h.clock.now + params.leaseMs, params.gameId, params.operationId, '1', params.leaseMs);
+  };
+  store.renewAdjudication = async (params) => {
+    store.renewals.push(params);
+    return renew(store, params, mono);
+  };
+  return h;
+}
+
+test('a PG-shaped claim reply slower than the lease is refreshed once under the same generation and then proven', async () => {
+  const { store, worker } = slowClaim(30_000, async (s, p, mono) => {
+    mono.now += 10;
+    return s.grant(1_000_000 + p.extensionMs, p.grant.gameId, p.grant.operationId, p.grant.generation, p.extensionMs);
+  });
+  const pass = await worker.runPass();
+  assert.deepEqual({ settled: pass.settled, skipped: pass.skipped }, { settled: 1, skipped: 0 });
+  assert.equal(store.claims.length, 1);
+  assert.equal(store.renewals.length, 1, 'exactly one bounded refresh');
+  assert.equal(store.renewals[0]!.grant.generation, '1');
+  assert.equal(store.renewals[0]!.grant.leaseRemainingMs, 30_000);
+  assert.equal(store.settles.length, 1);
+});
+
+test('an unusable or late fenced refresh skips after at most one renewal and never proves', async () => {
+  const cases: Array<[string, (s: FakeStore, p: RenewAdjudicationParams, m: { now: number }) => Promise<AdjudicationClaimGrant>]> = [
+    ['late locally expired refresh', async (s, p, m) => { m.now += 30_000; return s.grant(1_000_000 + p.extensionMs, p.grant.gameId, p.grant.operationId, p.grant.generation, p.extensionMs); }],
+    ['expired in DB', async () => { throw new AdjudicationClaimExpiredError('claim expired in DB'); }],
+    ['other generation', async (s, p) => s.grant(1_000_000 + p.extensionMs, p.grant.gameId, p.grant.operationId, '2', p.extensionMs)],
+    ['zero remaining on refresh', async (s, p) => s.grant(1_000_000, p.grant.gameId, p.grant.operationId, p.grant.generation, 0)],
+  ];
+  for (const [name, renew] of cases) {
+    const { store, worker } = slowClaim(30_000, renew);
+    const pass = await worker.runPass();
+    assert.deepEqual({ skipped: pass.skipped, settled: pass.settled, failed: pass.failed }, { skipped: 1, settled: 0, failed: 0 }, name);
+    assert.equal(store.renewals.length, 1, `${name}: no repeated renewal`);
+    assert.ok(!store.calls.some((c) => c.startsWith('create')), `${name}: no proof job`);
+    assert.equal(store.settles.length, 0, name);
+  }
+
+  // An initial grant already sampled with zero remaining skips immediately without refreshing.
+  const { store, worker } = harness((s) => { s.completion = 'terminal'; });
+  store.claimAdjudication = async (params) => {
+    store.claims.push(params);
+    return store.grant(1_000_000, params.gameId, params.operationId, '1', 0);
+  };
+  const pass = await worker.runPass();
+  assert.deepEqual({ skipped: pass.skipped, settled: pass.settled }, { skipped: 1, settled: 0 });
+  assert.equal(store.renewals.length, 0);
+  assert.ok(!store.calls.some((c) => c.startsWith('create')));
+});
+
+test('stop() during the one refresh skips the claim without proving', async () => {
+  let release!: () => void;
+  const blocked = new Promise<void>((resolve) => { release = resolve; });
+  const { store, worker } = slowClaim(30_000, async (s, p, m) => {
+    await blocked;
+    m.now += 10;
+    return s.grant(1_000_000 + p.extensionMs, p.grant.gameId, p.grant.operationId, p.grant.generation, p.extensionMs);
+  });
+  const pass = worker.runPass();
+  await pumpUntil(() => store.renewals.length === 1);
+  const stopping = worker.stop();
+  release();
+  const [result] = await Promise.all([pass, stopping]);
+  assert.equal(result.skipped, 1);
+  assert.ok(!store.calls.some((c) => c.startsWith('create')), 'halted refresh never starts a proof');
+  assert.equal(store.settles.length, 0);
+});
+
+test('a lost-reply release retry is due on the monotonic clock, not the wall clock, and keeps its exact stop and request id', async () => {
+  const { store, published, worker, clock, mono } = harness((s) => { s.completion = 'stopped'; s.releaseLostReplies = 1; });
+  assert.equal((await worker.runPass()).settled, 1);
+  clock.now -= 600_000; // wall jumps far backward; monotonic has not advanced
+  assert.equal((await worker.runPass()).released, 0);
+  assert.equal(store.releases.length, 1, 'backward wall jump does not make the retry due early');
+  clock.now += 1_200_000; // wall jumps far forward; monotonic still has not advanced
+  assert.equal((await worker.runPass()).released, 0);
+  assert.equal(store.releases.length, 1, 'forward wall jump does not make the retry due early');
+  clock.now = 400_000; // put wall back below original failure time / retry deadline before advancing monotonic
+  mono.now += 1_000;
+  assert.equal((await worker.runPass()).released, 1);
+  assert.deepEqual(store.releases.map((r) => [r.releaseRequestId, r.expectedStopOperationId]), [[stopReleaseRequestId(OP), OP], [stopReleaseRequestId(OP), OP]]);
+  await worker.runPass();
+  assert.deepEqual(published.map((c) => c.kind), ['settled', 'released'], 'settled notice precedes the release notice (FIFO)');
+});
+
+test('the worker releases through releaseClocksForWorker when the store offers it, otherwise through releaseClocks', async () => {
+  const { store, worker } = harness((s) => { s.completion = 'stopped'; });
+  const viaWorker: string[] = [];
+  store.releaseClocksForWorker = async (params) => {
+    viaWorker.push(params.releaseRequestId);
+    return { gameId: params.gameId, releaseRequestId: params.releaseRequestId, releaseSeq: 6 } as unknown as AdjudicationReleaseReceipt;
+  };
+  assert.equal((await worker.runPass()).released, 1);
+  assert.deepEqual(viaWorker, [stopReleaseRequestId(OP)]);
+  assert.equal(store.releases.length, 0, 'strict releaseClocks is not used by the worker');
 });

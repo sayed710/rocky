@@ -26,6 +26,7 @@ import { setImmediate as yieldToLoop } from 'node:timers/promises';
 import type { JobStepResult } from '@chess-platform/game';
 import type { Counter, Logger } from '@chess-platform/api';
 import {
+  AdjudicationClaimExpiredError,
   AdjudicationConflictError,
   PgAdjudicationStore,
   type AdjudicationClaimGrant,
@@ -52,6 +53,7 @@ export interface AdjudicationWorkStore {
   cancelProofJob(operationId: string): void;
   evictProofJob(operationId: string): boolean;
   releaseClocks(params: { gameId: string; releaseRequestId: string; at: number; expectedStopOperationId?: string }): Promise<AdjudicationReleaseReceipt>;
+  releaseClocksForWorker?(params: { gameId: string; releaseRequestId: string; at: number; expectedStopOperationId?: string }): Promise<AdjudicationReleaseReceipt>;
 }
 
 /** What changed in a game's durable log, so the owner can reload and publish it. */
@@ -187,7 +189,7 @@ export class AdjudicationWorker {
   /** Publications that failed, by game; retried with backoff in strict FIFO order on later passes. */
   readonly #unpublished = new Map<string, GameNoticeQueue>();
   /** Releases whose outcome is unknown (possibly committed), by game and exact stop; survive stop/start. */
-  readonly #pendingReleases = new Map<string, { gameId: string; stopOperationId: string; attempts: number; dueAt: number }>();
+  readonly #pendingReleases = new Map<string, { gameId: string; stopOperationId: string; attempts: number; dueAtMono: number }>();
   /** Stops released right after their own settlement during the current pass. */
   #releasedNow = 0;
 
@@ -470,18 +472,67 @@ export class AdjudicationWorker {
   ): Promise<'settled' | 'skipped' | 'pending'> {
     const claimed = await this.#claim(gameId, operationId, generation);
     if (claimed === null) return 'skipped';
-    if (this.#halting || claimed.deadlineMono <= this.#monotonic()) return 'skipped';
+    const usable = await this.#ensureLiveClaimedGrant(claimed, gameId, operationId);
+    if (usable === null) return 'skipped';
     const heldJob: InFlightJob = {
       gameId,
       operationId,
-      grant: claimed.grant,
-      deadlineMono: claimed.deadlineMono,
+      grant: usable.grant,
+      deadlineMono: usable.deadlineMono,
       jobInitialized: false,
     };
     this.#inFlight.set(operationId, heldJob);
     onClaimed?.();
     this.#scheduleRenewal();
     return this.#continue(heldJob);
+  }
+
+  #isClaimGrantUsable(grant: AdjudicationClaimGrant, gameId: string, operationId: string): boolean {
+    if (grant.gameId !== gameId || grant.operationId !== operationId) return false;
+    if (grant.executorId !== this.options.executorId) return false;
+    return grant.leaseRemainingMs === undefined || grant.leaseRemainingMs > 0;
+  }
+
+  #isSameOperationGenerationGrant(
+    initial: AdjudicationClaimGrant,
+    updated: AdjudicationClaimGrant,
+    gameId: string,
+    operationId: string,
+  ): boolean {
+    return this.#isClaimGrantUsable(updated, gameId, operationId) &&
+      updated.generation === initial.generation &&
+      updated.claimId === initial.claimId;
+  }
+
+  /**
+   * Perform at most one same-operation/generation fenced refresh when a newly granted DB claim
+   * appears locally expired solely due to request-start projection across the DB fence.
+   */
+  async #ensureLiveClaimedGrant(
+    claimed: { grant: AdjudicationClaimGrant; deadlineMono: number },
+    gameId: string,
+    operationId: string,
+  ): Promise<{ grant: AdjudicationClaimGrant; deadlineMono: number } | null> {
+    if (this.#halting || this.#inFlight.has(operationId)) return null;
+    if (!this.#isClaimGrantUsable(claimed.grant, gameId, operationId)) return null;
+    if (claimed.deadlineMono > this.#monotonic()) return claimed;
+
+    const refreshStartMono = this.#monotonic();
+    let updated: AdjudicationClaimGrant;
+    try {
+      updated = await this.#store.renewAdjudication({ grant: claimed.grant, extensionMs: this.#leaseMs });
+    } catch (error) {
+      if (error instanceof AdjudicationConflictError || error instanceof AdjudicationClaimExpiredError) {
+        return null;
+      }
+      throw error;
+    }
+    if (this.#halting || this.#inFlight.has(operationId)) return null;
+    if (!this.#isSameOperationGenerationGrant(claimed.grant, updated, gameId, operationId)) return null;
+
+    const deadlineMono = this.#grantDeadlineMono(updated, refreshStartMono, refreshStartMono);
+    if (deadlineMono <= this.#monotonic()) return null;
+    return { grant: updated, deadlineMono };
   }
 
   #canReleaseImmediately(gameId: string, receipt: AdjudicationSettlementReceipt, published: boolean): boolean {
@@ -936,11 +987,12 @@ export class AdjudicationWorker {
   }
 
   async #release(gameId: string, stopOperationId: string): Promise<void> {
-    const entry = this.#pendingReleases.get(gameId) ?? { gameId, stopOperationId, attempts: 0, dueAt: 0 };
+    const entry = this.#pendingReleases.get(gameId) ?? { gameId, stopOperationId, attempts: 0, dueAtMono: 0 };
     this.#pendingReleases.set(gameId, entry);
     let receipt: AdjudicationReleaseReceipt;
     try {
-      receipt = await this.#store.releaseClocks({
+      const releaseFn = this.#store.releaseClocksForWorker ?? this.#store.releaseClocks;
+      receipt = await releaseFn.call(this.#store, {
         gameId, releaseRequestId: stopReleaseRequestId(stopOperationId), at: this.#now(), expectedStopOperationId: stopOperationId,
       });
     } catch (error) {
@@ -949,7 +1001,7 @@ export class AdjudicationWorker {
       } else {
         // Possibly committed with a lost reply: keep retrying this exact stop, even once it leaves discovery.
         entry.attempts += 1;
-        entry.dueAt = this.#now() + Math.min(this.#maxBackoffMs, this.#pollMs * 2 ** Math.min(entry.attempts, 20));
+        entry.dueAtMono = this.#monotonic() + Math.min(this.#maxBackoffMs, this.#pollMs * 2 ** Math.min(entry.attempts, 20));
         this.#pendingReleases.delete(gameId);
         this.#pendingReleases.set(gameId, entry);
       }
@@ -968,11 +1020,11 @@ export class AdjudicationWorker {
 
   /** Retry due ambiguous releases by exact stop, before any newer release or publication for the game. */
   async #retryPendingReleases(): Promise<number> {
-    const now = this.#now();
+    const monoNow = this.#monotonic();
     const due: Array<{ gameId: string; stopOperationId: string }> = [];
     for (const entry of this.#pendingReleases.values()) {
       if (due.length >= this.#pageSize) break;
-      if (entry.dueAt > now) continue;
+      if (entry.dueAtMono > monoNow) continue;
       due.push(entry);
     }
     let failed = 0;

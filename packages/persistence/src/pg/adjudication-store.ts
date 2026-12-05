@@ -67,6 +67,7 @@ import {
   loadProvingRowAtHead,
   recoverClaim,
   loadRelease,
+  validateObservedReleaseTimestamp,
   writeClaim,
   writeRelease,
   writeSettlement,
@@ -449,7 +450,8 @@ export class PgAdjudicationStore {
   /**
    * Release the game's current managed stop at `at` (the authoritative instant S). Idempotent by
    * `releaseRequestId`: a retry after any failure, including a lost COMMIT reply, answers with the
-   * release that committed and never releases twice.
+   * release that committed and never releases twice. Rejects any supplied `at` earlier than the
+   * domain causal floor.
    */
   async releaseClocks(params: {
     readonly gameId: string;
@@ -457,6 +459,35 @@ export class PgAdjudicationStore {
     readonly at: number;
     readonly expectedStopOperationId?: string;
   }): Promise<AdjudicationReleaseReceipt> {
+    return this.#executeReleaseClocks(params, false);
+  }
+
+  /**
+   * Worker-only authoritative release path: under the game's persistence lock, derives the exact
+   * domain floor `max(activeCausalBasis, stopped.basis.stoppedAt)` and releases at
+   * `max(validObservedLocalWall, floor)`, rejecting invalid observed timestamps. Preserves
+   * `releaseRequestId` idempotency, `expectedStopOperationId`, and the PostgreSQL release permit.
+   * General explicit callers must use {@link releaseClocks}.
+   */
+  async releaseClocksForWorker(params: {
+    readonly gameId: string;
+    readonly releaseRequestId: string;
+    readonly at: number;
+    readonly expectedStopOperationId?: string;
+  }): Promise<AdjudicationReleaseReceipt> {
+    validateObservedReleaseTimestamp(params.at);
+    return this.#executeReleaseClocks(params, true);
+  }
+
+  async #executeReleaseClocks(
+    params: {
+      readonly gameId: string;
+      readonly releaseRequestId: string;
+      readonly at: number;
+      readonly expectedStopOperationId?: string;
+    },
+    clampToDomainFloor: boolean,
+  ): Promise<AdjudicationReleaseReceipt> {
     if (typeof params.releaseRequestId !== 'string' || params.releaseRequestId.length === 0 || params.releaseRequestId.length > 200) {
       throw new AdjudicationConflictError('releaseRequestId must be a non-empty string of at most 200 characters');
     }
@@ -470,7 +501,7 @@ export class PgAdjudicationStore {
       }
       const events = await loadDurableEvents(client, params.gameId);
       if (events.length === 0) throw new PersistenceError(`Game ${params.gameId} not found`);
-      return writeRelease(client, Game.fromEvents(events.map((e) => e.event)), params);
+      return writeRelease(client, Game.fromEvents(events.map((e) => e.event)), params, { clampToDomainFloor });
     });
   }
 
