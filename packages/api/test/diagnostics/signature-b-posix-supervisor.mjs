@@ -1,4 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const PS_VERIFY_TIMEOUT_MS = 5000;
 /**
@@ -94,17 +97,106 @@ function sendRunnerResultOnce(status, signal, error, onComplete) {
   );
 }
 
-function verifyOwnDetachedProcessGroup() {
-  if (process.platform === 'win32') {
+/**
+ * Parse Linux `/proc/self/stat` safely even when `comm` (`argv[0]` / thread name) contains
+ * spaces, newlines, or unbalanced parentheses, and verify both `pgrp` and `session` match
+ * `expectedPid`.
+ *
+ * @param {string} statText
+ * @param {number} expectedPid
+ * @returns {{ ok: boolean, error: string | null, pgid?: number, sid?: number }}
+ */
+function parseLinuxProcStat(statText, expectedPid) {
+  if (typeof statText !== 'string' || statText.length === 0) {
     return {
       ok: false,
-      error: 'POSIX process-group supervisor is not supported on win32',
+      error: 'Unable to parse /proc/self/stat: empty content',
     };
   }
 
+  const firstOpen = statText.indexOf('(');
+  const lastClose = statText.lastIndexOf(')');
+  if (firstOpen <= 0 || lastClose <= firstOpen) {
+    return {
+      ok: false,
+      error: 'Unable to parse /proc/self/stat: missing process name delimiters',
+    };
+  }
+
+  const pidPrefix = statText.slice(0, firstOpen);
+  if (!/^\d+\s+$/.test(pidPrefix)) {
+    return {
+      ok: false,
+      error: `Unable to parse /proc/self/stat PID prefix: ${JSON.stringify(pidPrefix)}`,
+    };
+  }
+  const parsedPid = Number.parseInt(pidPrefix.trim(), 10);
+  if (!Number.isSafeInteger(parsedPid) || parsedPid !== expectedPid) {
+    return {
+      ok: false,
+      error: `/proc/self/stat PID mismatch (expected=${expectedPid}, got=${pidPrefix.trim()})`,
+    };
+  }
+
+  const afterComm = statText.slice(lastClose + 1);
+  if (!/^\s+/.test(afterComm)) {
+    return {
+      ok: false,
+      error: 'Unable to parse /proc/self/stat: missing whitespace after process name',
+    };
+  }
+
+  const fields = afterComm.trim().split(/\s+/);
+  if (fields.length < 4) {
+    return {
+      ok: false,
+      error: 'Unable to parse /proc/self/stat: insufficient fields after process name',
+    };
+  }
+
+  const [stateField, ppidField, pgrpField, sessionField] = fields;
+  if (
+    !/^[A-Za-z]$/.test(stateField) ||
+    !/^-?\d+$/.test(ppidField) ||
+    !/^\d+$/.test(pgrpField) ||
+    !/^\d+$/.test(sessionField)
+  ) {
+    return {
+      ok: false,
+      error: 'Unable to parse /proc/self/stat: malformed process state or group fields',
+    };
+  }
+
+  const parsedPgid = Number.parseInt(pgrpField, 10);
+  const parsedSid = Number.parseInt(sessionField, 10);
+  if (!Number.isSafeInteger(parsedPgid) || parsedPgid <= 0 || !Number.isSafeInteger(parsedSid) || parsedSid <= 0) {
+    return {
+      ok: false,
+      error: `Invalid process group or session in /proc/self/stat (pgid=${pgrpField}, sid=${sessionField})`,
+    };
+  }
+
+  if (parsedPgid !== expectedPid) {
+    return {
+      ok: false,
+      error: `Refusing to supervise without dedicated process group (pid=${expectedPid}, pgid=${parsedPgid}, sid=${parsedSid})`,
+    };
+  }
+
+  if (parsedSid !== expectedPid) {
+    return {
+      ok: false,
+      error: `Refusing to supervise without dedicated detached session (pid=${expectedPid}, pgid=${parsedPgid}, sid=${parsedSid})`,
+    };
+  }
+
+  return { ok: true, error: null, pgid: parsedPgid, sid: parsedSid };
+}
+
+function verifyViaPs(expectedPid) {
   let result;
   try {
-    result = spawnSync('ps', ['-o', 'pgid=', '-p', String(process.pid)], {
+    result = spawnSync('ps', ['-o', 'pgid=', '-p', String(expectedPid)], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
       timeout: PS_VERIFY_TIMEOUT_MS,
@@ -140,14 +232,38 @@ function verifyOwnDetachedProcessGroup() {
   }
 
   const parsedPgid = Number.parseInt(rawPgid, 10);
-  if (parsedPgid !== process.pid) {
+  if (parsedPgid !== expectedPid) {
     return {
       ok: false,
-      error: `Refusing to supervise without dedicated process group (pid=${process.pid}, pgid=${parsedPgid})`,
+      error: `Refusing to supervise without dedicated process group (pid=${expectedPid}, pgid=${parsedPgid})`,
     };
   }
 
   return { ok: true, error: null };
+}
+
+function verifyOwnDetachedProcessGroup() {
+  if (process.platform === 'win32') {
+    return {
+      ok: false,
+      error: 'POSIX process-group supervisor is not supported on win32',
+    };
+  }
+
+  if (process.platform === 'linux') {
+    let statText;
+    try {
+      statText = fs.readFileSync('/proc/self/stat', 'utf8');
+    } catch (err) {
+      return {
+        ok: false,
+        error: `Failed to read /proc/self/stat for process-group verification: ${formatError(err)}`,
+      };
+    }
+    return parseLinuxProcStat(statText, process.pid);
+  }
+
+  return verifyViaPs(process.pid);
 }
 
 function finishAfterExhaustedCleanup() {
@@ -290,4 +406,20 @@ function main() {
   });
 }
 
-main();
+function isCurrentMainModule() {
+  if (typeof process.argv[1] !== 'string' || process.argv[1].length === 0) {
+    return false;
+  }
+  const modulePath = fileURLToPath(import.meta.url);
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(modulePath);
+  } catch {
+    return path.resolve(process.argv[1]) === path.resolve(modulePath);
+  }
+}
+
+if (isCurrentMainModule()) {
+  main();
+}
+
+export { parseLinuxProcStat, verifyOwnDetachedProcessGroup };

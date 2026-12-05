@@ -70,6 +70,25 @@ async function readWorkerPid(pidFile: string, timeoutMs = 20_000): Promise<numbe
   }
 }
 
+interface KillSpyEvent {
+  kind?: string;
+  pid?: number;
+  sig?: number | string | null;
+}
+
+function readKillSpyEvents(file: string): KillSpyEvent[] {
+  if (!fs.existsSync(file)) return [];
+  return fs
+    .readFileSync(file, 'utf8')
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as KillSpyEvent);
+}
+
+function forbiddenKillEvents(file: string): KillSpyEvent[] {
+  return readKillSpyEvents(file).filter((event) => (event.kind === undefined || event.kind === 'kill') && event.sig !== 0);
+}
+
 /**
  * Kill a pid outright, tolerating one that is already gone.
  */
@@ -1491,6 +1510,293 @@ test('pass runner: stdout backpressure during cleanup refusal releases only chil
     if (workerPid !== null) {
       await waitForExit(workerPid, 5_000);
     }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('pass runner: Linux POSIX pass succeeds without ps on PATH while non-Linux POSIX fails closed without signaling', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sigb-no-ps-'));
+  try {
+    const emptyBinDir = path.join(dir, 'empty-bin');
+    fs.mkdirSync(emptyBinDir, { recursive: true });
+    const noPsEnv = { ...process.env, PATH: emptyBinDir, NODE_TEST_CONTEXT: undefined };
+
+    const psCheck = spawnSync('ps', ['-p', String(process.pid), '-o', 'pgid='], {
+      encoding: 'utf8',
+      env: noPsEnv,
+    });
+    assert.equal(
+      (psCheck.error as NodeJS.ErrnoException | undefined)?.code,
+      'ENOENT',
+      'test environment must actually lack ps on PATH',
+    );
+
+    const ranMarker = path.join(dir, 'target-ran.txt');
+    const target = path.join(dir, 'noop-marker.test.cjs');
+    fs.writeFileSync(
+      target,
+      `const fs = require('node:fs');\n` +
+        `require('node:test').test('noop', () => { fs.writeFileSync(${JSON.stringify(ranMarker)}, 'ok'); });\n`,
+    );
+
+    const out = path.join(dir, 'out');
+    const res = spawnSync(
+      process.execPath,
+      [path.join(DIAGNOSTICS_DIR, 'run-signature-b-pass.mjs'), '--runs', '1', '--max-minutes', '1', '--target', target, '--out', out],
+      { cwd: dir, encoding: 'utf8', env: noPsEnv },
+    );
+
+    const summary = JSON.parse(fs.readFileSync(path.join(out, 'summary.json'), 'utf8')) as {
+      runs: Array<{ runnerExitCode: number | null; collectionError: string | null }>;
+    };
+    assert.equal(summary.runs.length, 1);
+
+    if (process.platform === 'linux') {
+      assert.equal(res.status, 0, `Linux pass without ps on PATH must succeed:\n${res.stdout}\n${res.stderr}`);
+      assert.equal(summary.runs[0]?.runnerExitCode, 0);
+      assert.equal(summary.runs[0]?.collectionError, null);
+      assert.equal(fs.existsSync(ranMarker), true, 'target test must have run cleanly on Linux without ps');
+    } else {
+      assert.notEqual(res.status, 0, 'non-Linux POSIX without ps must fail closed');
+      assert.match(String(summary.runs[0]?.collectionError), /ps|ENOENT/);
+      assert.equal(fs.existsSync(ranMarker), false, 'must refuse before spawning runner when ps verification fails');
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+async function runForkedSupervisorExpectingRefusal(
+  supervisorPath: string,
+  runnerArgs: string[],
+  options: { cwd: string; detached: boolean; preloadPath: string; label: string; timeoutMs?: number },
+): Promise<{ code: number | null; signal: NodeJS.Signals | null; resultMsg: Record<string, unknown> }> {
+  const timeoutMs = options.timeoutMs ?? 5_000;
+  const child = fork(supervisorPath, runnerArgs, {
+    cwd: options.cwd,
+    detached: options.detached,
+    execArgv: ['--require', options.preloadPath],
+    stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+    env: { ...process.env, NODE_TEST_CONTEXT: undefined },
+  });
+
+  let timer: NodeJS.Timeout | undefined;
+  let capturedMsg: Record<string, unknown> | null = null;
+  let onMessageRef: ((msg: unknown) => void) | null = null;
+  let childError: Error | null = null;
+
+  const resultPromise = new Promise<Record<string, unknown>>((resolve, reject) => {
+    const onMessage = (msg: unknown): void => {
+      if (msg && typeof msg === 'object' && (msg as { kind?: unknown }).kind === 'runner-result') {
+        capturedMsg = msg as Record<string, unknown>;
+        child.off('message', onMessage);
+        resolve(capturedMsg);
+      }
+    };
+    onMessageRef = onMessage;
+    child.on('message', onMessage);
+    child.once('error', (err: Error) => {
+      childError = err;
+    });
+    child.once('close', () => {
+      child.off('message', onMessage);
+      if (capturedMsg === null) {
+        reject(childError ?? new Error(`${options.label}: supervisor closed before reporting runner-result over IPC`));
+      }
+    });
+  });
+
+  const closePromise = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
+    child.once('close', (code, signal) => resolve({ code, signal }));
+  });
+
+  const timeoutPromise = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      if (child.connected) {
+        try {
+          child.disconnect();
+        } catch {
+          /* ignore */
+        }
+      }
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill('SIGKILL');
+      }
+      reject(new Error(`${options.label}: supervisor startup refusal timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+  });
+
+  try {
+    const [closed, resultMsg] = await Promise.race([
+      Promise.all([closePromise, resultPromise]),
+      timeoutPromise,
+    ]);
+    return { ...closed, resultMsg };
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    if (onMessageRef !== null) child.off('message', onMessageRef);
+    if (child.connected) {
+      try {
+        child.disconnect();
+      } catch {
+        /* ignore */
+      }
+    }
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill('SIGKILL');
+    }
+  }
+}
+
+test('supervisor: startup refuses non-detached group and missing runner args without signaling caller group', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sigb-sup-startup-'));
+  try {
+    const supervisorPath = path.join(DIAGNOSTICS_DIR, 'signature-b-posix-supervisor.mjs');
+    const killLogFile = path.join(dir, 'kill-calls.jsonl');
+    const ranMarker = path.join(dir, 'runner-ran.txt');
+    const dummyRunner = path.join(dir, 'dummy-runner.cjs');
+    fs.writeFileSync(dummyRunner, `require('node:fs').writeFileSync(${JSON.stringify(ranMarker)}, 'ran');\n`);
+
+    const killSpyPreload = path.join(dir, 'kill-spy.cjs');
+    fs.writeFileSync(
+      killSpyPreload,
+      "const fs = require('node:fs');\n" +
+        `const killLogFile = ${JSON.stringify(killLogFile)};\n` +
+        'const origKill = process.kill.bind(process);\n' +
+        'process.kill = (pid, sig) => {\n' +
+        `  fs.appendFileSync(killLogFile, JSON.stringify({ pid, sig: sig ?? null }) + '\\n');\n` +
+        '  if (sig === 0) return origKill(pid, sig);\n' +
+        '  return true;\n' +
+        '};\n',
+    );
+
+    // 1. Non-detached startup must refuse without signaling caller's own process group.
+    const nonDetached = await runForkedSupervisorExpectingRefusal(supervisorPath, [dummyRunner], {
+      cwd: dir,
+      detached: false,
+      preloadPath: killSpyPreload,
+      label: 'non-detached startup',
+    });
+    assert.equal(nonDetached.code, 1);
+    assert.equal(nonDetached.signal, null);
+    assert.match(
+      String(nonDetached.resultMsg.error),
+      /Refusing to supervise without dedicated (?:process group|detached session)/,
+    );
+    assert.equal(fs.existsSync(ranMarker), false, 'refused non-detached supervisor must never spawn runner');
+    assert.deepEqual(forbiddenKillEvents(killLogFile), [], 'refused non-detached supervisor must never attempt a dangerous actual signal');
+
+    // 2. Missing runner arguments must refuse cleanly without signaling.
+    const missingArgs = await runForkedSupervisorExpectingRefusal(supervisorPath, [], {
+      cwd: dir,
+      detached: true,
+      preloadPath: killSpyPreload,
+      label: 'missing runner arguments',
+    });
+    assert.equal(missingArgs.code, 1);
+    assert.equal(missingArgs.signal, null);
+    assert.match(String(missingArgs.resultMsg.error), /Refusing to spawn runner without Node arguments/);
+    assert.deepEqual(forbiddenKillEvents(killLogFile), [], 'missing-args refusal must never attempt a dangerous actual signal');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('supervisor: group verification failure fails closed without spawning runner or signaling any group', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sigb-sup-verify-fail-'));
+  try {
+    const supervisorPath = path.join(DIAGNOSTICS_DIR, 'signature-b-posix-supervisor.mjs');
+    const ranMarker = path.join(dir, 'runner-ran.txt');
+    const dummyRunner = path.join(dir, 'dummy-runner.cjs');
+    fs.writeFileSync(dummyRunner, `require('node:fs').writeFileSync(${JSON.stringify(ranMarker)}, 'ran');\n`);
+
+    const makePreload = (name: string, mode: 'missing' | 'malformed', eventsFile: string): string => {
+      const p = path.join(dir, name);
+      const linuxInject =
+        mode === 'missing'
+          ? "throw Object.assign(new Error('ENOENT: no such file'), { code: 'ENOENT' });"
+          : "return '999999 (node) R 1 1 1 0\\n';";
+      const psInject =
+        mode === 'missing'
+          ? "return { pid: 0, output: [null, '', ''], stdout: '', stderr: '', status: null, signal: null, error: Object.assign(new Error('spawnSync ps ENOENT'), { code: 'ENOENT' }) };"
+          : "return { pid: 0, output: [null, 'bad-pgid\\n', ''], stdout: 'bad-pgid\\n', stderr: '', status: 0, signal: null };";
+
+      fs.writeFileSync(
+        p,
+        "const cp = require('node:child_process'), fs = require('node:fs');\n" +
+          "const { syncBuiltinESMExports } = require('node:module');\n" +
+          `const eventsFile = ${JSON.stringify(eventsFile)};\n` +
+          'const origReadFileSync = fs.readFileSync.bind(fs);\n' +
+          'const origSpawn = cp.spawn, origSpawnSync = cp.spawnSync, origKill = process.kill.bind(process);\n' +
+          'fs.readFileSync = (filePath, ...rest) => {\n' +
+          "  if (process.platform === 'linux' && String(filePath) === '/proc/self/stat') {\n" +
+          `    ${linuxInject}\n` +
+          '  }\n' +
+          '  return origReadFileSync(filePath, ...rest);\n' +
+          '};\n' +
+          'cp.spawnSync = function patchedSpawnSync(cmd, args, opts) {\n' +
+          "  if (process.platform !== 'linux' && cmd === 'ps') {\n" +
+          `    ${psInject}\n` +
+          '  }\n' +
+          '  return origSpawnSync.call(this, cmd, args, opts);\n' +
+          '};\n' +
+          'cp.spawn = function patchedSpawn(...args) {\n' +
+          "  fs.appendFileSync(eventsFile, JSON.stringify({ kind: 'spawn', args }) + '\\n');\n" +
+          '  return origSpawn.apply(this, args);\n' +
+          '};\n' +
+          'process.kill = (pid, sig) => {\n' +
+          "  fs.appendFileSync(eventsFile, JSON.stringify({ kind: 'kill', pid, sig: sig ?? null }) + '\\n');\n" +
+          '  if (sig === 0) return origKill(pid, sig);\n' +
+          '  return true;\n' +
+          '};\n' +
+          'syncBuiltinESMExports();\n',
+      );
+      return p;
+    };
+
+    for (const mode of ['missing', 'malformed'] as const) {
+      const eventsFile = path.join(dir, `events-${mode}.jsonl`);
+      const preload = makePreload(`verify-${mode}-preload.cjs`, mode, eventsFile);
+      const { code, signal, resultMsg } = await runForkedSupervisorExpectingRefusal(supervisorPath, [dummyRunner], {
+        cwd: dir,
+        detached: true,
+        preloadPath: preload,
+        label: `verification-failure (${mode})`,
+      });
+
+      assert.equal(code, 1, `${mode} verification failure must exit 1`);
+      assert.equal(signal, null);
+      assert.match(String(resultMsg.error), /\/proc\/self\/stat|ps|PID mismatch/);
+      assert.equal(fs.existsSync(ranMarker), false, `${mode} verification failure must never spawn runner`);
+      assert.equal(readKillSpyEvents(eventsFile).some((event) => event.kind === 'spawn'), false, `${mode} verification failure must never spawn`);
+      assert.deepEqual(forbiddenKillEvents(eventsFile), [], `${mode} verification failure must never attempt a dangerous actual signal`);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('forked supervisor helper covers child error while awaiting process close', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sigb-fork-error-'));
+  try {
+    const supervisorPath = path.join(DIAGNOSTICS_DIR, 'signature-b-posix-supervisor.mjs');
+    const preloadPath = path.join(dir, 'noop-preload.cjs');
+    fs.writeFileSync(preloadPath, '');
+    await assert.rejects(
+      runForkedSupervisorExpectingRefusal(supervisorPath, [], {
+        cwd: path.join(dir, 'missing-cwd'),
+        detached: true,
+        preloadPath,
+        label: 'child-error',
+        timeoutMs: 1_000,
+      }),
+      (error: unknown) => {
+        assert.ok(error instanceof Error);
+        assert.equal((error as NodeJS.ErrnoException).code, 'ENOENT');
+        return true;
+      },
+    );
+  } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

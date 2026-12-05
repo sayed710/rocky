@@ -4,6 +4,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const DIAGNOSTICS_DIR = path.resolve(__dirname, '../../../test/diagnostics');
 const CORRELATE_PATH = path.join(DIAGNOSTICS_DIR, 'signature-b-correlate.cjs');
@@ -2227,6 +2228,7 @@ test('pass runner: direct child exit without close fails closed at deadline, ret
   const stalePidEventsFile = path.join(dir, 'stale-pid-events.jsonl');
   const directPidFile = path.join(dir, 'direct.pid');
   const directExitedFile = path.join(dir, 'direct.exited');
+  const supervisorFixturePath = path.join(DIAGNOSTICS_DIR, 'signature-b-posix-supervisor.mjs');
   let descendantPid: number | null = null;
   let pass: ReturnType<typeof spawn> | null = null;
   try {
@@ -2242,7 +2244,7 @@ test('pass runner: direct child exit without close fails closed at deadline, ret
         '}, 25);\n',
     );
 
-    // Preload injected only into the direct `node --test` runner process so it spawns a real
+    // Preload injected only into the actual `node --test` runner process so it spawns a real
     // descendant holding inherited stdout/stderr pipes open after the runner itself exits 0.
     const runnerPreload = path.join(dir, 'runner-survivor-preload.cjs');
     fs.writeFileSync(
@@ -2272,25 +2274,65 @@ test('pass runner: direct child exit without close fails closed at deadline, ret
         '});\n',
     );
 
+    // Injected into the real POSIX supervisor so we observe the actual supervised `node --test`
+    // runner rather than the supervisor itself.
+    const supervisorSpy = path.join(dir, 'supervisor-exit-noclose-spy.cjs');
+    fs.writeFileSync(
+      supervisorSpy,
+      "const cp = require('node:child_process'), fs = require('node:fs');\n" +
+        "const { syncBuiltinESMExports } = require('node:module');\n" +
+        `const directPidFile = ${JSON.stringify(directPidFile)};\n` +
+        `const directExitedFile = ${JSON.stringify(directExitedFile)};\n` +
+        'const origSpawn = cp.spawn;\n' +
+        'let trackedRunnerPid = null;\n' +
+        'cp.spawn = function patchedSupervisorSpawn(cmd, args, opts) {\n' +
+        '  const argv = Array.isArray(args) ? args.map(String) : [];\n' +
+        '  const child = origSpawn.call(this, cmd, args, opts);\n' +
+        "  if (child.pid && trackedRunnerPid === null && argv.includes('--test')) {\n" +
+        '    trackedRunnerPid = child.pid;\n' +
+        '    fs.writeFileSync(directPidFile, String(child.pid));\n' +
+        "    child.once('exit', (code, signal) => {\n" +
+        '      const tmp = `${directExitedFile}.${process.pid}.tmp`;\n' +
+        '      fs.writeFileSync(tmp, JSON.stringify({ pid: child.pid, code, signal, supervisorPid: process.pid }));\n' +
+        '      fs.renameSync(tmp, directExitedFile);\n' +
+        '    });\n' +
+        '  }\n' +
+        '  return child;\n' +
+        '};\n' +
+        'syncBuiltinESMExports();\n',
+    );
+
     const parentSpy = path.join(dir, 'parent-exit-noclose-spy.cjs');
     fs.writeFileSync(
       parentSpy,
-      "const cp = require('node:child_process'), fs = require('node:fs');\n" +
+      "const cp = require('node:child_process'), fs = require('node:fs'), path = require('node:path');\n" +
         "const { syncBuiltinESMExports } = require('node:module');\n" +
+        `const supervisorFixturePath = ${JSON.stringify(supervisorFixturePath)};\n` +
+        `const supervisorSpy = ${JSON.stringify(supervisorSpy)};\n` +
         `const runnerPreload = ${JSON.stringify(runnerPreload)};\n` +
         `const directPidFile = ${JSON.stringify(directPidFile)};\n` +
         `const directExitedFile = ${JSON.stringify(directExitedFile)};\n` +
         `const stalePidEventsFile = ${JSON.stringify(stalePidEventsFile)};\n` +
         'const origSpawn = cp.spawn, origSpawnSync = cp.spawnSync, origKill = process.kill.bind(process);\n' +
         'let trackedDirectPid = null;\n' +
+        'let trackedSupervisorPid = null;\n' +
         'let directExited = false;\n' +
+        'let supervisorExited = false;\n' +
+        'function readRunnerPid() {\n' +
+        '  try {\n' +
+        "    const n = Number(fs.readFileSync(directPidFile, 'utf8').trim());\n" +
+        '    return Number.isInteger(n) && n > 0 ? n : null;\n' +
+        '  } catch {\n' +
+        '    return null;\n' +
+        '  }\n' +
+        '}\n' +
         'cp.spawn = function patchedSpawn(cmd, args, opts) {\n' +
         '  const argv = Array.isArray(args) ? args.map(String) : [];\n' +
         '  let spawnArgs = argv;\n' +
         '  let spawnOpts = opts;\n' +
-        "  const supIdx = argv.findIndex((a) => a.endsWith('signature-b-posix-supervisor.mjs'));\n" +
+        '  const supIdx = argv.findIndex((a) => path.resolve(a) === supervisorFixturePath);\n' +
         '  if (supIdx !== -1) {\n' +
-        "    spawnArgs = [...argv.slice(0, supIdx + 1), '--require', runnerPreload, ...argv.slice(supIdx + 1)];\n" +
+        "    spawnArgs = [...argv.slice(0, supIdx), '--require', supervisorSpy, argv[supIdx], '--require', runnerPreload, ...argv.slice(supIdx + 1)];\n" +
         "    spawnOpts = { ...opts, env: { ...(opts?.env ?? process.env), SIGB_SPAWN_SURVIVOR: '1' } };\n" +
         "  } else if (argv.includes('--test')) {\n" +
         "    const testIdx = argv.indexOf('--test');\n" +
@@ -2298,24 +2340,31 @@ test('pass runner: direct child exit without close fails closed at deadline, ret
         "    spawnOpts = { ...opts, env: { ...(opts?.env ?? process.env), SIGB_SPAWN_SURVIVOR: '1' } };\n" +
         '  }\n' +
         '  const child = origSpawn.call(this, cmd, spawnArgs, spawnOpts);\n' +
-        '  if (child.pid && trackedDirectPid === null) {\n' +
+        '  if (child.pid && supIdx !== -1 && trackedSupervisorPid === null) {\n' +
+        '    trackedSupervisorPid = child.pid;\n' +
+        "    child.once('exit', () => { supervisorExited = true; });\n" +
+        "  } else if (child.pid && supIdx === -1 && argv.includes('--test') && trackedDirectPid === null) {\n" +
         '    trackedDirectPid = child.pid;\n' +
         '    fs.writeFileSync(directPidFile, String(child.pid));\n' +
         "    child.once('exit', (code, signal) => {\n" +
         '      directExited = true;\n' +
-        '      fs.writeFileSync(directExitedFile, JSON.stringify({ code, signal }));\n' +
+        '      const tmp = `${directExitedFile}.${process.pid}.tmp`;\n' +
+        '      fs.writeFileSync(tmp, JSON.stringify({ pid: child.pid, code, signal }));\n' +
+        '      fs.renameSync(tmp, directExitedFile);\n' +
         '    });\n' +
         '  }\n' +
         '  return child;\n' +
         '};\n' +
         'cp.spawnSync = function patchedSpawnSync(cmd, args, opts) {\n' +
-        "  if (cmd === 'taskkill' && directExited) {\n" +
+        "  if (cmd === 'taskkill' && (directExited || fs.existsSync(directExitedFile))) {\n" +
         "    fs.appendFileSync(stalePidEventsFile, JSON.stringify({ kind: 'taskkill', args }) + '\\n');\n" +
         '  }\n' +
         '  return origSpawnSync.call(this, cmd, args, opts);\n' +
         '};\n' +
         'process.kill = (pid, sig) => {\n' +
-        '  if (directExited && trackedDirectPid !== null && pid === trackedDirectPid) {\n' +
+        '  const runnerPid = trackedDirectPid ?? readRunnerPid();\n' +
+        '  const runnerHasExited = directExited || fs.existsSync(directExitedFile);\n' +
+        '  if ((runnerHasExited && runnerPid !== null && pid === runnerPid) || (supervisorExited && trackedSupervisorPid !== null && pid === trackedSupervisorPid)) {\n' +
         "    fs.appendFileSync(stalePidEventsFile, JSON.stringify({ kind: 'kill', pid, sig }) + '\\n');\n" +
         '  }\n' +
         '  return origKill(pid, sig);\n' +
@@ -2328,7 +2377,7 @@ test('pass runner: direct child exit without close fails closed at deadline, ret
     let passStderr = '';
     pass = spawn(
       process.execPath,
-      ['--require', parentSpy, path.join(DIAGNOSTICS_DIR, 'run-signature-b-pass.mjs'), '--runs', '2', '--max-minutes', '0.07', '--target', target, '--out', out],
+      ['--require', parentSpy, path.join(DIAGNOSTICS_DIR, 'run-signature-b-pass.mjs'), '--runs', '2', '--max-minutes', '0.12', '--target', target, '--out', out],
       { cwd: dir, env: { ...process.env, NODE_TEST_CONTEXT: undefined }, stdio: ['ignore', 'pipe', 'pipe'] },
     );
     pass.stdout?.on('data', (chunk) => {
@@ -2345,13 +2394,20 @@ test('pass runner: direct child exit without close fails closed at deadline, ret
     const res = await Promise.race([
       passClosed,
       new Promise<never>((_resolve, reject) => {
-        timeoutHandle = setTimeout(() => reject(new Error('pass hung waiting for close after direct child exited with pipe-holding survivor')), 10_000);
+        timeoutHandle = setTimeout(() => reject(new Error('pass hung waiting for close after direct child exited with pipe-holding survivor')), 15_000);
       }),
     ]).finally(() => {
       if (timeoutHandle !== undefined) clearTimeout(timeoutHandle);
     });
 
-    assert.equal(fs.existsSync(directExitedFile), true, 'direct child must have exited before deadline fired');
+    assert.equal(fs.existsSync(directExitedFile), true, 'actual child runner must have exited before deadline fired');
+    const directExit = JSON.parse(fs.readFileSync(directExitedFile, 'utf8')) as {
+      pid: number;
+      code: number | null;
+      signal: NodeJS.Signals | null;
+    };
+    assert.equal(directExit.code, 0, 'actual child runner must have exited cleanly');
+    assert.equal(directExit.signal, null, 'actual child runner must not have exited via signal');
     assert.equal(res.code, 1, `exit-without-close must fail closed with exit 1; got ${res.code}\nstdout:${passStdout}\nstderr:${passStderr}`);
     assert.equal(res.signal, null);
     assert.match(passStdout, /COLLECTION FAILED:/, 'stdout must surface collection failure');
@@ -2385,7 +2441,7 @@ test('pass runner: direct child exit without close fails closed at deadline, ret
     if (descendantPid !== null) {
       await waitForExit(descendantPid, 5_000);
     }
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
 
@@ -2393,9 +2449,14 @@ test('pass runner: SIGTERM on direct child already exited without close fails cl
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sigb-sigterm-noclose-'));
   const descendantPidFile = path.join(dir, 'descendant.pid');
   const stopFile = path.join(dir, 'descendant.stop');
+  const directPidFile = path.join(dir, 'direct.pid');
   const directExitedFile = path.join(dir, 'direct.exited');
   const stalePidEventsFile = path.join(dir, 'stale-pid-events.jsonl');
+  const cleanupIpcEventsFile = path.join(dir, 'cleanup-ipc-events.jsonl');
+  const handlesAtExitFile = path.join(dir, 'handles-at-exit.json');
+  const supervisorFixturePath = path.join(DIAGNOSTICS_DIR, 'signature-b-posix-supervisor.mjs');
   let descendantPid: number | null = null;
+  let supervisorPid: number | null = null;
   let pass: ReturnType<typeof spawn> | null = null;
   try {
     const survivorScript = path.join(dir, 'survivor.cjs');
@@ -2438,24 +2499,98 @@ test('pass runner: SIGTERM on direct child already exited without close fails cl
         '});\n',
     );
 
+    // Injected into the real POSIX supervisor so we observe the actual supervised `node --test`
+    // runner exit deterministically and hold the `runner-result` boundary across IPC until
+    // explicit cleanup or disconnect (relying on the test's existing watchdog rather than an
+    // auto-release timer that could race under heavy scheduling).
+    const supervisorSpy = path.join(dir, 'supervisor-sigterm-noclose-spy.cjs');
+    fs.writeFileSync(
+      supervisorSpy,
+      "const cp = require('node:child_process'), fs = require('node:fs');\n" +
+        "const { syncBuiltinESMExports } = require('node:module');\n" +
+        `const directPidFile = ${JSON.stringify(directPidFile)};\n` +
+        `const directExitedFile = ${JSON.stringify(directExitedFile)};\n` +
+        'const origSpawn = cp.spawn;\n' +
+        'let trackedRunnerPid = null;\n' +
+        'let runnerExitInfo = null;\n' +
+        'let heldRunnerResult = null;\n' +
+        'if (typeof process.send === "function") {\n' +
+        '  const origSend = process.send.bind(process);\n' +
+        '  process.send = function patchedSend(payload, ...rest) {\n' +
+        '    if (payload && typeof payload === "object" && payload.kind === "runner-result" && payload.error == null && runnerExitInfo !== null) {\n' +
+        '      heldRunnerResult = { payload, rest };\n' +
+        '      const boundary = {\n' +
+        '        pid: runnerExitInfo.pid,\n' +
+        '        code: runnerExitInfo.code,\n' +
+        '        signal: runnerExitInfo.signal,\n' +
+        '        supervisorPid: process.pid,\n' +
+        '        supervisorConnected: Boolean(process.connected),\n' +
+        '      };\n' +
+        '      const tmp = `${directExitedFile}.${process.pid}.tmp`;\n' +
+        '      fs.writeFileSync(tmp, JSON.stringify(boundary));\n' +
+        '      fs.renameSync(tmp, directExitedFile);\n' +
+        '      return true;\n' +
+        '    }\n' +
+        '    return origSend(payload, ...rest);\n' +
+        '  };\n' +
+        '  process.on("message", (msg) => {\n' +
+        '    if (msg && typeof msg === "object" && msg.kind === "cleanup") {\n' +
+        '      heldRunnerResult = null;\n' +
+        '    }\n' +
+        '  });\n' +
+        '  process.on("disconnect", () => {\n' +
+        '    heldRunnerResult = null;\n' +
+        '  });\n' +
+        '}\n' +
+        'cp.spawn = function patchedSupervisorSpawn(cmd, args, opts) {\n' +
+        '  const argv = Array.isArray(args) ? args.map(String) : [];\n' +
+        '  const child = origSpawn.call(this, cmd, args, opts);\n' +
+        "  if (child.pid && trackedRunnerPid === null && argv.includes('--test')) {\n" +
+        '    trackedRunnerPid = child.pid;\n' +
+        '    fs.writeFileSync(directPidFile, String(child.pid));\n' +
+        "    child.once('exit', (code, signal) => {\n" +
+        '      runnerExitInfo = { pid: child.pid, code, signal };\n' +
+        '    });\n' +
+        '  }\n' +
+        '  return child;\n' +
+        '};\n' +
+        'syncBuiltinESMExports();\n',
+    );
+
     const parentSpy = path.join(dir, 'parent-sigterm-noclose-spy.cjs');
     fs.writeFileSync(
       parentSpy,
-      "const cp = require('node:child_process'), fs = require('node:fs');\n" +
+      "const cp = require('node:child_process'), fs = require('node:fs'), path = require('node:path');\n" +
         "const { syncBuiltinESMExports } = require('node:module');\n" +
+        `const supervisorFixturePath = ${JSON.stringify(supervisorFixturePath)};\n` +
+        `const supervisorSpy = ${JSON.stringify(supervisorSpy)};\n` +
         `const runnerPreload = ${JSON.stringify(runnerPreload)};\n` +
+        `const directPidFile = ${JSON.stringify(directPidFile)};\n` +
         `const directExitedFile = ${JSON.stringify(directExitedFile)};\n` +
         `const stalePidEventsFile = ${JSON.stringify(stalePidEventsFile)};\n` +
+        `const cleanupIpcEventsFile = ${JSON.stringify(cleanupIpcEventsFile)};\n` +
+        `const handlesAtExitFile = ${JSON.stringify(handlesAtExitFile)};\n` +
         'const origSpawn = cp.spawn, origSpawnSync = cp.spawnSync, origKill = process.kill.bind(process);\n' +
         'let trackedDirectPid = null;\n' +
+        'let trackedSupervisorPid = null;\n' +
+        'let trackedChildHandle = null;\n' +
         'let directExited = false;\n' +
+        'let supervisorExited = false;\n' +
+        'function readRunnerPid() {\n' +
+        '  try {\n' +
+        "    const n = Number(fs.readFileSync(directPidFile, 'utf8').trim());\n" +
+        '    return Number.isInteger(n) && n > 0 ? n : null;\n' +
+        '  } catch {\n' +
+        '    return null;\n' +
+        '  }\n' +
+        '}\n' +
         'cp.spawn = function patchedSpawn(cmd, args, opts) {\n' +
         '  const argv = Array.isArray(args) ? args.map(String) : [];\n' +
         '  let spawnArgs = argv;\n' +
         '  let spawnOpts = opts;\n' +
-        "  const supIdx = argv.findIndex((a) => a.endsWith('signature-b-posix-supervisor.mjs'));\n" +
+        '  const supIdx = argv.findIndex((a) => path.resolve(a) === supervisorFixturePath);\n' +
         '  if (supIdx !== -1) {\n' +
-        "    spawnArgs = [...argv.slice(0, supIdx + 1), '--require', runnerPreload, ...argv.slice(supIdx + 1)];\n" +
+        "    spawnArgs = [...argv.slice(0, supIdx), '--require', supervisorSpy, argv[supIdx], '--require', runnerPreload, ...argv.slice(supIdx + 1)];\n" +
         "    spawnOpts = { ...opts, env: { ...(opts?.env ?? process.env), SIGB_SPAWN_SURVIVOR: '1' } };\n" +
         "  } else if (argv.includes('--test')) {\n" +
         "    const testIdx = argv.indexOf('--test');\n" +
@@ -2463,11 +2598,34 @@ test('pass runner: SIGTERM on direct child already exited without close fails cl
         "    spawnOpts = { ...opts, env: { ...(opts?.env ?? process.env), SIGB_SPAWN_SURVIVOR: '1' } };\n" +
         '  }\n' +
         '  const child = origSpawn.call(this, cmd, spawnArgs, spawnOpts);\n' +
-        '  if (child.pid && trackedDirectPid === null) {\n' +
+        '  if (child.pid && supIdx !== -1 && trackedSupervisorPid === null) {\n' +
+        '    trackedSupervisorPid = child.pid;\n' +
+        '    trackedChildHandle = child;\n' +
+        "    child.once('exit', () => { supervisorExited = true; });\n" +
+        '    if (typeof child.send === "function") {\n' +
+        '      const origChildSend = child.send.bind(child);\n' +
+        '      child.send = function patchedChildSend(message, ...rest) {\n' +
+        '        if (message && typeof message === "object" && message.kind === "cleanup") {\n' +
+        '          fs.appendFileSync(cleanupIpcEventsFile, JSON.stringify({\n' +
+        '            supervisorPid: child.pid,\n' +
+        '            connectedBeforeSend: Boolean(child.connected),\n' +
+        '            supervisorExitCode: child.exitCode,\n' +
+        '            supervisorSignalCode: child.signalCode,\n' +
+        '            runnerExitedBeforeSend: fs.existsSync(directExitedFile),\n' +
+        '          }) + "\\n");\n' +
+        '        }\n' +
+        '        return origChildSend(message, ...rest);\n' +
+        '      };\n' +
+        '    }\n' +
+        "  } else if (child.pid && supIdx === -1 && argv.includes('--test') && trackedDirectPid === null) {\n" +
         '    trackedDirectPid = child.pid;\n' +
+        '    trackedChildHandle = child;\n' +
+        '    fs.writeFileSync(directPidFile, String(child.pid));\n' +
         "    child.once('exit', (code, signal) => {\n" +
         '      directExited = true;\n' +
-        '      fs.writeFileSync(directExitedFile, JSON.stringify({ code, signal }));\n' +
+        '      const tmp = `${directExitedFile}.${process.pid}.tmp`;\n' +
+        '      fs.writeFileSync(tmp, JSON.stringify({ pid: child.pid, code, signal }));\n' +
+        '      fs.renameSync(tmp, directExitedFile);\n' +
         '      if (process.platform === "win32") {\n' +
         '        setTimeout(() => { process.emit("SIGTERM", "SIGTERM"); }, 50);\n' +
         '      }\n' +
@@ -2476,27 +2634,42 @@ test('pass runner: SIGTERM on direct child already exited without close fails cl
         '  return child;\n' +
         '};\n' +
         'cp.spawnSync = function patchedSpawnSync(cmd, args, opts) {\n' +
-        "  if (cmd === 'taskkill' && directExited) {\n" +
+        "  if (cmd === 'taskkill' && (directExited || fs.existsSync(directExitedFile))) {\n" +
         "    fs.appendFileSync(stalePidEventsFile, JSON.stringify({ kind: 'taskkill', args }) + '\\n');\n" +
         '  }\n' +
         '  return origSpawnSync.call(this, cmd, args, opts);\n' +
         '};\n' +
         'process.kill = (pid, sig) => {\n' +
-        '  if (directExited && trackedDirectPid !== null && pid === trackedDirectPid) {\n' +
+        '  const runnerPid = trackedDirectPid ?? readRunnerPid();\n' +
+        '  const runnerHasExited = directExited || fs.existsSync(directExitedFile);\n' +
+        '  if ((runnerHasExited && runnerPid !== null && pid === runnerPid) || (supervisorExited && trackedSupervisorPid !== null && pid === trackedSupervisorPid)) {\n' +
         "    fs.appendFileSync(stalePidEventsFile, JSON.stringify({ kind: 'kill', pid, sig }) + '\\n');\n" +
         '  }\n' +
         '  return origKill(pid, sig);\n' +
         '};\n' +
+        'process.on("exit", () => {\n' +
+        '  if (trackedChildHandle !== null) {\n' +
+        '    fs.writeFileSync(handlesAtExitFile, JSON.stringify({\n' +
+        '      childConnectedAtExit: trackedChildHandle.connected ?? null,\n' +
+        '      stdoutDestroyedAtExit: trackedChildHandle.stdout ? Boolean(trackedChildHandle.stdout.destroyed) : null,\n' +
+        '      stderrDestroyedAtExit: trackedChildHandle.stderr ? Boolean(trackedChildHandle.stderr.destroyed) : null,\n' +
+        '    }));\n' +
+        '  }\n' +
+        '});\n' +
         'syncBuiltinESMExports();\n',
     );
 
     const out = path.join(dir, 'out');
+    let passStdout = '';
     let passStderr = '';
     pass = spawn(
       process.execPath,
       ['--require', parentSpy, path.join(DIAGNOSTICS_DIR, 'run-signature-b-pass.mjs'), '--runs', '2', '--target', target, '--out', out],
       { cwd: dir, env: { ...process.env, NODE_TEST_CONTEXT: undefined }, stdio: ['ignore', 'pipe', 'pipe'] },
     );
+    pass.stdout?.on('data', (chunk) => {
+      passStdout += chunk;
+    });
     pass.stderr?.on('data', (chunk) => {
       passStderr += chunk;
     });
@@ -2505,13 +2678,62 @@ test('pass runner: SIGTERM on direct child already exited without close fails cl
       pass!.once('close', (code, signal) => resolve({ code, signal }));
     });
 
-    descendantPid = await readWorkerPid(descendantPidFile, 5_000);
-    assert.ok(descendantPid !== null, 'surviving descendant started');
+    descendantPid = await readWorkerPid(descendantPidFile, 12_000);
+    assert.ok(descendantPid !== null, `surviving descendant started\nstdout:${passStdout}\nstderr:${passStderr}`);
+
     if (process.platform !== 'win32') {
-      const waitDeadline = Date.now() + 5_000;
-      while (!fs.existsSync(directExitedFile) && Date.now() < waitDeadline) {
+      interface PosixBoundary {
+        pid: number;
+        code: number | null;
+        signal: NodeJS.Signals | null;
+        supervisorPid: number;
+        supervisorConnected: boolean;
+      }
+      let boundary: PosixBoundary | null = null;
+      const waitDeadline = Date.now() + 10_000;
+      while (Date.now() < waitDeadline) {
+        if (fs.existsSync(directExitedFile)) {
+          try {
+            boundary = JSON.parse(fs.readFileSync(directExitedFile, 'utf8')) as PosixBoundary;
+            break;
+          } catch {
+            /* retry next tick */
+          }
+        }
         await new Promise((r) => setTimeout(r, 25));
       }
+      assert.ok(boundary !== null, 'timed out waiting deterministically for actual supervised runner exit before SIGTERM');
+      assert.equal(boundary.code, 0, 'actual supervised runner must have exited 0 before SIGTERM');
+      assert.equal(boundary.signal, null, 'actual supervised runner must not have died by signal before SIGTERM');
+      assert.equal(
+        await waitForExit(boundary.pid, 2_000),
+        true,
+        'actual supervised runner PID must already be gone before SIGTERM',
+      );
+      assert.equal(isPidAlive(descendantPid), true, 'detached survivor holding stdio must be alive before SIGTERM');
+      assert.equal(
+        boundary.supervisorConnected,
+        true,
+        'supervisor inherited IPC must survive across the exited-runner boundary before SIGTERM',
+      );
+      supervisorPid = boundary.supervisorPid;
+      assert.equal(
+        isPidAlive(supervisorPid),
+        true,
+        'supervisor must still be alive holding IPC before SIGTERM',
+      );
+      assert.equal(
+        pass.exitCode === null && pass.signalCode === null,
+        true,
+        'pass runner must still be waiting across boundary before SIGTERM',
+      );
+      assert.equal(
+        fs.existsSync(path.join(out, 'cleanup-refused.json')),
+        false,
+        'cleanup refusal marker must not exist before SIGTERM',
+      );
+      assert.equal(fs.existsSync(path.join(out, 'summary.json')), false, 'summary.json must not exist before SIGTERM');
+
       pass.kill('SIGTERM');
     }
 
@@ -2519,12 +2741,20 @@ test('pass runner: SIGTERM on direct child already exited without close fails cl
     const res = await Promise.race([
       passClosed,
       new Promise<never>((_resolve, reject) => {
-        timeoutHandle = setTimeout(() => reject(new Error('pass hung on SIGTERM with exit-without-close survivor')), 10_000);
+        timeoutHandle = setTimeout(() => reject(new Error('pass hung on SIGTERM with exit-without-close survivor')), 15_000);
       }),
     ]).finally(() => {
       if (timeoutHandle !== undefined) clearTimeout(timeoutHandle);
     });
 
+    assert.equal(fs.existsSync(directExitedFile), true, 'actual child runner exit must have been observed');
+    const directExit = JSON.parse(fs.readFileSync(directExitedFile, 'utf8')) as {
+      pid: number;
+      code: number | null;
+      signal: NodeJS.Signals | null;
+    };
+    assert.equal(directExit.code, 0);
+    assert.equal(directExit.signal, null);
     assert.equal(res.code, 143, `SIGTERM with exit-without-close must exit 143; got ${res.code}\nstderr:${passStderr}`);
     assert.equal(res.signal, null);
     assert.match(passStderr, /did not close|exited without closing/i);
@@ -2534,16 +2764,64 @@ test('pass runner: SIGTERM on direct child already exited without close fails cl
     assert.ok(fs.existsSync(path.join(out, 'cleanup-refused.json')), 'cleanup-refused.json must be persisted');
     assert.ok(fs.existsSync(path.join(out, 'run-ownership.lock')), 'run-ownership.lock must be retained');
     assert.ok(!fs.existsSync(path.join(out, 'child-logs-run2')), 'must not start run 2 after SIGTERM');
+
+    const handlesAtExit = JSON.parse(fs.readFileSync(handlesAtExitFile, 'utf8')) as {
+      childConnectedAtExit: boolean | null;
+      stdoutDestroyedAtExit: boolean | null;
+      stderrDestroyedAtExit: boolean | null;
+    };
+    assert.equal(handlesAtExit.stdoutDestroyedAtExit, true, 'local stdout pipe must be released/destroyed');
+    assert.equal(handlesAtExit.stderrDestroyedAtExit, true, 'local stderr pipe must be released/destroyed');
+
+    if (process.platform !== 'win32') {
+      assert.equal(handlesAtExit.childConnectedAtExit, false, 'supervisor IPC handle must be disconnected on exit');
+      const cleanupIpcEvents = fs
+        .readFileSync(cleanupIpcEventsFile, 'utf8')
+        .trim()
+        .split('\n')
+        .filter(Boolean)
+        .map((line) =>
+          JSON.parse(line) as {
+            supervisorPid: number;
+            connectedBeforeSend: boolean;
+            supervisorExitCode: number | null;
+            supervisorSignalCode: NodeJS.Signals | null;
+            runnerExitedBeforeSend: boolean;
+          },
+        );
+      assert.equal(cleanupIpcEvents.length, 1, 'SIGTERM must send exactly one cleanup message over surviving IPC');
+      assert.equal(cleanupIpcEvents[0]?.connectedBeforeSend, true, 'IPC must still be connected when cleanup is sent');
+      assert.equal(cleanupIpcEvents[0]?.supervisorExitCode, null, 'supervisor must still be alive when cleanup is sent');
+      assert.equal(cleanupIpcEvents[0]?.supervisorSignalCode, null);
+      assert.equal(cleanupIpcEvents[0]?.runnerExitedBeforeSend, true, 'runner exit must precede cleanup IPC');
+      if (supervisorPid !== null) {
+        assert.equal(await waitForExit(supervisorPid, 5_000), true, 'supervisor must exit cleanly via group cleanup');
+      }
+    }
   } finally {
     if (pass !== null && pass.exitCode === null && pass.signalCode === null) {
       pass.kill('SIGKILL');
+    }
+    if (supervisorPid === null && fs.existsSync(directExitedFile)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(directExitedFile, 'utf8')) as { supervisorPid?: unknown };
+        if (typeof parsed.supervisorPid === 'number' && Number.isInteger(parsed.supervisorPid) && parsed.supervisorPid > 0) {
+          supervisorPid = parsed.supervisorPid;
+        }
+      } catch {
+        /* ignore parse errors during cleanup */
+      }
+    }
+    if (supervisorPid !== null) {
+      // No raw-signal fallback: supervisor self-cleanup is bounded; never signal a pid read from boundary JSON.
+      await waitForExit(supervisorPid, 5_000);
     }
     fs.writeFileSync(stopFile, 'stop');
     descendantPid = descendantPid ?? (await readWorkerPid(descendantPidFile, 500));
     if (descendantPid !== null) {
       await waitForExit(descendantPid, 5_000);
     }
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
 
@@ -2689,6 +2967,43 @@ test('pass runner: rechecks capture.json and refusal marker while holding run-ow
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('supervisor: Linux /proc/self/stat parser handles complex process names and rejects group/session mismatches', async () => {
+  const supervisorUrl = pathToFileURL(path.join(DIAGNOSTICS_DIR, 'signature-b-posix-supervisor.mjs')).href;
+  const { parseLinuxProcStat } = (await import(supervisorUrl)) as {
+    parseLinuxProcStat: (
+      statText: string,
+      expectedPid: number,
+    ) => { ok: boolean; error: string | null; pgid?: number; sid?: number };
+  };
+
+  // Tricky comm with spaces, nested/unbalanced parentheses, and a newline.
+  const complexComm = parseLinuxProcStat('4242 (node (v24) ) [w]\n) R 100 4242 4242 0 -1 4194304\n', 4242);
+  assert.equal(complexComm.ok, true, `unexpected error: ${String(complexComm.error)}`);
+  assert.equal(complexComm.pgid, 4242);
+  assert.equal(complexComm.sid, 4242);
+
+  // Empty comm.
+  const emptyComm = parseLinuxProcStat('4242 () S 1 4242 4242 0 -1\n', 4242);
+  assert.equal(emptyComm.ok, true);
+
+  // Wrong PGID even when session matches.
+  const badPgid = parseLinuxProcStat('4242 (node) S 1 999 4242 0 -1\n', 4242);
+  assert.equal(badPgid.ok, false);
+  assert.match(String(badPgid.error), /dedicated process group/);
+
+  // Wrong session even when PGID matches.
+  const badSid = parseLinuxProcStat('4242 (node) S 1 4242 999 0 -1\n', 4242);
+  assert.equal(badSid.ok, false);
+  assert.match(String(badSid.error), /dedicated detached session/);
+
+  // PID mismatch and malformed inputs.
+  assert.equal(parseLinuxProcStat('9999 (node) R 1 4242 4242 0\n', 4242).ok, false);
+  assert.equal(parseLinuxProcStat('4242 node R 1 4242 4242\n', 4242).ok, false);
+  assert.equal(parseLinuxProcStat('4242 (node) R 1 4242\n', 4242).ok, false);
+  assert.equal(parseLinuxProcStat('4242 (node) R 1 bad 4242\n', 4242).ok, false);
+  assert.equal(parseLinuxProcStat('', 4242).ok, false);
 });
 
 if (process.platform === 'win32') {
