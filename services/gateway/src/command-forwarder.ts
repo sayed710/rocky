@@ -19,11 +19,13 @@ import { randomUUID } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import {
   GameAuthority,
+  LocalCommandRouter,
   AuthorityError,
   AuthorityCommitError,
   CommandOutcomeUnknownError,
   FLAG_ACTOR,
   NO_SHOW_ACTOR,
+  ADJUDICATION_ACTOR,
   type ApplyResult,
   type AuthorityErrorCode,
   type Command,
@@ -31,6 +33,79 @@ import {
   type GameBroadcast,
   type StateView,
 } from '@chess-platform/realtime-gateway';
+
+/** @internal Hook for threading shutdown/timeout cancellation only to `adjudicationChanged` notices. */
+export const INTERNAL_NOTICE_SIGNAL = Symbol('chess.gateway.internalNoticeSignal');
+
+interface NoticeSignalAwareRouter extends CommandRouter {
+  [INTERNAL_NOTICE_SIGNAL](
+    gameId: string,
+    userId: string,
+    cmd: Command,
+    signal?: AbortSignal,
+  ): Promise<ApplyResult>;
+}
+
+function hasNoticeSignalHook(router: CommandRouter | NoticeSignalAwareRouter): router is NoticeSignalAwareRouter {
+  return INTERNAL_NOTICE_SIGNAL in router && typeof router[INTERNAL_NOTICE_SIGNAL] === 'function';
+}
+
+/** @internal Threads `signal` only for `adjudicationChanged` notices when the router supports it. */
+export function routeAdjudicationNotice(
+  router: CommandRouter,
+  gameId: string,
+  userId: string,
+  cmd: Command,
+  signal?: AbortSignal,
+): Promise<ApplyResult> {
+  if (signal && userId === ADJUDICATION_ACTOR && cmd.kind === 'adjudicationChanged' && hasNoticeSignalHook(router)) {
+    return router[INTERNAL_NOTICE_SIGNAL](gameId, userId, cmd, signal);
+  }
+  return router.route(gameId, userId, cmd);
+}
+
+function safeCleanup(cleanup?: () => void): void {
+  if (!cleanup) return;
+  try {
+    cleanup();
+  } catch {
+    // Cleanup exceptions must never mask or hide the primary outcome.
+  }
+}
+
+async function awaitWithAbort<T>(promise: Promise<T>, signal?: AbortSignal, onAbort?: () => void): Promise<T> {
+  if (!signal) return promise;
+  // Observe rejections from already-started promises even if a synchronous hook aborts first.
+  void promise.catch(() => {});
+  if (signal.aborted) {
+    safeCleanup(onAbort);
+    signal.throwIfAborted();
+  }
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const handleAbort = (): void => {
+      if (settled) return;
+      settled = true;
+      safeCleanup(onAbort);
+      reject(signal.reason);
+    };
+    signal.addEventListener('abort', handleAbort, { once: true });
+    promise.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener('abort', handleAbort);
+        resolve(value);
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener('abort', handleAbort);
+        reject(err);
+      },
+    );
+  });
+}
 import type { GameEvent } from '@chess-platform/game';
 import {
   type Span,
@@ -80,6 +155,7 @@ export interface RedisCommandRouterOptions {
 }
 
 const DEFAULT_FORWARD_TIMEOUT_MS = 5000;
+const NOTICE_SETTLE_MAX_MS = 100;
 const CMD_PREFIX = 'game:cmd:v2';
 const RESP_PREFIX = 'game:resp';
 
@@ -202,6 +278,31 @@ export class TracingCommandRouter implements CommandRouter {
     return withCommandSpan(this.tracer, cmd.kind, { traceId: generateTraceId() }, () =>
       this.inner.route(gameId, userId, cmd),
     );
+  }
+
+  [INTERNAL_NOTICE_SIGNAL](
+    gameId: string,
+    userId: string,
+    cmd: Command,
+    signal?: AbortSignal,
+  ): Promise<ApplyResult> {
+    return withCommandSpan(this.tracer, cmd.kind, { traceId: generateTraceId() }, () => {
+      if (signal && userId === ADJUDICATION_ACTOR && cmd.kind === 'adjudicationChanged') {
+        if (hasNoticeSignalHook(this.inner)) {
+          return this.inner[INTERNAL_NOTICE_SIGNAL](gameId, userId, cmd, signal);
+        }
+        if (this.inner instanceof LocalCommandRouter) {
+          signal.throwIfAborted();
+          return this.inner.routeWithOptions(gameId, userId, cmd, {
+            beforeExecute: async () => {
+              signal.throwIfAborted();
+            },
+          });
+        }
+        signal.throwIfAborted();
+      }
+      return this.inner.route(gameId, userId, cmd);
+    });
   }
 }
 
@@ -362,31 +463,91 @@ export class RedisCommandRouter implements CommandRouter {
     return this.registry.holdsValidLease(gameId) && !this.staleAfterClaim.has(gameId);
   }
 
-  async route(gameId: string, userId: string, cmd: Command): Promise<ApplyResult> {
+  route(gameId: string, userId: string, cmd: Command): Promise<ApplyResult> {
+    return this.routeInternal(gameId, userId, cmd, undefined);
+  }
+
+  [INTERNAL_NOTICE_SIGNAL](
+    gameId: string,
+    userId: string,
+    cmd: Command,
+    signal?: AbortSignal,
+  ): Promise<ApplyResult> {
+    return this.routeInternal(gameId, userId, cmd, signal);
+  }
+
+  private async routeInternal(
+    gameId: string,
+    userId: string,
+    cmd: Command,
+    signal?: AbortSignal,
+  ): Promise<ApplyResult> {
+    const isAdjudicationNotice = userId === ADJUDICATION_ACTOR && cmd.kind === 'adjudicationChanged';
+    const noticeSignal = isAdjudicationNotice ? signal : undefined;
+    noticeSignal?.throwIfAborted();
+
     // A valid local lease avoids reacquiring ownership. Execution still compares
     // Redis ownership under the slot after all hydration/command waits.
     if (this.registry.holdsValidLease(gameId)) {
       this.fastPathCommandsCounter?.inc();
+      const ticket = this.registry.captureTicket(gameId);
       return withCommandSpan(this.tracer, cmd.kind, { traceId: generateTraceId() }, () =>
-        this.applyLocal(gameId, userId, cmd),
+        this.applyLocalWithCleanup(gameId, userId, cmd, ticket, noticeSignal),
       );
     }
 
+    // Server adjudication discovery validates existence before attempting a fallback
+    // ownership claim, preventing nonexistent or unvalidated pending join IDs from
+    // acquiring persistent leases in Redis (Qodo finding c2f34bf9).
+    if (isAdjudicationNotice && !(await this.authority.knows(gameId))) {
+      throw new AuthorityError('unknown_game', `no such game ${gameId}`);
+    }
+    noticeSignal?.throwIfAborted();
+
     // Fallback path: claim/renew lease via Redis, then apply locally or forward.
     const claim = await this.claimOwnership(gameId);
+    noticeSignal?.throwIfAborted();
 
     if (claim.owned) {
       // Consumer was started by the onClaimed hook (or already running).
+      const ticket = this.registry.captureTicket(gameId);
       return withCommandSpan(this.tracer, cmd.kind, { traceId: generateTraceId() }, () =>
-        this.applyLocal(gameId, userId, cmd),
+        this.applyLocalWithCleanup(gameId, userId, cmd, ticket, noticeSignal),
       );
     }
 
     // Another node owns the game — forward the command.
     const commandTraceId = generateTraceId();
     return withCommandSpan(this.tracer, cmd.kind, { traceId: commandTraceId }, (commandSpan) =>
-      this.forward(gameId, userId, cmd, commandTraceId, commandSpan.spanId, commandSpan.sampled),
+      this.forward(gameId, userId, cmd, commandTraceId, commandSpan.spanId, commandSpan.sampled, noticeSignal),
     );
+  }
+
+  private async applyLocalWithCleanup(
+    gameId: string,
+    userId: string,
+    cmd: Command,
+    ticket: OwnershipTicket | undefined,
+    signal?: AbortSignal,
+  ): Promise<ApplyResult> {
+    try {
+      return await this.applyLocal(gameId, userId, cmd, signal);
+    } catch (err) {
+      if (err instanceof AuthorityError && err.code === 'unknown_game') {
+        if (ticket && this.registry.isTicketCurrent(ticket)) {
+          await this.releaseTicketSafely(gameId, err);
+        }
+      }
+      throw err;
+    }
+  }
+
+  private async releaseTicketSafely(gameId: string, primaryError: AuthorityError): Promise<void> {
+    try {
+      await this.registry.release(gameId);
+    } catch (releaseErr) {
+      throw new AuthorityError(primaryError.code, primaryError.message, { cause: releaseErr });
+    }
   }
 
   private async claimOwnership(gameId: string) {
@@ -400,21 +561,30 @@ export class RedisCommandRouter implements CommandRouter {
     }
   }
 
-  private async applyLocal(gameId: string, userId: string, cmd: Command): Promise<ApplyResult> {
+  private async applyLocal(
+    gameId: string,
+    userId: string,
+    cmd: Command,
+    signal?: AbortSignal,
+  ): Promise<ApplyResult> {
+    signal?.throwIfAborted();
     const admission = this.captureAdmission(gameId);
     admission.check(false);
     const ownership = admission.ownership;
     if (!ownership) throw new AuthorityError('command_expired', 'Command ownership changed before execution.');
     await this.rehydrateIfStale(gameId);
+    signal?.throwIfAborted();
     admission.check();
     return this.authority.apply(gameId, userId, cmd, {
       lifecycleGeneration: admission.lifecycleGeneration,
       recheckAdmission: admission.check,
       beforeExecute: async () => {
+        signal?.throwIfAborted();
         admission.check();
-        if (!(await this.registry.validateTicket(ownership, this.ownershipCheckTimeoutMs))) {
+        if (!(await awaitWithAbort(this.registry.validateTicket(ownership, this.ownershipCheckTimeoutMs), signal))) {
           throw new AuthorityError('command_expired', 'Command ownership could not be verified before execution.');
         }
+        signal?.throwIfAborted();
         admission.check();
       },
     });
@@ -449,7 +619,9 @@ export class RedisCommandRouter implements CommandRouter {
     parentTraceId: string,
     parentSpanId: string,
     parentSampled: boolean,
+    signal?: AbortSignal,
   ): Promise<ApplyResult> {
+    signal?.throwIfAborted();
     const requestId = `${this.nodeId}-${randomUUID()}`;
     const cmdKey = `${CMD_PREFIX}:${gameId}`;
     const respKey = `${RESP_PREFIX}:${requestId}`;
@@ -484,19 +656,26 @@ export class RedisCommandRouter implements CommandRouter {
     // and a span that is never ended is never exported — the failure would be invisible in exactly
     // the case most worth seeing.
     let timedOut = false;
+    const isNotice = userId === ADJUDICATION_ACTOR && cmd.kind === 'adjudicationChanged';
     const payload = JSON.stringify(envelope);
     const stateKey = requestKey(requestId);
     const timeoutSec = Math.max(1, Math.ceil(this.forwardTimeoutMs / 1000));
     let enqueueConn: Redis | undefined;
     let dispatchStarted = false;
     try {
+    signal?.throwIfAborted();
     // A lost enqueue acknowledgement must never be resent after its tombstone
     // expires. The shared lease client intentionally retries indefinitely; use
     // a connected, non-buffering, non-resending client only for this dispatch.
     enqueueConn = this.requestConnection(timeoutSec * 1000, 1000);
-    await enqueueConn.connect();
+    await awaitWithAbort(enqueueConn.connect(), signal, () => enqueueConn?.disconnect());
+    signal?.throwIfAborted();
     dispatchStarted = true;
-    await enqueueConn.eval(ENQUEUE_REQUEST, 2, stateKey, cmdKey, payload, timeoutSec * 1000, REQUEST_RETENTION_MS);
+    await awaitWithAbort(
+      enqueueConn.eval(ENQUEUE_REQUEST, 2, stateKey, cmdKey, payload, timeoutSec * 1000, REQUEST_RETENTION_MS),
+      signal,
+      () => enqueueConn?.disconnect(),
+    );
 
     // Wait for the response with a timeout (BLPOP timeout is in seconds).
     // A blocking BLPOP holds its connection until it returns, so it must run
@@ -505,7 +684,12 @@ export class RedisCommandRouter implements CommandRouter {
     // behind it (ioredis serializes commands on a single connection).
     // Reuse this isolated socket; bounded client I/O also covers a blackholed
     // response connection where Redis's server-side BLPOP timer cannot reply.
-    const raw = await enqueueConn.blpop(respKey, timeoutSec);
+    signal?.throwIfAborted();
+    const raw = await awaitWithAbort(
+      enqueueConn.blpop(respKey, timeoutSec),
+      signal,
+      () => enqueueConn?.disconnect(),
+    );
 
     if (!raw) {
       timedOut = true;
@@ -515,7 +699,7 @@ export class RedisCommandRouter implements CommandRouter {
 
       // Never reapply on takeover: the owner may already have committed. A
       // subsequent new command can claim/reload through the normal route path.
-      return await this.settleForward(stateKey, cmdKey, payload, requestId);
+      return await this.settleForward(stateKey, cmdKey, payload, requestId, isNotice);
     }
 
     // blpop returns [key, value]; we only need the value.
@@ -554,11 +738,15 @@ export class RedisCommandRouter implements CommandRouter {
       // A Redis transport failure may occur after enqueue or commit. Resolve
       // the same identity, cancel only queued work, and fail unknown if Redis
       // cannot confirm the outcome. Do not turn unknown into invalid_command.
-      if (err instanceof AuthorityError) throw err;
-      if (!dispatchStarted) throw new AuthorityError('invalid_command', 'Forwarded command was not dispatched.');
-      return await this.settleForward(stateKey, cmdKey, payload, requestId);
+      const abortedBySignal = signal?.aborted === true && err === signal.reason;
+      if (err instanceof AuthorityError && !abortedBySignal) throw err;
+      if (!dispatchStarted) {
+        if (signal?.aborted) throw signal.reason;
+        throw new AuthorityError('invalid_command', 'Forwarded command was not dispatched.');
+      }
+      return await this.settleForward(stateKey, cmdKey, payload, requestId, isNotice);
     } finally {
-      enqueueConn?.disconnect();
+      safeCleanup(() => enqueueConn?.disconnect());
       const latencySec = (performance.now() - startTime) / 1000;
       this.forwardLatencyHistogram?.observe(latencySec);
       if (timedOut) {
@@ -580,17 +768,55 @@ export class RedisCommandRouter implements CommandRouter {
     return conn;
   }
 
-  private async settleForward(stateKey: string, cmdKey: string, payload: string, requestId: string): Promise<ApplyResult> {
+  private async settleForward(
+    stateKey: string,
+    cmdKey: string,
+    payload: string,
+    requestId: string,
+    isNotice = false,
+  ): Promise<ApplyResult> {
     let settled: string;
     let conn: Redis | undefined;
-    try {
-      conn = this.requestConnection(Math.max(1000, Math.ceil(this.forwardTimeoutMs / 1000) * 1000));
-      await conn.connect();
-      settled = String(await conn.eval(SETTLE_REQUEST, 2, stateKey, cmdKey, payload));
-    } catch {
-      throw new CommandOutcomeUnknownError(requestId);
-    } finally {
-      conn?.disconnect();
+    if (!isNotice) {
+      try {
+        conn = this.requestConnection(Math.max(1000, Math.ceil(this.forwardTimeoutMs / 1000) * 1000));
+        await conn.connect();
+        settled = String(await conn.eval(SETTLE_REQUEST, 2, stateKey, cmdKey, payload));
+      } catch {
+        throw new CommandOutcomeUnknownError(requestId);
+      } finally {
+        safeCleanup(() => conn?.disconnect());
+      }
+    } else {
+      const configuredBudgetMs = Number.isFinite(this.forwardTimeoutMs) && this.forwardTimeoutMs > 0
+        ? Math.ceil(this.forwardTimeoutMs)
+        : DEFAULT_FORWARD_TIMEOUT_MS;
+      const budgetMs = Math.max(1, Math.min(NOTICE_SETTLE_MAX_MS, configuredBudgetMs));
+      const deadline = performance.now() + budgetMs;
+      const settleController = new AbortController();
+      const timer = setTimeout(() => {
+        settleController.abort(new CommandOutcomeUnknownError(requestId));
+      }, budgetMs);
+      try {
+        conn = this.requestConnection(budgetMs);
+        await awaitWithAbort(conn.connect(), settleController.signal, () => conn?.disconnect());
+        if (performance.now() >= deadline) {
+          settleController.abort(new CommandOutcomeUnknownError(requestId));
+          throw new CommandOutcomeUnknownError(requestId);
+        }
+        settled = String(
+          await awaitWithAbort(
+            conn.eval(SETTLE_REQUEST, 2, stateKey, cmdKey, payload),
+            settleController.signal,
+            () => conn?.disconnect(),
+          ),
+        );
+      } catch {
+        throw new CommandOutcomeUnknownError(requestId);
+      } finally {
+        clearTimeout(timer);
+        safeCleanup(() => conn?.disconnect());
+      }
     }
     if (settled === 'expired') throw new AuthorityError('command_expired', 'Forwarded command expired before execution.');
     if (!settled.startsWith('{')) throw new CommandOutcomeUnknownError(requestId);
@@ -739,8 +965,11 @@ export class OwnerCommandConsumer {
     // owner already ended and evicted the game. A copy loaded only to answer it is let go again once
     // the game is over, as the expiry path itself does (ADR-0148/0149); a join that races this
     // reloads. A copy that was already resident, or one a local player joined meanwhile, is never touched.
-    const loadedForExpiry =
-      (envelope.userId === NO_SHOW_ACTOR || envelope.userId === FLAG_ACTOR) && !this.authority.has(envelope.gameId);
+    const isServerNotice =
+      envelope.userId === NO_SHOW_ACTOR ||
+      envelope.userId === FLAG_ACTOR ||
+      (envelope.userId === ADJUDICATION_ACTOR && envelope.cmd.kind === 'adjudicationChanged');
+    const loadedForExpiry = isServerNotice && !this.authority.has(envelope.gameId);
     // Before the response, so the forwarding replica never observes the reply ahead of the eviction.
     const releaseExpiryCopy = (): void => {
       // A late completion must not evict B's copy. With no replacement, R-04
