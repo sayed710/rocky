@@ -24,9 +24,10 @@
 
 import { setImmediate as yieldToLoop } from 'node:timers/promises';
 import type { JobStepResult } from '@chess-platform/game';
-import { ADJUDICATION_ACTOR } from '@chess-platform/realtime-gateway';
+import { ADJUDICATION_ACTOR, CommandOutcomeUnknownError } from '@chess-platform/realtime-gateway';
 import type { Counter, Logger } from '@chess-platform/api';
 import {
+  AdjudicationClaimExpiredError,
   AdjudicationConflictError,
   PgAdjudicationStore,
   type AdjudicationClaimGrant,
@@ -54,6 +55,7 @@ export interface AdjudicationWorkStore {
   cancelProofJob(operationId: string): void;
   evictProofJob(operationId: string): boolean;
   releaseClocks(params: { gameId: string; releaseRequestId: string; at: number; expectedStopOperationId?: string }): Promise<AdjudicationReleaseReceipt>;
+  releaseClocksForWorker?(params: { gameId: string; releaseRequestId: string; at: number; expectedStopOperationId?: string }): Promise<AdjudicationReleaseReceipt>;
 }
 
 /** What changed in a game's durable log, so the owner can reload and publish it. */
@@ -133,6 +135,8 @@ export interface AdjudicationPass {
 const MAX_CONTROLLER_CAPACITY = 100;
 const DEFAULT_CONCURRENCY = 4;
 const DEFAULT_MAX_HELD_PROOFS = 8;
+/** Bounded extra wait after `stop()` aborts an active publication before detaching from an abort-ignoring publisher. */
+const PUBLISH_SHUTDOWN_GRACE_MS = 150;
 
 interface InFlightJob {
   readonly gameId: string;
@@ -179,6 +183,7 @@ export class AdjudicationWorker {
   #renewalTimer: ReturnType<typeof setTimeout> | undefined;
   #running: Promise<void> | undefined;
   readonly #activeRenewals = new Set<Promise<unknown>>();
+  readonly #activePublishControllers = new Set<AbortController>();
   #consecutiveErrors = 0;
   readonly #releaseGraceMs: number;
   readonly #publishWaitMs: number;
@@ -189,7 +194,7 @@ export class AdjudicationWorker {
   /** Publications that failed, by game; retried with backoff in strict FIFO order on later passes. */
   readonly #unpublished = new Map<string, GameNoticeQueue>();
   /** Releases whose outcome is unknown (possibly committed), by game and exact stop; survive stop/start. */
-  readonly #pendingReleases = new Map<string, { gameId: string; stopOperationId: string; attempts: number; dueAt: number }>();
+  readonly #pendingReleases = new Map<string, { gameId: string; stopOperationId: string; attempts: number; dueAtMono: number }>();
   /** Stops released right after their own settlement during the current pass. */
   #releasedNow = 0;
 
@@ -261,6 +266,9 @@ export class AdjudicationWorker {
       clearTimeout(this.#renewalTimer);
       this.#renewalTimer = undefined;
     }
+    for (const controller of this.#activePublishControllers) {
+      controller.abort();
+    }
     const stopping = this.#executeShutdown();
     this.#stoppingPromise = stopping;
     return stopping;
@@ -268,7 +276,8 @@ export class AdjudicationWorker {
 
   #isCompletedStopped(): boolean {
     return this.#halting && this.#stopped && this.#inFlight.size === 0 &&
-      !this.#running && !this.#runningPass && this.#activeRenewals.size === 0;
+      !this.#running && !this.#runningPass && this.#activeRenewals.size === 0 &&
+      this.#activePublishControllers.size === 0;
   }
 
   async #executeShutdown(): Promise<void> {
@@ -472,18 +481,67 @@ export class AdjudicationWorker {
   ): Promise<'settled' | 'skipped' | 'pending'> {
     const claimed = await this.#claim(gameId, operationId, generation);
     if (claimed === null) return 'skipped';
-    if (this.#halting || claimed.deadlineMono <= this.#monotonic()) return 'skipped';
+    const usable = await this.#ensureLiveClaimedGrant(claimed, gameId, operationId);
+    if (usable === null) return 'skipped';
     const heldJob: InFlightJob = {
       gameId,
       operationId,
-      grant: claimed.grant,
-      deadlineMono: claimed.deadlineMono,
+      grant: usable.grant,
+      deadlineMono: usable.deadlineMono,
       jobInitialized: false,
     };
     this.#inFlight.set(operationId, heldJob);
     onClaimed?.();
     this.#scheduleRenewal();
     return this.#continue(heldJob);
+  }
+
+  #isClaimGrantUsable(grant: AdjudicationClaimGrant, gameId: string, operationId: string): boolean {
+    if (grant.gameId !== gameId || grant.operationId !== operationId) return false;
+    if (grant.executorId !== this.options.executorId) return false;
+    return grant.leaseRemainingMs === undefined || grant.leaseRemainingMs > 0;
+  }
+
+  #isSameOperationGenerationGrant(
+    initial: AdjudicationClaimGrant,
+    updated: AdjudicationClaimGrant,
+    gameId: string,
+    operationId: string,
+  ): boolean {
+    return this.#isClaimGrantUsable(updated, gameId, operationId) &&
+      updated.generation === initial.generation &&
+      updated.claimId === initial.claimId;
+  }
+
+  /**
+   * Perform at most one same-operation/generation fenced refresh when a newly granted DB claim
+   * appears locally expired solely due to request-start projection across the DB fence.
+   */
+  async #ensureLiveClaimedGrant(
+    claimed: { grant: AdjudicationClaimGrant; deadlineMono: number },
+    gameId: string,
+    operationId: string,
+  ): Promise<{ grant: AdjudicationClaimGrant; deadlineMono: number } | null> {
+    if (this.#halting || this.#inFlight.has(operationId)) return null;
+    if (!this.#isClaimGrantUsable(claimed.grant, gameId, operationId)) return null;
+    if (claimed.deadlineMono > this.#monotonic()) return claimed;
+
+    const refreshStartMono = this.#monotonic();
+    let updated: AdjudicationClaimGrant;
+    try {
+      updated = await this.#store.renewAdjudication({ grant: claimed.grant, extensionMs: this.#leaseMs });
+    } catch (error) {
+      if (error instanceof AdjudicationConflictError || error instanceof AdjudicationClaimExpiredError) {
+        return null;
+      }
+      throw error;
+    }
+    if (this.#halting || this.#inFlight.has(operationId)) return null;
+    if (!this.#isSameOperationGenerationGrant(claimed.grant, updated, gameId, operationId)) return null;
+
+    const deadlineMono = this.#grantDeadlineMono(updated, refreshStartMono, refreshStartMono);
+    if (deadlineMono <= this.#monotonic()) return null;
+    return { grant: updated, deadlineMono };
   }
 
   #canReleaseImmediately(gameId: string, receipt: AdjudicationSettlementReceipt, published: boolean): boolean {
@@ -662,24 +720,48 @@ export class AdjudicationWorker {
           if (this.#halting || this.#pendingReleases.has(gameId)) return false;
           const next = queue.items[0]!;
           const controller = new AbortController();
+          this.#activePublishControllers.add(controller);
           let published = false;
           let publishError: unknown;
           let hasError = false;
+          let timedOut = false;
           try {
             const publishTask = Promise.resolve(this.options.publish(next, controller.signal)).then(() => true);
-            publishTask.catch(() => {});
-            published = await this.#awaitDrain(gameId, publishTask, () => controller.abort());
+            publishTask.catch((error) => {
+              if (!timedOut) return;
+              try {
+                this.#fail(
+                  'Publication of an adjudication change failed after timeout; it is retried on a later pass',
+                  error,
+                  publishFailureContext(gameId, error),
+                );
+              } catch {
+                // Detached post-timeout reporter failures must not surface as unhandled rejections.
+              }
+            });
+            published = await this.#awaitDrain(gameId, publishTask, controller.signal, () => {
+              timedOut = true;
+              controller.abort();
+            });
           } catch (error) {
             hasError = true;
             publishError = error;
+          } finally {
+            this.#activePublishControllers.delete(controller);
           }
           if (!published) {
-            const retryCount = (queue.retryCount ?? 0) + 1;
-            queue.retryCount = retryCount;
-            const monoNow = this.#monotonic();
-            queue.retryAtMono = monoNow + Math.min(this.#maxBackoffMs, this.#pollMs * 2 ** Math.min(retryCount, 20));
+            if (!this.#halting) {
+              const retryCount = (queue.retryCount ?? 0) + 1;
+              queue.retryCount = retryCount;
+              const monoNow = this.#monotonic();
+              queue.retryAtMono = monoNow + Math.min(this.#maxBackoffMs, this.#pollMs * 2 ** Math.min(retryCount, 20));
+            }
             if (hasError) {
-              this.#fail('Publication of an adjudication change failed; it is retried on a later pass', publishError, { gameId });
+              this.#fail(
+                'Publication of an adjudication change failed; it is retried on a later pass',
+                publishError,
+                publishFailureContext(gameId, publishError),
+              );
             }
             return false;
           }
@@ -704,30 +786,88 @@ export class AdjudicationWorker {
     return task;
   }
 
-  async #awaitDrain(gameId: string, task: Promise<boolean>, onExpire?: () => void): Promise<boolean> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let timedOut = false;
+  async #awaitDrain(
+    gameId: string,
+    task: Promise<boolean>,
+    signal: AbortSignal,
+    onExpire?: () => void,
+  ): Promise<boolean> {
+    let normalTimer: ReturnType<typeof setTimeout> | undefined;
+    let shutdownTimer: ReturnType<typeof setTimeout> | undefined;
+    let settled = false;
+    let timedOutReason: 'normal' | 'shutdown' | undefined;
+    let resolveTimeout!: (value: boolean) => void;
     const timeout = new Promise<boolean>((resolve) => {
-      timer = setTimeout(() => {
-        timer = undefined;
-        timedOut = true;
-        resolve(false);
-        onExpire?.();
-      }, this.#publishWaitMs);
-      timer.unref?.();
+      resolveTimeout = resolve;
     });
+
+    const detach = (reason: 'normal' | 'shutdown'): void => {
+      if (settled) return;
+      settled = true;
+      timedOutReason = reason;
+      resolveTimeout(false);
+      onExpire?.();
+    };
+
+    const shutdownGraceMs = Math.min(this.#publishWaitMs, PUBLISH_SHUTDOWN_GRACE_MS);
+    const armShutdownGrace = (): void => {
+      if (settled || shutdownTimer !== undefined) return;
+      shutdownTimer = setTimeout(() => {
+        shutdownTimer = undefined;
+        detach('shutdown');
+      }, shutdownGraceMs);
+      shutdownTimer.unref?.();
+    };
+
+    normalTimer = setTimeout(() => {
+      normalTimer = undefined;
+      detach('normal');
+    }, this.#publishWaitMs);
+    normalTimer.unref?.();
+
+    const onAbort = (): void => {
+      armShutdownGrace();
+    };
+    if (signal.aborted || this.#halting) {
+      armShutdownGrace();
+    } else {
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+
+    // Track task settlement before any later timer callback can detach during the same tick.
+    void task.then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      },
+    );
+
     try {
       const result = await Promise.race([task, timeout]);
-      if (timedOut) {
+      if (timedOutReason === 'normal') {
         this.options.logger?.error(
           'Publication of an adjudication change timed out; it is retried on a later pass',
           { gameId, publishWaitMs: this.#publishWaitMs },
         );
+      } else if (timedOutReason === 'shutdown') {
+        this.options.logger?.error(
+          'Publication of an adjudication change timed out during shutdown; it is retried on a later pass',
+          { gameId, publishShutdownGraceMs: shutdownGraceMs },
+        );
       }
       return result;
     } finally {
-      if (timer !== undefined) {
-        clearTimeout(timer);
+      settled = true;
+      signal.removeEventListener('abort', onAbort);
+      if (normalTimer !== undefined) {
+        clearTimeout(normalTimer);
+        normalTimer = undefined;
+      }
+      if (shutdownTimer !== undefined) {
+        clearTimeout(shutdownTimer);
+        shutdownTimer = undefined;
       }
     }
   }
@@ -938,11 +1078,12 @@ export class AdjudicationWorker {
   }
 
   async #release(gameId: string, stopOperationId: string): Promise<void> {
-    const entry = this.#pendingReleases.get(gameId) ?? { gameId, stopOperationId, attempts: 0, dueAt: 0 };
+    const entry = this.#pendingReleases.get(gameId) ?? { gameId, stopOperationId, attempts: 0, dueAtMono: 0 };
     this.#pendingReleases.set(gameId, entry);
     let receipt: AdjudicationReleaseReceipt;
     try {
-      receipt = await this.#store.releaseClocks({
+      const releaseFn = this.#store.releaseClocksForWorker ?? this.#store.releaseClocks;
+      receipt = await releaseFn.call(this.#store, {
         gameId, releaseRequestId: stopReleaseRequestId(stopOperationId), at: this.#now(), expectedStopOperationId: stopOperationId,
       });
     } catch (error) {
@@ -951,7 +1092,7 @@ export class AdjudicationWorker {
       } else {
         // Possibly committed with a lost reply: keep retrying this exact stop, even once it leaves discovery.
         entry.attempts += 1;
-        entry.dueAt = this.#now() + Math.min(this.#maxBackoffMs, this.#pollMs * 2 ** Math.min(entry.attempts, 20));
+        entry.dueAtMono = this.#monotonic() + Math.min(this.#maxBackoffMs, this.#pollMs * 2 ** Math.min(entry.attempts, 20));
         this.#pendingReleases.delete(gameId);
         this.#pendingReleases.set(gameId, entry);
       }
@@ -970,11 +1111,11 @@ export class AdjudicationWorker {
 
   /** Retry due ambiguous releases by exact stop, before any newer release or publication for the game. */
   async #retryPendingReleases(): Promise<number> {
-    const now = this.#now();
+    const monoNow = this.#monotonic();
     const due: Array<{ gameId: string; stopOperationId: string }> = [];
     for (const entry of this.#pendingReleases.values()) {
       if (due.length >= this.#pageSize) break;
-      if (entry.dueAt > now) continue;
+      if (entry.dueAtMono > monoNow) continue;
       due.push(entry);
     }
     let failed = 0;
@@ -1050,6 +1191,15 @@ function positiveBounded(value: number, name: string, max: number): number {
 
 function describe(error: unknown): string {
   return error instanceof Error ? (error.stack ?? error.message) : String(error);
+}
+
+function publishFailureContext(
+  gameId: string,
+  error: unknown,
+): { readonly gameId: string } | { readonly gameId: string; readonly requestId: string } {
+  return error instanceof CommandOutcomeUnknownError
+    ? { gameId, requestId: error.requestId }
+    : { gameId };
 }
 
 /**

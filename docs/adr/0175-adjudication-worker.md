@@ -18,12 +18,17 @@ observed-release stop, releases the clocks.
 holds no state correctness depends on. Each pass:
 
 1. **Claim.** Proofs already held by this worker (`#inFlight`) go first, each for one more slice,
-   in claim order. Newly claimable operations are read via `listClaimableAdjudications` only up to
-   the controller's remaining free capacity (capacity 100 minus in-flight jobs), reserving slots
-   during concurrent admission. Each is claimed at the listed generation with a fresh claim intent;
-   an uncertain reply is retried once with the same intent, which recovers the committed lease. A
-   conflict (another executor won) skips the operation. Duplicate operation IDs returned in a page
-   are filtered and never claimed twice.
+   in claim order. Newly claimable operations are read via `listClaimableAdjudications` up to
+   `min(pageSize, min(maxHeldProofs, 100) - held)` (where `maxHeldProofs` defaults to 8, `100` is
+   the controller's capacity, and `held` is `#inFlight.size`), reserving concurrent admission slots
+   (`reservedSlots`) so held plus reserved jobs never exceed `min(maxHeldProofs, 100)`. Each is
+   claimed at the listed generation with a fresh claim intent; an uncertain reply is retried once
+   with the same intent, which recovers the committed lease. A conflict (another executor won) skips
+   the operation. Duplicate operation IDs returned in a page are filtered and never claimed twice.
+   When a newly granted claim appears locally expired solely because request-start projection
+   spanned a slow fence/reply, the worker performs at most one same-operation/generation fenced
+   refresh via `renewAdjudication` anchored on that refresh's request start, skipping halted,
+   superseded, expired, or unusable results.
 2. **Prove.** The proof runs in bounded slices (`sliceBudget`) outside every transaction, yielding
    to the event loop between slices and renewing the lease once half of it has elapsed. An exhausted
    timeout question is escalated while an effort tier remains, and only then is a question concluded
@@ -37,8 +42,14 @@ holds no state correctness depends on. Each pass:
    now. An uncertain settlement is retried once with the same grant; a completed operation then
    answers from the database. A conflict (superseded claim) drops the local proof job.
 4. **Publish, then release.** The settlement is published before any release. `listReleasableStops`
-   reads current stops with nothing proving, and each is released at now with the request id
-   `stop:<operationId>`, so racing or retried releases of one stop collapse into one event.
+   reads current stops with nothing proving, and each is released through the worker-only
+   authoritative release path (`releaseClocksForWorker`, which under the game's persistence lock
+   derives the exact domain floor `max(activeCausalBasis, stopped.basis.stoppedAt)` and releases at
+   `max(validObservedLocalWall, floor)`, while general explicit caller `releaseClocks` and domain
+   `prepareClockRelease` paths continue rejecting early supplied timestamps) with the request id
+   `stop:<operationId>` and `expectedStopOperationId`, so racing or retried releases of one stop
+   collapse into one event. Ambiguous release failures schedule backoff retries using monotonic
+   time (`monotonic`) rather than local wall time.
 
 Failures are logged and counted. A failed proof or settlement is retried once its lease lapses, at
 a higher generation; a failed release is retried on the next pass. `stop()` halts a proof at its
@@ -78,10 +89,13 @@ Recovery and ordering:
   commit and notice without any time-window scan.
 - **Bounded Concurrency and Controller Capacity.** Operations run concurrently up to `concurrency`
   (default 4; positive safe integer <= 100). When `concurrency: 1`, held operations followed by fresh
-  operations execute in strict sequential order. Total in-flight jobs in the worker are bounded by the
-  controller's capacity of 100; when capacity is saturated, no durable claims are attempted, and
-  pagination reports more work pending until slots free up. Slots are reserved during concurrent
-  admission to prevent overclaiming.
+  operations execute in strict sequential order. Total held proofs are bounded by
+  `min(maxHeldProofs, 100)` (`maxHeldProofs` default 8, range `[1, 100]`, within the controller's
+  capacity of 100), and each pass caps fresh admission queries to
+  `min(pageSize, min(maxHeldProofs, 100) - held)`; when held capacity is saturated, no durable
+  claims are attempted, and pagination reports more work pending until slots free up. Concurrent
+  admission reserves slots (`reservedSlots`) before claiming so `held + reservedSlots` cannot exceed
+  `min(maxHeldProofs, 100)`.
 - **Pass serialization and lifecycle ownership.** Public `runPass()` calls and scheduled ticks are
   serialized through an owned promise chain (`#passTail`), ensuring exactly one pass executes at any
   given time across all entry paths. Concurrent invocations (direct+direct, scheduled+direct) queue
