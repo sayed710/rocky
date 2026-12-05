@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import { test, mock } from 'node:test';
 import { setImmediate as yieldToLoop } from 'node:timers/promises';
 import type { JobStatus, JobStepResult } from '@chess-platform/game';
+import type { LogFields, Logger } from '@chess-platform/api';
+import { CommandOutcomeUnknownError } from '@chess-platform/realtime-gateway';
 import {
   AdjudicationClaimExpiredError,
   AdjudicationClaimGrant,
@@ -4525,4 +4527,483 @@ test('the worker releases through releaseClocksForWorker when the store offers i
   assert.equal((await worker.runPass()).released, 1);
   assert.deepEqual(viaWorker, [stopReleaseRequestId(OP)]);
   assert.equal(store.releases.length, 0, 'strict releaseClocks is not used by the worker');
+});
+
+function createDeferred(): { readonly promise: Promise<void>; resolve: () => void; reject: (err: unknown) => void } {
+  let resolve!: () => void;
+  let reject!: (err: unknown) => void;
+  const promise = new Promise<void>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function captureLogger(errorLogs: Array<{ msg: string; fields?: LogFields }>): Logger {
+  const logger: Logger = {
+    debug: () => {},
+    info: () => {},
+    warn: () => {},
+    error: (msg, fields) => {
+      errorLogs.push({ msg, fields });
+    },
+    child: () => logger,
+  };
+  return logger;
+}
+
+test('abort-ignoring publisher with long normal wait detaches on bounded shutdown grace, retains FIFO head, blocks clocks on delayed ack, and recovers safely', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const clock = { now: 1_000_000 };
+  let mono = 0;
+  const store = new FakeStore(clock);
+  store.completion = 'stopped';
+  store.claimable = [{ gameId: GAME, operationId: OP, generation: '0' }];
+  store.stepProofJob = () => step('ready');
+  const origSettle = store.settleAdjudication.bind(store);
+  store.settleAdjudication = async (params) => {
+    const receipt = await origSettle(params);
+    store.stops = [{ gameId: params.gameId, stopOperationId: params.operationId }];
+    return receipt;
+  };
+
+  const hungBarrier = createBarrier();
+  let firstSignal: AbortSignal | undefined;
+  let lateAckCompleted = false;
+  let settledAttempts = 0;
+  const published: AdjudicationChange[] = [];
+  const errorLogs: Array<{ msg: string; fields?: LogFields }> = [];
+
+  const worker = new AdjudicationWorker({
+    store,
+    executorId: EXECUTOR,
+    publishWaitMs: 30_000,
+    releaseGraceMs: 0,
+    logger: captureLogger(errorLogs),
+    publish: async (change, signal) => {
+      if (change.kind === 'settled') {
+        settledAttempts += 1;
+        if (settledAttempts === 1) {
+          firstSignal = signal;
+          await hungBarrier.promise;
+          lateAckCompleted = true;
+          return;
+        }
+      }
+      published.push(change);
+      if (change.kind === 'released') store.stops = [];
+    },
+    monotonic: () => mono,
+    now: () => clock.now,
+  });
+
+  let pass1Promise: ReturnType<AdjudicationWorker['runPass']> | undefined;
+  let stopPromise: Promise<void> | undefined;
+  try {
+    let pass1Done = false;
+    pass1Promise = worker.runPass().then((res) => {
+      pass1Done = true;
+      return res;
+    });
+    assert.equal(await pumpUntil(() => settledAttempts === 1), true);
+
+    let stopResolved = false;
+    stopPromise = worker.stop().then(() => {
+      stopResolved = true;
+    });
+    assert.equal(await pumpUntil(() => firstSignal?.aborted === true), true);
+    assert.equal(stopResolved, false, 'stop() briefly waits up to shutdown grace for active publisher');
+
+    // Bounded shutdown grace (150ms) gives a 100ms remote SETTLE cleanup window plus margin without waiting for publishWaitMs (30_000ms).
+    mock.timers.tick(100);
+    await yieldToLoop();
+    assert.equal(stopResolved, false, 'stop() does not prematurely detach before the 150ms shutdown grace');
+    mock.timers.tick(50);
+    assert.equal(await pumpUntil(() => stopResolved && pass1Done), true);
+    const pass1 = await pass1Promise;
+    assert.equal(pass1.settled, 1);
+    assert.equal(pass1.released, 0);
+    assert.equal(worker.unpublishedCount, 1);
+    assert.equal(store.releases.length, 0);
+    assert.equal(published.length, 0);
+    assert.equal(
+      errorLogs.some((e) => e.fields?.['gameId'] === GAME && e.fields?.['publishShutdownGraceMs'] === 150),
+      true,
+    );
+
+    // Delayed acknowledgment from the detached publisher cannot clear the FIFO head or release clocks.
+    hungBarrier.resolve();
+    assert.equal(await pumpUntil(() => lateAckCompleted), true);
+    assert.equal(worker.unpublishedCount, 1);
+    assert.equal(store.releases.length, 0);
+    assert.equal(published.length, 0);
+
+    // Restart recovers cleanly: retries retained FIFO head once and releases clocks only after delivery.
+    worker.start();
+    mono += 1_000;
+    const pass2 = await worker.runPass();
+    assert.equal(pass2.settled, 0);
+    assert.equal(pass2.released, 1);
+    assert.equal(worker.unpublishedCount, 0);
+    assert.equal(store.releases.length, 1);
+    assert.deepEqual(published.map((c) => c.kind), ['settled', 'released']);
+    assert.equal(settledAttempts, 2);
+  } finally {
+    try {
+      hungBarrier.resolve();
+      try { await pass1Promise; } catch {}
+      try { await stopPromise; } catch {}
+      await worker.stop();
+    } finally {
+      mock.timers.reset();
+    }
+  }
+});
+
+test('abort-ignoring publisher rejecting late after shutdown grace observes late rejection without releasing clocks', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const clock = { now: 1_000_000 };
+  let mono = 0;
+  const store = new FakeStore(clock);
+  store.completion = 'stopped';
+  store.claimable = [{ gameId: GAME, operationId: OP, generation: '0' }];
+  store.stepProofJob = () => step('ready');
+  const origSettle = store.settleAdjudication.bind(store);
+  store.settleAdjudication = async (params) => {
+    const receipt = await origSettle(params);
+    store.stops = [{ gameId: params.gameId, stopOperationId: params.operationId }];
+    return receipt;
+  };
+
+  const lateRejectDeferred = createDeferred();
+  let settledAttempts = 0;
+  let failures = 0;
+  const published: AdjudicationChange[] = [];
+  const errorLogs: Array<{ msg: string; fields?: LogFields }> = [];
+
+  const worker = new AdjudicationWorker({
+    store,
+    executorId: EXECUTOR,
+    publishWaitMs: 30_000,
+    releaseGraceMs: 0,
+    failuresCounter: { inc: (n = 1) => { failures += n; } },
+    logger: captureLogger(errorLogs),
+    publish: async (change) => {
+      if (change.kind === 'settled') {
+        settledAttempts += 1;
+        if (settledAttempts === 1) {
+          await lateRejectDeferred.promise;
+          return;
+        }
+      }
+      published.push(change);
+      if (change.kind === 'released') store.stops = [];
+    },
+    monotonic: () => mono,
+    now: () => clock.now,
+  });
+
+  let pass1Promise: ReturnType<AdjudicationWorker['runPass']> | undefined;
+  let stopPromise: Promise<void> | undefined;
+  try {
+    let pass1Done = false;
+    pass1Promise = worker.runPass().then((res) => {
+      pass1Done = true;
+      return res;
+    });
+    assert.equal(await pumpUntil(() => settledAttempts === 1), true);
+
+    let stopResolved = false;
+    stopPromise = worker.stop().then(() => {
+      stopResolved = true;
+    });
+    mock.timers.tick(150);
+    assert.equal(await pumpUntil(() => stopResolved && pass1Done), true);
+    assert.equal(failures, 0);
+    assert.equal(worker.unpublishedCount, 1);
+    assert.equal(store.releases.length, 0);
+
+    // Late rejection after shutdown grace expired must be observed with requestId and without unhandled rejection.
+    lateRejectDeferred.reject(new CommandOutcomeUnknownError('req-late-shutdown'));
+    assert.equal(await pumpUntil(() => failures === 1), true);
+    assert.equal(errorLogs.some((e) => e.fields?.['requestId'] === 'req-late-shutdown'), true);
+    assert.equal(worker.unpublishedCount, 1);
+    assert.equal(store.releases.length, 0);
+
+    worker.start();
+    mono += 1_000;
+    const pass2 = await worker.runPass();
+    assert.equal(pass2.released, 1);
+    assert.equal(worker.unpublishedCount, 0);
+    assert.equal(store.releases.length, 1);
+    assert.deepEqual(published.map((c) => c.kind), ['settled', 'released']);
+  } finally {
+    try {
+      lateRejectDeferred.resolve();
+      try { await pass1Promise; } catch {}
+      try { await stopPromise; } catch {}
+      await worker.stop();
+    } finally {
+      mock.timers.reset();
+    }
+  }
+});
+
+test('in-flight notice settling or reporting outcome_unknown within shutdown grace is not treated as cancelled and cleans up timers', async () => {
+  // Part A: settles within shutdown grace -> acknowledged once only, no clock release during halt, released after start.
+  {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    const clock = { now: 1_000_000 };
+    const store = new FakeStore(clock);
+    store.completion = 'stopped';
+    store.claimable = [{ gameId: GAME, operationId: OP, generation: '0' }];
+    store.stepProofJob = () => step('ready');
+    const origSettle = store.settleAdjudication.bind(store);
+    store.settleAdjudication = async (params) => {
+      const receipt = await origSettle(params);
+      store.stops = [{ gameId: params.gameId, stopOperationId: params.operationId }];
+      return receipt;
+    };
+
+    const inGraceBarrier = createBarrier();
+    let settledAttempts = 0;
+    let firstSignal: AbortSignal | undefined;
+    const published: AdjudicationChange[] = [];
+    const errorLogs: Array<{ msg: string; fields?: LogFields }> = [];
+
+    const worker = new AdjudicationWorker({
+      store,
+      executorId: EXECUTOR,
+      publishWaitMs: 30_000,
+      releaseGraceMs: 0,
+      logger: captureLogger(errorLogs),
+      publish: async (change, signal) => {
+        if (change.kind === 'settled') {
+          settledAttempts += 1;
+          firstSignal = signal;
+          await inGraceBarrier.promise;
+        }
+        published.push(change);
+        if (change.kind === 'released') store.stops = [];
+      },
+      now: () => clock.now,
+    });
+
+    let pass1Promise: ReturnType<AdjudicationWorker['runPass']> | undefined;
+    let stopPromise: Promise<void> | undefined;
+    try {
+      pass1Promise = worker.runPass();
+      assert.equal(await pumpUntil(() => settledAttempts === 1), true);
+
+      let stopResolved = false;
+      stopPromise = worker.stop().then(() => {
+        stopResolved = true;
+      });
+      assert.equal(await pumpUntil(() => firstSignal?.aborted === true), true);
+      mock.timers.tick(10);
+      assert.equal(stopResolved, false);
+
+      inGraceBarrier.resolve();
+      await stopPromise;
+      await pass1Promise;
+      assert.equal(worker.unpublishedCount, 0, 'settled notice acknowledged once');
+      assert.equal(store.releases.length, 0, 'halted worker does not release clocks immediately');
+      assert.deepEqual(published.map((c) => c.kind), ['settled']);
+
+      // Advancing past shutdown grace and normal publishWaitMs fires no stale timeout timers.
+      mock.timers.tick(30_000);
+      await yieldToLoop();
+      assert.equal(errorLogs.length, 0);
+
+      worker.start();
+      const pass2 = await worker.runPass();
+      assert.equal(pass2.released, 1);
+      assert.equal(settledAttempts, 1, 'acknowledged settled notice is never re-published');
+      assert.equal(store.releases.length, 1);
+      assert.deepEqual(published.map((c) => c.kind), ['settled', 'released']);
+    } finally {
+      try {
+        inGraceBarrier.resolve();
+        try { await pass1Promise; } catch {}
+        try { await stopPromise; } catch {}
+        await worker.stop();
+      } finally {
+        mock.timers.reset();
+      }
+    }
+  }
+
+  // Part B: reports CommandOutcomeUnknownError within shutdown grace -> preserves FIFO head and requestId.
+  {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    const clock = { now: 1_000_000 };
+    let mono = 0;
+    const store = new FakeStore(clock);
+    store.completion = 'stopped';
+    store.claimable = [{ gameId: GAME, operationId: OP, generation: '0' }];
+    store.stepProofJob = () => step('ready');
+    const origSettle = store.settleAdjudication.bind(store);
+    store.settleAdjudication = async (params) => {
+      const receipt = await origSettle(params);
+      store.stops = [{ gameId: params.gameId, stopOperationId: params.operationId }];
+      return receipt;
+    };
+
+    const deferred = createDeferred();
+    let settledAttempts = 0;
+    let failures = 0;
+    let firstSignal: AbortSignal | undefined;
+    const published: AdjudicationChange[] = [];
+    const errorLogs: Array<{ msg: string; fields?: LogFields }> = [];
+
+    const worker = new AdjudicationWorker({
+      store,
+      executorId: EXECUTOR,
+      publishWaitMs: 30_000,
+      releaseGraceMs: 0,
+      failuresCounter: { inc: (n = 1) => { failures += n; } },
+      logger: captureLogger(errorLogs),
+      publish: async (change, signal) => {
+        if (change.kind === 'settled') {
+          settledAttempts += 1;
+          if (settledAttempts === 1) {
+            firstSignal = signal;
+            await deferred.promise;
+            return;
+          }
+        }
+        published.push(change);
+        if (change.kind === 'released') store.stops = [];
+      },
+      monotonic: () => mono,
+      now: () => clock.now,
+    });
+
+    let pass1Promise: ReturnType<AdjudicationWorker['runPass']> | undefined;
+    let stopPromise: Promise<void> | undefined;
+    try {
+      pass1Promise = worker.runPass();
+      assert.equal(await pumpUntil(() => settledAttempts === 1), true);
+
+      stopPromise = worker.stop();
+      assert.equal(await pumpUntil(() => firstSignal?.aborted === true), true);
+      mock.timers.tick(10);
+
+      deferred.reject(new CommandOutcomeUnknownError('req-in-grace'));
+      await stopPromise;
+      await pass1Promise;
+      assert.equal(failures, 1);
+      assert.equal(errorLogs.some((e) => e.fields?.['requestId'] === 'req-in-grace'), true);
+      assert.equal(worker.unpublishedCount, 1);
+      assert.equal(store.releases.length, 0);
+
+      mock.timers.tick(30_000);
+      await yieldToLoop();
+      assert.equal(errorLogs.some((e) => e.fields?.['publishShutdownGraceMs'] !== undefined), false);
+
+      worker.start();
+      mono += 1_000;
+      const pass2 = await worker.runPass();
+      assert.equal(pass2.released, 1);
+      assert.equal(worker.unpublishedCount, 0);
+      assert.deepEqual(published.map((c) => c.kind), ['settled', 'released']);
+    } finally {
+      try {
+        deferred.resolve();
+        try { await pass1Promise; } catch {}
+        try { await stopPromise; } catch {}
+        await worker.stop();
+      } finally {
+        mock.timers.reset();
+      }
+    }
+  }
+});
+
+test('normal publishWaitMs timeout remains intact without stop and clears timers on timely completion', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const clock = { now: 1_000_000 };
+  let mono = 0;
+  const store = new FakeStore(clock);
+  store.completion = 'terminal';
+  store.claimable = [{ gameId: GAME, operationId: OP, generation: '0' }];
+  store.stepProofJob = () => step('ready');
+
+  const firstBarrier = createBarrier();
+  const secondBarrier = createBarrier();
+  let attempts = 0;
+  let firstSignal: AbortSignal | undefined;
+  let secondSignal: AbortSignal | undefined;
+  let firstLateCompleted = false;
+  const errorLogs: Array<{ msg: string; fields?: LogFields }> = [];
+
+  const worker = new AdjudicationWorker({
+    store,
+    executorId: EXECUTOR,
+    publishWaitMs: 200,
+    logger: captureLogger(errorLogs),
+    publish: async (_change, signal) => {
+      attempts += 1;
+      if (attempts === 1) {
+        firstSignal = signal;
+        await firstBarrier.promise;
+        firstLateCompleted = true;
+        return;
+      }
+      secondSignal = signal;
+      await secondBarrier.promise;
+    },
+    monotonic: () => mono,
+    now: () => clock.now,
+  });
+
+  let pass1Promise: ReturnType<AdjudicationWorker['runPass']> | undefined;
+  let pass2Promise: ReturnType<AdjudicationWorker['runPass']> | undefined;
+  try {
+    let pass1Done = false;
+    pass1Promise = worker.runPass().then((res) => {
+      pass1Done = true;
+      return res;
+    });
+    assert.equal(await pumpUntil(() => attempts === 1), true);
+
+    // Past shutdown grace (150ms) when NOT halting: normal publishWaitMs (200ms) remains intact.
+    mock.timers.tick(150);
+    await yieldToLoop();
+    assert.equal(pass1Done, false);
+    assert.equal(firstSignal?.aborted, false);
+
+    mock.timers.tick(50);
+    assert.equal(await pumpUntil(() => pass1Done), true);
+    await pass1Promise;
+    assert.equal(firstSignal?.aborted, true);
+    assert.equal(worker.unpublishedCount, 1);
+
+    firstBarrier.resolve();
+    assert.equal(await pumpUntil(() => firstLateCompleted), true);
+
+    mono += 1_000;
+    pass2Promise = worker.runPass();
+    assert.equal(await pumpUntil(() => attempts === 2), true);
+    secondBarrier.resolve();
+    await pass2Promise;
+    assert.equal(worker.unpublishedCount, 0);
+
+    // Normal timer was cleared on timely completion and never aborts the completed notice signal.
+    const logCountAfterPass2 = errorLogs.length;
+    mock.timers.tick(200);
+    await yieldToLoop();
+    assert.equal(secondSignal?.aborted, false);
+    assert.equal(errorLogs.length, logCountAfterPass2);
+  } finally {
+    try {
+      firstBarrier.resolve();
+      secondBarrier.resolve();
+      try { await pass1Promise; } catch {}
+      try { await pass2Promise; } catch {}
+      await worker.stop();
+    } finally {
+      mock.timers.reset();
+    }
+  }
 });
