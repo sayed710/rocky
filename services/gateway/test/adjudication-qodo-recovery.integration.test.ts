@@ -9,6 +9,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setImmediate as yieldToLoop } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import { Redis } from 'ioredis';
 import { Game, type TimeControl } from '@chess-platform/game';
@@ -20,10 +21,13 @@ import {
   InMemoryConnection,
   InMemoryEventLog,
   InMemoryPubSub,
+  LocalCommandRouter,
   RealtimeGateway,
   gameChannel,
   type ApplyResult,
   type CommandRouter,
+  type EventLog,
+  type PubSub,
   type TokenVerifier,
 } from '@chess-platform/realtime-gateway';
 import {
@@ -791,6 +795,22 @@ test('AdjudicationResync validates constructor parameters', async () => {
     }),
     RangeError,
   );
+  assert.throws(
+    () => new AdjudicationResync({
+      authority: { adjudicatingGames: () => [], needsAdjudicationResync: async () => false },
+      router,
+      fastBatchSize: 0,
+    }),
+    RangeError,
+  );
+  assert.throws(
+    () => new AdjudicationResync({
+      authority: { adjudicatingGames: () => [], needsAdjudicationResync: async () => false },
+      router,
+      fastWaitMs: 0,
+    }),
+    RangeError,
+  );
 });
 
 test('AdjudicationResync guarantees liveness for retained rooms under bounded churn counterexample', async () => {
@@ -862,6 +882,790 @@ test('AdjudicationResync guarantees liveness for retained rooms under bounded ch
       );
     }
   }
+});
+
+test('AdjudicationResync bounds and rotates fast candidates while preserving due ordering and dedup', async () => {
+  const dummyApplyResult = await createGenuineApplyResult();
+  const routed: string[] = [];
+  const router: CommandRouter = {
+    route: async (gameId) => {
+      routed.push(gameId);
+      return dummyApplyResult;
+    },
+  };
+  let fastCandidates = ['f1', 'f2', 'f3', 'f4', 'f5'];
+  let localGames = ['f1', 'f2', 'f3', 'f4', 'f5', 'w1', 'w2'];
+  const resync = new AdjudicationResync({
+    authority: {
+      adjudicatingGames: () => fastCandidates,
+      needsAdjudicationResync: async (_gameId, rev) => rev !== undefined,
+    },
+    router,
+    watched: {
+      localGameIds: () => localGames,
+      observedRevisionFor: () => 0,
+      sendStateToRoom: () => {},
+    },
+    fastBatchSize: 2,
+    fallbackBatchSize: 1,
+  });
+
+  // Pass 1: fast bounded to 2 (f1, f2) in due order before fallback w1; fast members deduplicated from fallback
+  await resync.runPass();
+  assert.deepEqual(routed, ['f1', 'f2', 'w1']);
+
+  // Pass 2: fast rotates fairly to f3, f4 before fallback w2
+  routed.length = 0;
+  await resync.runPass();
+  assert.deepEqual(routed, ['f3', 'f4', 'w2']);
+
+  // Pass 3: dynamic churn (f2 leaves, f6 arrives behind waiting survivor f5) and fallback wraps to w1
+  fastCandidates = ['f1', 'f3', 'f4', 'f5', 'f6'];
+  localGames = ['f1', 'f3', 'f4', 'f5', 'f6', 'w1', 'w2'];
+  routed.length = 0;
+  await resync.runPass();
+  assert.deepEqual(routed, ['f5', 'f1', 'w1']);
+
+  // Pass 4: remaining waiting fast candidates f3, f4 then new arrival f6 after rotation
+  routed.length = 0;
+  await resync.runPass();
+  assert.deepEqual(routed, ['f3', 'f4', 'w2']);
+
+  routed.length = 0;
+  await resync.runPass();
+  assert.deepEqual(routed, ['f6', 'f5', 'w1']);
+});
+
+test('AdjudicationResync enforces independent per-lane caps under uncancellable full fast lane', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const dummyApplyResult = await createGenuineApplyResult();
+    const deferred = new Map<string, { resolve: (v: ApplyResult) => void; reject: (err: Error) => void }>();
+    const routedCounts = new Map<string, number>();
+    const delivered: string[] = [];
+    const passRouted: string[][] = [];
+    let failureIncrements = 0;
+
+    const pumpMicrotasks = async (): Promise<void> => {
+      for (let i = 0; i < 6; i++) await yieldToLoop();
+    };
+
+    const router: CommandRouter = {
+      route: (gameId) => {
+        routedCounts.set(gameId, (routedCounts.get(gameId) ?? 0) + 1);
+        passRouted.at(-1)?.push(gameId);
+        if (gameId === 'stuck1' || gameId === 'stuck2') {
+          return new Promise<ApplyResult>((resolve, reject) => {
+            deferred.set(gameId, { resolve, reject });
+          });
+        }
+        return Promise.resolve(dummyApplyResult);
+      },
+    };
+
+    let fastCandidates = ['stuck1', 'stuck2', 'fast3', 'fast4'];
+    const localGames = ['stuck1', 'stuck2', 'fast3', 'fast4', 'w1', 'w2', 'w3', 'w4'];
+    const resync = new AdjudicationResync({
+      authority: {
+        adjudicatingGames: () => fastCandidates,
+        needsAdjudicationResync: async (_gameId, rev) => rev !== undefined,
+      },
+      router,
+      watched: {
+        localGameIds: () => localGames,
+        observedRevisionFor: () => 0,
+        sendStateToRoom: (gameId) => {
+          delivered.push(gameId);
+        },
+      },
+      fastBatchSize: 2,
+      fastWaitMs: 20,
+      fallbackBatchSize: 2,
+      failuresCounter: {
+        inc: (n = 1) => {
+          failureIncrements += n;
+        },
+      },
+    });
+
+    // Pass 1: stuck1 and stuck2 fill the fast lane (cap 2); fallback w1, w2 still complete before pass deadline
+    passRouted.push([]);
+    let pass1Done = false;
+    const pass1Promise = resync.runPass().then((failed) => {
+      pass1Done = true;
+      return failed;
+    });
+    await pumpMicrotasks();
+    assert.deepEqual(delivered, ['w1', 'w2']);
+    assert.equal(pass1Done, false, 'Pass 1 waits until fastWaitMs deadline while fast lane is hung');
+    t.mock.timers.tick(20);
+    assert.equal(await pass1Promise, 0);
+    assert.deepEqual(passRouted[0], ['stuck1', 'stuck2', 'w1', 'w2']);
+
+    // Pass 2: fast lane is full with 2 unresolved calls -> fast pauses (fast3/fast4 NOT started),
+    // while independent fallback lane routes and completes w3, w4 with zero timer wait.
+    delivered.length = 0;
+    passRouted.push([]);
+    const failed2 = await resync.runPass();
+    assert.equal(failed2, 0);
+    assert.deepEqual(passRouted[1], ['w3', 'w4']);
+    assert.deepEqual(delivered, ['w3', 'w4']);
+    assert.equal(routedCounts.get('fast3') ?? 0, 0, 'full fast lane must not accumulate unresolved calls');
+    assert.equal(routedCounts.get('fast4') ?? 0, 0);
+
+    // Pass 3: stuck1 drops from fastCandidates while still unresolved -> fallback skips it (per-game dedup)
+    // and advances to w1, w2; fast lane remains paused at 2 unresolved calls (stuck1 + stuck2).
+    fastCandidates = ['stuck2', 'fast3', 'fast4'];
+    delivered.length = 0;
+    passRouted.push([]);
+    const failed3 = await resync.runPass();
+    assert.equal(failed3, 0);
+    assert.deepEqual(passRouted[2], ['w1', 'w2']);
+    assert.deepEqual(delivered, ['w1', 'w2']);
+    assert.equal(routedCounts.get('stuck1'), 1);
+    assert.equal(routedCounts.get('stuck2'), 1);
+
+    // Settle stuck1 (frees 1 fast slot) and reject stuck2 (frees the second fast slot)
+    delivered.length = 0;
+    deferred.get('stuck1')!.resolve(dummyApplyResult);
+    deferred.get('stuck2')!.reject(new Error('remote owner timed out'));
+    await pumpMicrotasks();
+    assert.deepEqual(delivered, ['stuck1']);
+    assert.equal(failureIncrements, 1);
+
+    // Pass 4: freed fast slots admit waiting fast3, fast4 in due order while fallback advances w3, w4
+    delivered.length = 0;
+    passRouted.push([]);
+    const failed4 = await resync.runPass();
+    assert.equal(failed4, 0);
+    assert.deepEqual(passRouted[3], ['fast3', 'fast4', 'w3', 'w4']);
+    assert.deepEqual(delivered, ['fast3', 'fast4', 'w3', 'w4']);
+  } finally {
+    t.mock.timers.reset();
+  }
+});
+
+test('AdjudicationResync bounds hung fallback lane at pass deadline without stalling fast lane or stop', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const dummyApplyResult = await createGenuineApplyResult();
+    const routedCounts = new Map<string, number>();
+    const delivered: string[] = [];
+    const passRouted: string[][] = [];
+    let resolveFallbackPreflight: ((v: boolean) => void) | undefined;
+    let resolveFallbackRoute: ((v: ApplyResult) => void) | undefined;
+
+    const pumpMicrotasks = async (): Promise<void> => {
+      for (let i = 0; i < 6; i++) await yieldToLoop();
+    };
+
+    const resync = new AdjudicationResync({
+      authority: {
+        adjudicatingGames: () => ['f1', 'f2', 'f3', 'f4'],
+        needsAdjudicationResync: (gameId) => {
+          if (gameId === 'w1') {
+            return new Promise<boolean>((resolve) => {
+              resolveFallbackPreflight = resolve;
+            });
+          }
+          return Promise.resolve(true);
+        },
+      },
+      router: {
+        route: (gameId) => {
+          routedCounts.set(gameId, (routedCounts.get(gameId) ?? 0) + 1);
+          passRouted.at(-1)?.push(gameId);
+          if (gameId === 'w2') {
+            return new Promise<ApplyResult>((resolve) => {
+              resolveFallbackRoute = resolve;
+            });
+          }
+          return Promise.resolve(dummyApplyResult);
+        },
+      },
+      watched: {
+        localGameIds: () => ['f1', 'f2', 'f3', 'f4', 'w1', 'w2', 'w3', 'w4'],
+        observedRevisionFor: () => 0,
+        sendStateToRoom: (gameId) => {
+          delivered.push(gameId);
+        },
+      },
+      fastBatchSize: 2,
+      fastWaitMs: 25,
+      stopWaitMs: 25,
+      fallbackBatchSize: 2,
+    });
+
+    // Pass 1: f1, f2 finish immediately; w1 hangs in preflight and w2 hangs in route.
+    // Pass 1 resolves cleanly at the 25ms pass deadline instead of hanging on unbounded Promise.all.
+    passRouted.push([]);
+    let pass1Done = false;
+    const pass1Promise = resync.runPass().then((failed) => {
+      pass1Done = true;
+      return failed;
+    });
+    await pumpMicrotasks();
+    assert.deepEqual(delivered, ['f1', 'f2']);
+    assert.equal(pass1Done, false, 'Pass 1 respects pass deadline when fallback is hung');
+    t.mock.timers.tick(25);
+    assert.equal(await pass1Promise, 0);
+    assert.deepEqual(passRouted[0], ['f1', 'f2', 'w2']);
+
+    // Pass 2: fallback lane is full (w1 + w2 unresolved) -> w3, w4 are NOT started,
+    // while fast lane rotates and completes f3, f4 immediately without waiting.
+    delivered.length = 0;
+    passRouted.push([]);
+    const failed2 = await resync.runPass();
+    assert.equal(failed2, 0);
+    assert.deepEqual(passRouted[1], ['f3', 'f4']);
+    assert.deepEqual(delivered, ['f3', 'f4']);
+    assert.equal(routedCounts.get('w3') ?? 0, 0, 'full fallback lane must not accumulate calls');
+    assert.equal(routedCounts.get('w4') ?? 0, 0);
+
+    // Stop is bounded by stopWaitMs while w1/w2 remain hung (no router cancellation exists); late settlements do not emit
+    delivered.length = 0;
+    const stopPromise = resync.stop();
+    await pumpMicrotasks();
+    t.mock.timers.tick(25);
+    await stopPromise;
+    resolveFallbackPreflight?.(true);
+    resolveFallbackRoute?.(dummyApplyResult);
+    await pumpMicrotasks();
+    assert.deepEqual(delivered, [], 'post-stop settlements must not emit state');
+    assert.equal(routedCounts.get('w1') ?? 0, 0, 'post-stop preflight must not invoke router.route');
+  } finally {
+    t.mock.timers.reset();
+  }
+});
+
+test('AdjudicationResync fences detached emissions across stop/start and advances scheduled passes under fake time', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const dummyApplyResult = await createGenuineApplyResult();
+    const deferred = new Map<string, Array<{ resolve: (v: ApplyResult) => void; reject: (err: Error) => void }>>();
+    const routedCounts = new Map<string, number>();
+    const delivered: string[] = [];
+    let failureIncrements = 0;
+    let hangStuck = true;
+
+    const pumpMicrotasks = async (): Promise<void> => {
+      for (let i = 0; i < 6; i++) await yieldToLoop();
+    };
+
+    const resync = new AdjudicationResync({
+      authority: {
+        adjudicatingGames: () => ['stuck'],
+        needsAdjudicationResync: async (_gameId, rev) => rev !== undefined,
+      },
+      router: {
+        route: (gameId) => {
+          routedCounts.set(gameId, (routedCounts.get(gameId) ?? 0) + 1);
+          if (gameId === 'stuck' && hangStuck) {
+            return new Promise<ApplyResult>((resolve, reject) => {
+              const list = deferred.get(gameId) ?? [];
+              list.push({ resolve, reject });
+              deferred.set(gameId, list);
+            });
+          }
+          return Promise.resolve(dummyApplyResult);
+        },
+      },
+      watched: {
+        localGameIds: () => ['stuck', 'w1', 'w2', 'w3', 'w4'],
+        observedRevisionFor: () => 0,
+        sendStateToRoom: (gameId) => {
+          delivered.push(gameId);
+        },
+      },
+      intervalMs: 15,
+      fastBatchSize: 1,
+      fastWaitMs: 15,
+      stopWaitMs: 15,
+      fallbackBatchSize: 2,
+      failuresCounter: {
+        inc: (n = 1) => {
+          failureIncrements += n;
+        },
+      },
+    });
+
+    // Epoch 1: start, tick intervalMs -> Pass 1 launches stuck + w1, w2
+    resync.start();
+    t.mock.timers.tick(15);
+    await pumpMicrotasks();
+    assert.deepEqual(delivered, ['w1', 'w2']);
+    assert.equal(routedCounts.get('stuck'), 1);
+
+    // Stop before fastWaitMs expires: wakes the pass wait, then drains hung stuck only until stopWaitMs
+    let stopResolved = false;
+    const stopPromise = resync.stop().then(() => {
+      stopResolved = true;
+    });
+    await pumpMicrotasks();
+    assert.equal(stopResolved, false, 'stop() awaits in-flight route until drained or stopWaitMs');
+    t.mock.timers.tick(15);
+    await stopPromise;
+    assert.equal(stopResolved, true);
+
+    // Restart while epoch 1 stuck route is STILL unresolved:
+    // Epoch 3 pass runs w3, w4 without duplicating stuck or overflowing fast capacity
+    delivered.length = 0;
+    resync.start();
+    t.mock.timers.tick(15);
+    await pumpMicrotasks();
+    assert.deepEqual(delivered, ['w3', 'w4']);
+    assert.equal(routedCounts.get('stuck'), 1, 'unresolved pre-restart stuck must remain deduplicated');
+
+    // Now the stale pre-restart stuck promise settles -> MUST NOT emit late state into the restarted lifecycle
+    delivered.length = 0;
+    deferred.get('stuck')![0]!.resolve(dummyApplyResult);
+    await pumpMicrotasks();
+    assert.deepEqual(delivered, [], 'stale pre-restart route must not emit late state after stop/start');
+
+    // Next scheduled pass (wait 15ms interval): stuck is now free and healthy, so it routes and emits in active lifecycle
+    hangStuck = false;
+    t.mock.timers.tick(15);
+    await pumpMicrotasks();
+    assert.equal(routedCounts.get('stuck'), 2);
+    assert.deepEqual(delivered, ['stuck', 'w1', 'w2']);
+
+    // Stop again and verify a rejected post-stop route neither increments failures nor emits state
+    hangStuck = true;
+    t.mock.timers.tick(15);
+    await pumpMicrotasks();
+    const finalStop = resync.stop();
+    await pumpMicrotasks();
+    t.mock.timers.tick(15);
+    await finalStop;
+    delivered.length = 0;
+    deferred.get('stuck')!.at(-1)!.reject(new Error('late error after stop'));
+    await pumpMicrotasks();
+    assert.deepEqual(delivered, []);
+    assert.equal(failureIncrements, 0, 'post-stop rejection must be fenced');
+  } finally {
+    t.mock.timers.reset();
+  }
+});
+
+test('AdjudicationResync stop drains already dispatched route-owned publication, starts no new work, and restarts safely', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const applyResult = await createGenuineApplyResult();
+    const pumpMicrotasks = async (): Promise<void> => {
+      for (let i = 0; i < 6; i++) await yieldToLoop();
+    };
+    // Representative route-owned side effect: publication into a backend that is closed once stop() returns.
+    let backendClosed = false;
+    let holdRoutes = false;
+    const releases: Array<() => void> = [];
+    const published: string[] = [];
+    const violations: string[] = [];
+    let routeCalls = 0;
+    const delivered: string[] = [];
+    const router: CommandRouter = {
+      route: (gameId) => {
+        routeCalls += 1;
+        const publish = (): ApplyResult => {
+          if (backendClosed) violations.push(gameId);
+          else published.push(gameId);
+          return applyResult;
+        };
+        if (!holdRoutes) return Promise.resolve(publish());
+        return new Promise<ApplyResult>((resolve) => {
+          releases.push(() => resolve(publish()));
+        });
+      },
+    };
+    const resync = new AdjudicationResync({
+      authority: { adjudicatingGames: () => ['g1'], needsAdjudicationResync: async () => true },
+      router,
+      watched: {
+        localGameIds: () => ['g1'],
+        observedRevisionFor: () => 0,
+        sendStateToRoom: (gameId) => {
+          delivered.push(gameId);
+        },
+      },
+      intervalMs: 10,
+      fastWaitMs: 50,
+      stopWaitMs: 1_000,
+    });
+
+    // Manual pass before the initial start() remains permitted.
+    assert.equal(await resync.runPass(), 0);
+    assert.equal(routeCalls, 1);
+
+    // Scheduler dispatches a route that holds a publication; stop() must wait for it.
+    holdRoutes = true;
+    resync.start();
+    t.mock.timers.tick(10);
+    await pumpMicrotasks();
+    assert.equal(routeCalls, 2);
+    let stopResolved = false;
+    const stopPromise = resync.stop().then(() => {
+      stopResolved = true;
+    });
+    await pumpMicrotasks();
+    assert.equal(stopResolved, false, 'stop() must not return before the dispatched route settles');
+    assert.deepEqual(violations, []);
+
+    releases.shift()!();
+    await stopPromise;
+    backendClosed = true;
+    assert.deepEqual(published, ['g1', 'g1'], 'in-flight publication completed before stop returned');
+    assert.deepEqual(violations, []);
+    assert.deepEqual(delivered, ['g1'], 'only the pre-stop manual pass emitted local state');
+
+    // After stop: neither manual passes nor timers start new work.
+    assert.equal(await resync.runPass(), 0);
+    t.mock.timers.tick(100);
+    await pumpMicrotasks();
+    assert.equal(routeCalls, 2);
+    assert.deepEqual(violations, []);
+
+    // Safe restart resumes scheduling against a reopened backend.
+    backendClosed = false;
+    holdRoutes = false;
+    resync.start();
+    t.mock.timers.tick(10);
+    await pumpMicrotasks();
+    assert.equal(routeCalls, 3);
+    assert.deepEqual(published, ['g1', 'g1', 'g1']);
+    await resync.stop();
+  } finally {
+    t.mock.timers.reset();
+  }
+});
+
+test('AdjudicationResync coalesces repeated stops, queues restart behind unresolved stop, and cancels queued restart on newer stop', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const applyResult = await createGenuineApplyResult();
+    const pumpMicrotasks = async (): Promise<void> => {
+      for (let i = 0; i < 6; i++) await yieldToLoop();
+    };
+    const releases: Array<() => void> = [];
+    let routeCalls = 0;
+    const router: CommandRouter = {
+      route: () => {
+        routeCalls += 1;
+        return new Promise<ApplyResult>((resolve) => {
+          releases.push(() => resolve(applyResult));
+        });
+      },
+    };
+    const resync = new AdjudicationResync({
+      authority: { adjudicatingGames: () => ['g1'], needsAdjudicationResync: async () => true },
+      router,
+      watched: {
+        localGameIds: () => ['g1'],
+        observedRevisionFor: () => 0,
+        sendStateToRoom: () => {},
+      },
+      intervalMs: 10,
+      fastWaitMs: 50,
+      stopWaitMs: 1_000,
+    });
+
+    // Pass 1 dispatches route #1 and stays pending.
+    resync.start();
+    t.mock.timers.tick(10);
+    await pumpMicrotasks();
+    assert.equal(routeCalls, 1);
+
+    // start() during an unresolved stop() must NOT reopen routing or grow in-flight work.
+    const stop1 = resync.stop();
+    resync.start();
+    assert.equal(await resync.runPass(), 0);
+    t.mock.timers.tick(50);
+    await pumpMicrotasks();
+    assert.equal(routeCalls, 1, 'queued start must not open routing while stop() is draining');
+
+    // A newer stop() coalesces onto the same stop promise and cancels the queued restart.
+    const stop2 = resync.stop();
+    assert.equal(stop2, stop1, 'repeated stop() calls must coalesce onto the same promise');
+    releases.shift()!();
+    await stop1;
+    await stop2;
+
+    assert.equal(await resync.runPass(), 0);
+    t.mock.timers.tick(50);
+    await pumpMicrotasks();
+    assert.equal(routeCalls, 1, 'newer stop() must cancel the queued restart');
+
+    // Start again, dispatch route #2, then queue restart behind stop() without cancelling it.
+    resync.start();
+    t.mock.timers.tick(10);
+    await pumpMicrotasks();
+    assert.equal(routeCalls, 2);
+
+    const stop3 = resync.stop();
+    const stop4 = resync.stop();
+    assert.equal(stop4, stop3);
+    resync.start();
+    assert.equal(await resync.runPass(), 0);
+    t.mock.timers.tick(50);
+    await pumpMicrotasks();
+    assert.equal(routeCalls, 2, 'restart remains blocked until active drain settles');
+
+    // Once active drain settles, queued restart opens routing and schedules passes again.
+    releases.shift()!();
+    await stop3;
+    t.mock.timers.tick(10);
+    await pumpMicrotasks();
+    assert.equal(routeCalls, 3, 'queued restart must resume scheduling after stop() completes');
+
+    const stop5 = resync.stop();
+    releases.shift()!();
+    await stop5;
+  } finally {
+    t.mock.timers.reset();
+  }
+});
+
+test('AdjudicationResync stop drains actual LocalCommandRouter authority publication within durableReadTimeoutMs bound', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const pumpMicrotasks = async (): Promise<void> => {
+      for (let i = 0; i < 6; i++) await yieldToLoop();
+    };
+    const gameId = 'local-router-drain-bound';
+    const baseLog = new InMemoryEventLog();
+    let holdLoadSince = false;
+    const releaseLoads: Array<() => void> = [];
+    const wrappedLog: EventLog = {
+      append: (id, expectedSeq, events, signal) => baseLog.append(id, expectedSeq, events, signal),
+      load: (id, signal) => baseLog.load(id, signal),
+      exists: (id, signal) => baseLog.exists(id, signal),
+      head: (id, signal) => baseLog.head(id, signal),
+      heads: (ids, signal) => baseLog.heads(ids, signal),
+      loadSince: async (id, afterSeq, signal) => {
+        if (holdLoadSince) {
+          await new Promise<void>((resolve) => {
+            releaseLoads.push(resolve);
+          });
+        }
+        return baseLog.loadSince(id, afterSeq, signal);
+      },
+    };
+
+    const basePubSub = new InMemoryPubSub();
+    let pubsubClosed = false;
+    const published: string[] = [];
+    const violations: string[] = [];
+    const pubsub: PubSub = {
+      publish: (channel, msg) => {
+        if (pubsubClosed) violations.push(msg.t);
+        else published.push(msg.t);
+        basePubSub.publish(channel, msg);
+      },
+      subscribe: (channel, listener) => basePubSub.subscribe(channel, listener),
+    };
+
+    const authority = new GameAuthority(pubsub, () => 1_000, wrappedLog, {
+      durableReadTimeoutMs: 30,
+    });
+    await authority.createGame({
+      gameId,
+      players: { white: 'w-bound', black: 'b-bound' },
+      timeControl: TC,
+      rated: false,
+      at: 1_000,
+    });
+
+    // Append a durable move behind the authority's back (simulating worker commit before notice).
+    const seeded = Game.fromEvents((await baseLog.load(gameId)).map((entry) => entry.event));
+    const moved1 = seeded.playMove('e2e4', 1_100);
+    await baseLog.append(gameId, 0, moved1.events);
+
+    const router = new LocalCommandRouter(authority);
+    const delivered: string[] = [];
+    const resync = new AdjudicationResync({
+      authority,
+      router,
+      watched: {
+        localGameIds: () => [gameId],
+        observedRevisionFor: () => 0,
+        watchedAdjudicatingGames: () => [gameId],
+        sendStateToRoom: (id) => {
+          delivered.push(id);
+        },
+      },
+      intervalMs: 10,
+      fastWaitMs: 100,
+      stopWaitMs: 100,
+    });
+
+    const assertNoPublished = (items: readonly string[], message?: string): void => {
+      assert.deepEqual(items, [], message);
+    };
+
+    // Part 1: actual LocalCommandRouter -> GameAuthority publication completes within stopWaitMs before stop() returns.
+    holdLoadSince = true;
+    published.length = 0;
+    resync.start();
+    t.mock.timers.tick(10);
+    await pumpMicrotasks();
+    assertNoPublished(published, 'authority publication waits on deferred durable suffix read');
+
+    let stop1Done = false;
+    const stop1 = resync.stop().then(() => {
+      stop1Done = true;
+    });
+    await pumpMicrotasks();
+    assert.equal(stop1Done, false, 'stop() must await actual router/authority publication');
+
+    releaseLoads.shift()!();
+    await stop1;
+    pubsubClosed = true;
+    assert.equal(published.includes('move'), true, 'authority published move broadcast before stop() returned');
+    assert.equal(published.includes('state'), true, 'authority published state broadcast before stop() returned');
+    assert.deepEqual(violations, []);
+    assert.deepEqual(delivered, [], 'supplemental local room update is fenced after stop()');
+
+    // Part 2: when durable read stalls, GameAuthority.durableReadTimeoutMs (30ms < stopWaitMs 100ms)
+    // aborts and drains stop() cleanly with zero post-stop authority publication even after late read release.
+    const moved2 = moved1.game.playMove('e7e5', 1_200);
+    await baseLog.append(gameId, 1, moved2.events);
+    pubsubClosed = false;
+    published.length = 0;
+    holdLoadSince = true;
+
+    resync.start();
+    t.mock.timers.tick(10);
+    await pumpMicrotasks();
+
+    let stop2Done = false;
+    const stop2 = resync.stop().then(() => {
+      stop2Done = true;
+    });
+    await pumpMicrotasks();
+    assert.equal(stop2Done, false);
+
+    // Trigger durableReadTimeoutMs (30ms) before stopWaitMs (100ms).
+    t.mock.timers.tick(30);
+    await stop2;
+    assert.equal(stop2Done, true, 'durableReadTimeoutMs bounds LocalCommandRouter drain inside stopWaitMs');
+    pubsubClosed = true;
+
+    // Late read release after abort must not publish anything to the closed pubsub.
+    releaseLoads.shift()!();
+    await pumpMicrotasks();
+    assertNoPublished(published);
+    assert.deepEqual(violations, []);
+  } finally {
+    t.mock.timers.reset();
+  }
+});
+
+test('AdjudicationResync drains a fast route that calls stop() synchronously during dispatch without launching remaining candidates or installing pass wait', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const applyResult = await createGenuineApplyResult();
+    const pumpMicrotasks = async (): Promise<void> => {
+      for (let i = 0; i < 6; i++) await yieldToLoop();
+    };
+    const routed: string[] = [];
+    const delivered: string[] = [];
+    let holdFirst = true;
+    let releaseFirst: (() => void) | undefined;
+    let stopDone = false;
+    let stopPromise: Promise<void> | undefined;
+    const resync = new AdjudicationResync({
+      authority: { adjudicatingGames: () => ['g1', 'g2'], needsAdjudicationResync: async () => true },
+      router: {
+        route: (gameId) => {
+          routed.push(gameId);
+          if (holdFirst && gameId === 'g1') {
+            holdFirst = false;
+            stopPromise = resync.stop().then(() => {
+              stopDone = true;
+            });
+            return new Promise<ApplyResult>((resolve) => {
+              releaseFirst = () => resolve(applyResult);
+            });
+          }
+          return Promise.resolve(applyResult);
+        },
+      },
+      watched: {
+        localGameIds: () => ['g1', 'g2', 'w1'],
+        observedRevisionFor: () => 0,
+        sendStateToRoom: (gameId) => {
+          delivered.push(gameId);
+        },
+      },
+      fastBatchSize: 2,
+      fallbackBatchSize: 1,
+      fastWaitMs: 50,
+      stopWaitMs: 1_000,
+    });
+
+    let passDone = false;
+    const passPromise = resync.runPass().then((failed) => {
+      passDone = true;
+      return failed;
+    });
+    await pumpMicrotasks();
+
+    assert.deepEqual(routed, ['g1'], 'remaining fast and fallback candidates must not dispatch after in-call stop()');
+    assert.equal(passDone, true, 'pass must not install a fastWaitMs timer after stop() invalidated it');
+    assert.equal(await passPromise, 0);
+    assert.ok(stopPromise !== undefined);
+    assert.equal(stopDone, false, 'stop() must capture and await the already-registered g1 route');
+
+    releaseFirst!();
+    await stopPromise;
+    assert.equal(stopDone, true);
+    assert.deepEqual(delivered, [], 'post-stop route settlement must not emit supplemental room state');
+
+    // Restarting recovers full lane capacity once the drained route cleaned up.
+    routed.length = 0;
+    resync.start();
+    assert.equal(await resync.runPass(), 0);
+    assert.deepEqual(routed, ['g1', 'g2', 'w1']);
+    await resync.stop();
+  } finally {
+    t.mock.timers.reset();
+  }
+});
+
+test('AdjudicationResync counts route rejections as failures even when injected error reporters throw', async () => {
+  const applyResult = await createGenuineApplyResult();
+  let shouldReject = true;
+  const throwingLogger: NonNullable<ConstructorParameters<typeof AdjudicationResync>[0]['logger']> = {
+    debug: () => {},
+    info: () => {},
+    warn: () => {
+      throw new Error('logger sink failed');
+    },
+    error: () => {},
+    child: () => throwingLogger,
+  };
+  const resync = new AdjudicationResync({
+    authority: { adjudicatingGames: () => ['g1'], needsAdjudicationResync: async () => false },
+    router: {
+      route: () => {
+        if (shouldReject) {
+          shouldReject = false;
+          return Promise.reject(new Error('terminal route failure'));
+        }
+        return Promise.resolve(applyResult);
+      },
+    },
+    failuresCounter: {
+      inc: () => {
+        throw new Error('metrics sink failed');
+      },
+    },
+    logger: throwingLogger,
+    fastBatchSize: 1,
+    fastWaitMs: 50,
+  });
+
+  assert.equal(await resync.runPass(), 1, 'terminal route failure must still be counted when reporters throw');
+  assert.equal(await resync.runPass(), 0, 'failed slot must be released for the following pass');
+  await resync.stop();
 });
 
 stackTest('resync delivers authoritative state to local client when remote owner is cold and notices are lost', async () => {
