@@ -12,7 +12,12 @@ import { test } from 'node:test';
 import { setImmediate as yieldToLoop } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import { Redis } from 'ioredis';
-import { Game, type TimeControl } from '@chess-platform/game';
+import {
+  Game,
+  prepareAuthoritativeCommand,
+  type AdjudicationStartedEvent,
+  type TimeControl,
+} from '@chess-platform/game';
 import {
   ADJUDICATION_ACTOR,
   AuthorityError,
@@ -24,6 +29,7 @@ import {
   LocalCommandRouter,
   RealtimeGateway,
   gameChannel,
+  type AdjudicationAdmission,
   type ApplyResult,
   type CommandRouter,
   type EventLog,
@@ -97,7 +103,7 @@ function createNode(
   const router = new RedisCommandRouter({ authority, registry, redis, nodeId, consumer, forwardTimeoutMs: 3000 });
   const gateway = new RealtimeGateway(authority, pubsub, new SimpleTokenVerifier(), () => clock.now, router);
   consumer.watchLocalSessions((id) => gateway.hasLocalSessions(id));
-  const resync = new AdjudicationResync({ authority, router, watched: gateway });
+  const resync = new AdjudicationResync({ authority, router, ownership: registry, watched: gateway });
 
   const connect = (): InMemoryConnection => {
     const conn = new InMemoryConnection(`${nodeId}-${randomUUID()}`);
@@ -2430,6 +2436,352 @@ stackTest('flag expiry on the closed-graph legacy position admits, settles one d
         await nodeB.close();
         await redis.quit().catch(() => undefined);
       }
+    }
+  });
+});
+
+test('AdjudicationResync repairs watched ordinary terminal games read-only under fallbackBatchSize caps without routing', async () => {
+  const log = new InMemoryEventLog();
+  const pubsub = new InMemoryPubSub();
+  const authority = new GameAuthority(pubsub, () => 2000, log);
+  const routed: string[] = [];
+  const spyRouter: CommandRouter = {
+    route: async (gameId, userId, cmd) => {
+      routed.push(gameId);
+      return authority.apply(gameId, userId, cmd);
+    },
+  };
+  const gateway = new RealtimeGateway(authority, pubsub, new SimpleTokenVerifier(), () => 2000, spyRouter);
+  const resync = new AdjudicationResync({
+    authority,
+    router: spyRouter,
+    watched: gateway,
+    fallbackBatchSize: 1,
+  });
+
+  const ids = ['g-a-active', 'g-b-term1', 'g-c-term2'];
+  for (const id of ids) {
+    const created = Game.create({
+      gameId: id,
+      players: { white: 'w1', black: 'b1' },
+      timeControl: TC,
+      rated: false,
+      at: 1000,
+    });
+    await log.append(id, -1, created.events);
+  }
+
+  const conns = ids.map((id, idx) => {
+    const conn = new InMemoryConnection(`conn-${idx}`);
+    gateway.handleConnection(conn);
+    conn.deliver({ t: 'join', gameId: id });
+    return conn;
+  });
+  for (const conn of conns) {
+    await waitForCondition('spectator joined', () => conn.sent.some((m) => m.t === 'joined'));
+  }
+
+  // Append an ordinary move to g-a-active, and ordinary resignations to g-b-term1 & g-c-term2 directly to log
+  // (simulating lost terminal pubsub notices).
+  const activeMove = Game.fromEvents((await log.load(ids[0]!)).map((e) => e.event)).playMove('e2e4', 1100);
+  await log.append(ids[0]!, 0, activeMove.events);
+  const term1 = Game.fromEvents((await log.load(ids[1]!)).map((e) => e.event)).resign('b', 1200);
+  await log.append(ids[1]!, 0, term1.events);
+  const term2 = Game.fromEvents((await log.load(ids[2]!)).map((e) => e.event)).resign('w', 1300);
+  await log.append(ids[2]!, 0, term2.events);
+
+  // Pass 1 checks g-a-active (no-op), Pass 2 repairs g-b-term1, Pass 3 repairs g-c-term2 (fallbackBatchSize = 1).
+  assert.equal(await resync.runPass(), 0);
+  assert.equal(conns[1]!.sent.some((m) => m.t === 'state' && m.state.status.over), false);
+  assert.equal(await resync.runPass(), 0);
+  assert.equal(conns[1]!.sent.some((m) => m.t === 'state' && m.state.status.over), true);
+  assert.equal(conns[2]!.sent.some((m) => m.t === 'state' && m.state.status.over), false);
+  assert.equal(await resync.runPass(), 0);
+  assert.equal(conns[2]!.sent.some((m) => m.t === 'state' && m.state.status.over), true);
+
+  assert.deepEqual(routed, [], 'ordinary terminal repair must not route or claim ownership');
+  assert.equal(gateway.observedRevisionFor(ids[1]!), 1);
+  assert.equal(gateway.observedRevisionFor(ids[2]!), 1);
+
+  // Subsequent passes send zero duplicate state frames.
+  const term1StatesBefore = conns[1]!.sent.filter((m) => m.t === 'state').length;
+  const term2StatesBefore = conns[2]!.sent.filter((m) => m.t === 'state').length;
+  assert.equal(await resync.runPass(), 0);
+  assert.equal(await resync.runPass(), 0);
+  assert.equal(conns[1]!.sent.filter((m) => m.t === 'state').length, term1StatesBefore);
+  assert.equal(conns[2]!.sent.filter((m) => m.t === 'state').length, term2StatesBefore);
+  assert.deepEqual(routed, []);
+
+  for (const conn of conns) conn.close();
+});
+
+test('AdjudicationResync clears stale proving copy after remote forward while preserving local owner and concurrent reload', async () => {
+  const makeAdmission = (log: InMemoryEventLog): AdjudicationAdmission => ({
+    rulesVersion: 'rocky-adjudication@1',
+    clockPolicy: 'observed-release-v1',
+    start: async (params) => {
+      const logged = await log.load(params.gameId);
+      const game = Game.fromEvents(logged.map((e) => e.event));
+      const op = 'prepared' in params
+        ? params.prepared
+        : (() => {
+            const prep = prepareAuthoritativeCommand(game, params.command, params.context);
+            if (prep.kind === 'noop') throw new Error('unexpected noop');
+            return prep.operation;
+          })();
+      const started: AdjudicationStartedEvent = {
+        type: 'AdjudicationStarted',
+        gameId: op.gameId,
+        operationId: op.operationId,
+        baseRevision: op.baseRevision,
+        at: op.at,
+        rulesVersion: op.rulesVersion,
+        prepared: op,
+        ...(op.clockPolicy ? { clockPolicy: op.clockPolicy } : {}),
+      };
+      await log.append(params.gameId, logged.length - 1, [started]);
+      return { status: 'started' };
+    },
+  });
+
+  // Part A: with ownership wired, remote proving reply clears local stale copy on first forward.
+  {
+    const log = new InMemoryEventLog();
+    const pubsub = new InMemoryPubSub();
+    const created = Game.create({
+      gameId: 'g-stale-1',
+      players: { white: 'w', black: 'b' },
+      timeControl: TC,
+      rated: false,
+      at: 1000,
+      initialFen: FEN_MATE1,
+    });
+    await log.append('g-stale-1', -1, created.events);
+    const authority = new GameAuthority(pubsub, () => 2000, log, { adjudication: makeAdmission(log) });
+    await authority.ensureLoaded('g-stale-1');
+    await authority.apply('g-stale-1', 'w', { kind: 'move', uci: 'e7e4' });
+    assert.deepEqual(authority.adjudicatingGames(), ['g-stale-1']);
+
+    const provingState = authority.getState('g-stale-1');
+    let forwardCount = 0;
+    let holdsLease = false;
+    const resync = new AdjudicationResync({
+      authority,
+      ownership: { holdsValidLease: () => holdsLease },
+      router: {
+        route: async () => {
+          forwardCount += 1;
+          return { events: [], broadcasts: [], state: provingState };
+        },
+      },
+    });
+
+    assert.equal(await resync.runPass(), 0);
+    assert.equal(forwardCount, 1);
+    assert.deepEqual(authority.adjudicatingGames(), []);
+    assert.equal(authority.has('g-stale-1'), false);
+
+    assert.equal(await resync.runPass(), 0);
+    assert.equal(forwardCount, 1, 'no endless per-second forwards after stale non-owned copy is cleared');
+
+    // Part B: without ownership, single-node proving at same revision is preserved, whereas diverged remote clears.
+    await authority.ensureLoaded('g-stale-1');
+    assert.deepEqual(authority.adjudicatingGames(), ['g-stale-1']);
+    let singleNodeCalls = 0;
+    const singleNodeResync = new AdjudicationResync({
+      authority,
+      router: {
+        route: async () => {
+          singleNodeCalls += 1;
+          return { events: [], broadcasts: [], state: provingState };
+        },
+      },
+    });
+    assert.equal(await singleNodeResync.runPass(), 0);
+    assert.equal(singleNodeCalls, 1);
+    assert.deepEqual(authority.adjudicatingGames(), ['g-stale-1'], 'single-node proving copy must remain active');
+
+    // Part C: concurrent reloadFromLog + lease claim during forward must NOT be evicted.
+    let releaseRoute!: () => void;
+    const routeGate = new Promise<void>((resolve) => {
+      releaseRoute = resolve;
+    });
+    let enteredRoute!: () => void;
+    const enteredPromise = new Promise<void>((resolve) => {
+      enteredRoute = resolve;
+    });
+    const racingResync = new AdjudicationResync({
+      authority,
+      ownership: { holdsValidLease: () => holdsLease },
+      router: {
+        route: async () => {
+          enteredRoute();
+          await routeGate;
+          return { events: [], broadcasts: [], state: { ...provingState, stateRevision: provingState.stateRevision + 1, adjudication: undefined } };
+        },
+      },
+    });
+    const passP = racingResync.runPass();
+    await enteredPromise;
+    holdsLease = true;
+    await authority.reloadFromLog('g-stale-1');
+    releaseRoute();
+    assert.equal(await passP, 0);
+    assert.equal(authority.has('g-stale-1'), true, 'local takeover reload must never be evicted by stale forward');
+  }
+});
+
+stackTest('resync recovers lost terminal result for watched ordinary game on standby replica without claiming a lease', async () => {
+  await withTestDatabase(async ({ pool }) => {
+    const redis = new Redis(REDIS_URL!, { maxRetriesPerRequest: null });
+    const store = new PostgresEventStore(pool);
+    const adjudicationStore = new PgAdjudicationStore(pool);
+    const clock = { now: 2000 };
+    const nodeB = createNode(redis, store, adjudicationStore, clock);
+
+    try {
+      const { gameId, white } = await seedGame(pool);
+
+      // Bob joins on standby Node B (no Redis lease claimed for this game).
+      const bobConn = nodeB.connect();
+      nodeB.join(bobConn, gameId, white);
+      await waitForCondition('Bob joined on standby node B', () => bobConn.sent.some((m) => m.t === 'joined'));
+      assert.equal(nodeB.gateway.observedRevisionFor(gameId), 0);
+      assert.equal(nodeB.registry.holdsValidLease(gameId), false);
+      assert.equal(await redis.get(ownerKey(gameId)), null);
+
+      // Ordinary move + resignation commit in Postgres without pubsub reaching Node B (lost terminal notice).
+      const baseGame = Game.fromEvents((await store.load(gameId)).map((e) => e.event));
+      const moved = baseGame.playMove('e2e4', 2100);
+      const resigned = moved.game.resign('b', 2200);
+      await store.append(gameId, 0, [...moved.events, ...resigned.events]);
+
+      assert.equal(bobConn.sent.some((m) => m.t === 'ended'), false);
+      assert.equal(bobConn.sent.some((m) => m.t === 'state' && m.state.status.over), false);
+
+      // Resync repairs Bob's watched room read-only without claiming any Redis lease or consumer.
+      const failed = await nodeB.resync.runPass();
+      assert.equal(failed, 0);
+
+      const terminalState = bobConn.sent.find((m) => m.t === 'state' && m.state.status.over);
+      assert.ok(terminalState !== undefined && terminalState.t === 'state', 'watched client must recover terminal state');
+      if (terminalState && terminalState.t === 'state' && terminalState.state.status.over) {
+        assert.equal(terminalState.state.status.termination, 'resignation');
+        assert.equal(terminalState.state.status.result, '1-0');
+        assert.equal(terminalState.state.ply, 1);
+        assert.equal(terminalState.state.stateRevision, 2);
+      }
+
+      assert.equal(nodeB.registry.holdsValidLease(gameId), false, 'standby must not claim lease for terminal repair');
+      assert.equal(await redis.get(ownerKey(gameId)), null, 'no Redis owner key must be created for terminal repair');
+      assert.equal(nodeB.consumer.isConsuming(gameId), false);
+
+      // Repeated resync pass emits zero duplicate state or ended frames.
+      const stateCountBefore = bobConn.sent.filter((m) => m.t === 'state').length;
+      assert.equal(await nodeB.resync.runPass(), 0);
+      assert.equal(bobConn.sent.filter((m) => m.t === 'state').length, stateCountBefore);
+      assert.equal(await redis.get(ownerKey(gameId)), null);
+    } finally {
+      await nodeB.close();
+      await redis.quit().catch(() => undefined);
+    }
+  });
+});
+
+stackTest('remote takeover clears stale proving copy on former owner and stops endless per-second forwards', async () => {
+  await withTestDatabase(async ({ pool }) => {
+    const redis = new Redis(REDIS_URL!, { maxRetriesPerRequest: null });
+    const store = new PostgresEventStore(pool);
+    const adjudicationStore = new PgAdjudicationStore(pool);
+    const clock = { now: 2000 };
+    const nodeA = createNode(redis, store, adjudicationStore, clock);
+    const nodeB = createNode(redis, store, adjudicationStore, clock);
+
+    let forwardApplyCount = 0;
+    const origApplyB = nodeB.authority.apply.bind(nodeB.authority);
+    nodeB.authority.apply = async (id, userId, cmd, options) => {
+      if (userId === ADJUDICATION_ACTOR && cmd.kind === 'adjudicationChanged') {
+        forwardApplyCount += 1;
+      }
+      return origApplyB(id, userId, cmd, options);
+    };
+
+    try {
+      // Scenario 1: Watched former owner A loses ownership to B, worker settles & releases with lost notice.
+      const { gameId, white } = await seedGame(pool, FEN_MATE1);
+      assert.equal((await nodeA.registry.claim(gameId)).owned, true);
+      assert.equal(await nodeA.authority.ensureLoaded(gameId), true);
+
+      const aliceConn = nodeA.connect();
+      nodeA.join(aliceConn, gameId, white);
+      await waitForCondition('Alice joined on node A', () => aliceConn.sent.some((m) => m.t === 'joined'));
+
+      await nodeA.router.route(gameId, white, { kind: 'move', uci: 'e7e4' });
+      assert.deepEqual(nodeA.authority.adjudicatingGames(), [gameId]);
+      assert.equal(nodeA.authority.getState(gameId).adjudication, 'proving');
+
+      // Remote takeover by Node B
+      await nodeA.registry.release(gameId);
+      assert.equal((await nodeB.registry.claim(gameId)).owned, true);
+      assert.equal(nodeA.registry.holdsValidLease(gameId), false);
+      assert.equal(nodeB.registry.holdsValidLease(gameId), true);
+
+      // Worker settles & releases in Postgres; publish is lost so Node A does not receive notice.
+      const worker = new AdjudicationWorker({
+        store: adjudicationStore,
+        executorId: randomUUID(),
+        sliceBudget: 5_000,
+        releaseGraceMs: 0,
+        now: () => clock.now,
+        publish: async () => {},
+      });
+      clock.now = 2500;
+      const pass = await worker.runPass();
+      assert.equal(pass.settled, 1);
+      assert.equal(pass.released, 1);
+
+      // Pass 1 on Node A forwards once to Node B, updates Alice's room, and clears Node A's stale proving copy.
+      assert.equal(await nodeA.resync.runPass(), 0);
+      assert.equal(forwardApplyCount, 1);
+      assert.deepEqual(nodeA.authority.adjudicatingGames(), []);
+      assert.equal(nodeA.authority.has(gameId), false);
+      assert.deepEqual(nodeA.gateway.watchedAdjudicatingGames(), []);
+      assert.ok(
+        aliceConn.sent.some((m) => m.t === 'state' && m.state.ply === 1 && m.state.adjudication === undefined),
+        'watched client on former owner must receive released state',
+      );
+      assert.equal(nodeB.registry.holdsValidLease(gameId), true);
+
+      // Subsequent passes on Node A must produce ZERO further forwards to Node B.
+      assert.equal(await nodeA.resync.runPass(), 0);
+      assert.equal(await nodeA.resync.runPass(), 0);
+      assert.equal(forwardApplyCount, 1, 'former owner must not endlessly forward after remote takeover');
+
+      aliceConn.close();
+
+      // Scenario 2: Unwatched former owner A clears stale proving copy on first forward even while B is still proving.
+      const { gameId: game2, white: white2 } = await seedGame(pool, FEN_MATE1);
+      assert.equal((await nodeA.registry.claim(game2)).owned, true);
+      assert.equal(await nodeA.authority.ensureLoaded(game2), true);
+      await nodeA.router.route(game2, white2, { kind: 'move', uci: 'e7e4' });
+      assert.deepEqual(nodeA.authority.adjudicatingGames(), [game2]);
+
+      await nodeA.registry.release(game2);
+      assert.equal((await nodeB.registry.claim(game2)).owned, true);
+      forwardApplyCount = 0;
+
+      assert.equal(await nodeA.resync.runPass(), 0);
+      assert.equal(forwardApplyCount, 1);
+      assert.deepEqual(nodeA.authority.adjudicatingGames(), []);
+      assert.equal(nodeA.authority.has(game2), false);
+
+      assert.equal(await nodeA.resync.runPass(), 0);
+      assert.equal(forwardApplyCount, 1, 'unwatched former owner must stop forwarding after first remote confirmation');
+    } finally {
+      nodeB.authority.apply = origApplyB;
+      await nodeA.close();
+      await nodeB.close();
+      await redis.quit().catch(() => undefined);
     }
   });
 });

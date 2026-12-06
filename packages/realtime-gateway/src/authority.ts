@@ -146,6 +146,8 @@ interface GameSlot {
   tail: Promise<void>;
   pending: number;
   generation: number;
+  /** Monotonic per-slot record installation/mutation counter for CAS checks across async work. */
+  version: number;
   dispose: boolean;
   reloads: number;
   reload: { generation: number; done: Promise<boolean> } | undefined;
@@ -203,6 +205,23 @@ export interface ApplyOptions {
   /** A local ownership attempt must not survive eviction/recreation of its slot. */
   readonly lifecycleGeneration?: number;
 }
+
+/**
+ * CAS snapshot of a resident proving/stopped record captured before routing an adjudication resync.
+ * Used to safely evict stale non-owned copies after remote forwarding without clobbering
+ * concurrent local ownership claims, reloads, or command mutations.
+ */
+export interface ResidentAdjudicationSnapshot {
+  readonly generation: number;
+  readonly version: number;
+  readonly persistedSeq: number;
+}
+
+/** Read-only classification of what a watched-room fallback resync check requires. */
+export type WatchedResyncPlan =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'route' }
+  | { readonly kind: 'deliverState'; readonly state: StateView };
 
 // provisional creation-only budget: preserves the store's 60 s player-lock contention allowance plus 15 s margin; not an approved production configuration (PR #119 owner direction 2026-10-20)
 export const DEFAULT_CREATE_TIMEOUT_MS = 75_000;
@@ -517,6 +536,7 @@ export class GameAuthority {
             persistedSeq,
             stale: false,
           };
+          slot.version += 1;
           // Eviction of a not-yet-created game must not discard a successful creation.
           slot.dispose = false;
           if (timedOut) {
@@ -674,10 +694,12 @@ export class GameAuthority {
     if (generation !== slot.generation || this.games.get(gameId) !== slot) return false;
     if (logged.length === 0) {
       slot.record = undefined;
+      slot.version += 1;
       return false;
     }
     const newRecord = this.rebuildRecord(gameId, logged);
     slot.record = newRecord;
+    slot.version += 1;
     if (revive) slot.dispose = false;
 
     // Delivery of missed committed broadcasts across owner takeover reload:
@@ -743,6 +765,7 @@ export class GameAuthority {
         tail: Promise.resolve(),
         pending: 0,
         generation: ++this.lifecycleSequence,
+        version: 0,
         dispose: false,
         reloads: 0,
         reload: undefined,
@@ -882,11 +905,67 @@ export class GameAuthority {
   }
 
   /**
-   * Read-only durable preflight for watched-room resync fallback (Qodo ce2f2b15).
-   * Returns true only when durable history after `observedRevision` contains explicit adjudication
-   * lifecycle events, or when current authoritative state is actively proving or stopped.
+   * Capture a read-only CAS snapshot if `gameId` is currently resident and in an adjudicating
+   * (`proving` or `stopped`) non-terminal state. Never creates a slot.
    */
-  async needsAdjudicationResync(gameId: string, observedRevision?: number): Promise<boolean> {
+  captureResidentAdjudication(gameId: string): ResidentAdjudicationSnapshot | undefined {
+    const slot = this.games.get(gameId);
+    if (!slot || slot.dispose || !this.isAdjudicatingRecord(slot.record)) {
+      return undefined;
+    }
+    return {
+      generation: slot.generation,
+      version: slot.version,
+      persistedSeq: slot.record!.persistedSeq,
+    };
+  }
+
+  /**
+   * Evict a stale resident proving/stopped copy after a resync route confirms remote ownership or
+   * newer remote state, without disturbing local owner claims, active commands, or single-node state.
+   * Returns `true` if the resident slot was evicted.
+   */
+  clearStaleAdjudicatingResident(
+    gameId: string,
+    snapshot: ResidentAdjudicationSnapshot,
+    remoteState: StateView,
+    holdsLocalLease?: boolean,
+  ): boolean {
+    if (holdsLocalLease === true) return false;
+    const slot = this.games.get(gameId);
+    if (!slot || slot.dispose || !slot.record) return false;
+    if (slot.generation !== snapshot.generation || slot.version !== snapshot.version) return false;
+    if (slot.pending > 0 || slot.reloads > 0 || slot.stalled !== undefined || slot.coldLoad !== undefined) {
+      return false;
+    }
+    if (!this.isAdjudicatingRecord(slot.record)) return false;
+
+    const stateDiverged =
+      remoteState.stateRevision > snapshot.persistedSeq ||
+      (remoteState.adjudication !== 'proving' && remoteState.adjudication !== 'stopped') ||
+      remoteState.status.over;
+
+    // When ownership is unknown (single-node or callers without an ownership registry), only
+    // evict if the returned state proves it came from a remote node that advanced or cleared
+    // adjudication; single-node owners keep polling while proving/stopped at the same revision.
+    if (holdsLocalLease === undefined && !stateDiverged) {
+      return false;
+    }
+
+    this.evict(gameId);
+    return true;
+  }
+
+  /**
+   * Read-only durable preflight for watched-room resync fallback (Qodo ce2f2b15 / #153).
+   * Distinguishes:
+   * - `'route'`: durable history after `observedRevision` contains adjudication lifecycle events
+   *   or current state is actively `proving` / `stopped` (non-terminal), requiring owner routing.
+   * - `'deliverState'`: durable history shows the game ended (`GameEnded` / `status.over`) beyond
+   *   what the room observed, repairable read-only via `sendStateToRoom` without claiming a lease.
+   * - `'none'`: no repair needed.
+   */
+  async inspectWatchedResync(gameId: string, observedRevision?: number): Promise<WatchedResyncPlan> {
     if (observedRevision !== undefined) {
       const floor = Math.max(-1, observedRevision - 2);
       const logged = await this.withDeadline('load', this.durableReadTimeoutMs, (s) =>
@@ -894,30 +973,62 @@ export class GameAuthority {
       );
       let atObserved: GameEvent | undefined;
       let preceding: GameEvent | undefined;
+      let hasAdjudicationSuffix = false;
+      let hasEndedSuffix = false;
       for (const entry of logged) {
         if (entry.seq === observedRevision - 1) {
           preceding = entry.event;
         } else if (entry.seq === observedRevision) {
           atObserved = entry.event;
-        } else if (
-          entry.seq > observedRevision &&
-          (entry.event.type === 'AdjudicationStarted' ||
+        } else if (entry.seq > observedRevision) {
+          if (
+            entry.event.type === 'AdjudicationStarted' ||
             entry.event.type === 'AdjudicationResolved' ||
-            entry.event.type === 'AdjudicationClocksStarted')
-        ) {
-          return true;
+            entry.event.type === 'AdjudicationClocksStarted'
+          ) {
+            hasAdjudicationSuffix = true;
+          } else if (entry.event.type === 'GameEnded') {
+            hasEndedSuffix = true;
+          }
         }
+      }
+      if (hasEndedSuffix) {
+        const { state } = await this.readRecovery(gameId, 0);
+        if (state.status.over) {
+          return { kind: 'deliverState', state };
+        }
+      }
+      if (hasAdjudicationSuffix) {
+        return { kind: 'route' };
       }
       const lifecycleAtObserved =
         atObserved?.type === 'AdjudicationStarted' || atObserved?.type === 'AdjudicationResolved';
       const coveredByPrecedingResolved =
-        preceding?.type === 'AdjudicationResolved' && preceding.effects.length > 0;
+        atObserved?.type !== 'GameEnded' &&
+        preceding?.type === 'AdjudicationResolved' &&
+        preceding.effects.length > 0;
       if (!lifecycleAtObserved && !coveredByPrecedingResolved) {
-        return false;
+        return { kind: 'none' };
       }
     }
     const { state } = await this.readRecovery(gameId, 0);
-    return state.adjudication === 'proving' || state.adjudication === 'stopped';
+    if (state.adjudication === 'proving' || state.adjudication === 'stopped') {
+      return { kind: 'route' };
+    }
+    if (state.status.over && (observedRevision === undefined || state.stateRevision > observedRevision)) {
+      return { kind: 'deliverState', state };
+    }
+    return { kind: 'none' };
+  }
+
+  /**
+   * Read-only durable preflight for watched-room resync fallback (Qodo ce2f2b15 / #153).
+   * Returns true when durable history after `observedRevision` contains adjudication lifecycle
+   * evidence or a missed terminal result, or when current state is proving, stopped, or over.
+   */
+  async needsAdjudicationResync(gameId: string, observedRevision?: number): Promise<boolean> {
+    const plan = await this.inspectWatchedResync(gameId, observedRevision);
+    return plan.kind !== 'none';
   }
 
   /** Current authoritative state view. Throws if the game is unknown. */
@@ -1312,6 +1423,8 @@ export class GameAuthority {
     rec.broadcastSeq = extended.broadcastSeq;
     rec.persistedSeq = extended.persistedSeq;
     rec.stale = false;
+    const slot = this.games.get(gameId);
+    if (slot && slot.record === rec) slot.version += 1;
     const broadcasts = fresh.map((entry) => entry.msg);
     for (const msg of broadcasts) {
       this.pubsub.publish(gameChannel(gameId), msg);
@@ -1419,6 +1532,7 @@ export class GameAuthority {
     rec.events.push(...result.events);
     rec.broadcasts.push(...pending);
     rec.broadcastSeq = nextSeq;
+    if (slot && slot.record === rec) slot.version += 1;
 
     // Publish only after state is durably committed, so a subscriber can never
     // observe a broadcast for a state the authority has not persisted.

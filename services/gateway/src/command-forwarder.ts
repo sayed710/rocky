@@ -332,6 +332,12 @@ export class RedisCommandRouter implements CommandRouter {
   private claimSequence = 0;
   /** In-flight rehydrations, so concurrent commands for one claim share a single log read. */
   private readonly rehydrations = new Map<string, { readonly generation: number; readonly done: Promise<void> }>();
+  /** Local owner/route work currently active per game (guards against releasing a shared new lease). */
+  private readonly activeLocalWork = new Map<string, number>();
+  /** Claim generations observed by legitimate routes, prepareOwnership, consumer admission, or executed notices. */
+  private readonly sharedGenerationByGame = new Map<string, number>();
+  /** Newly acquired notice ticket deferred while concurrent local work was still in flight. */
+  private readonly parkedCancelledNoticeTickets = new Map<string, OwnershipTicket>();
   private readonly forwardedCommandsCounter: Counter | undefined;
   private readonly forwardTimeoutsCounter: Counter | undefined;
   private readonly fastPathCommandsCounter: Counter | undefined;
@@ -358,6 +364,7 @@ export class RedisCommandRouter implements CommandRouter {
     this.installHooks();
     this.consumer.setOwnershipAdmission(async gameId => {
       const admission = this.captureAdmission(gameId);
+      if (admission.ownership) this.markTicketShared(admission.ownership);
       // This is outside apply's slot. START_REQUEST remains the atomic forwarded
       // admission; the original ticket is checked after it and before mutation.
       await this.rehydrateIfStale(gameId);
@@ -386,6 +393,8 @@ export class RedisCommandRouter implements CommandRouter {
         // async command path, in route().
         this.claimGeneration.set(gameId, ++this.claimSequence);
         this.staleAfterClaim.add(gameId);
+        this.sharedGenerationByGame.delete(gameId);
+        this.parkedCancelledNoticeTickets.delete(gameId);
         this.consumer.startConsumer(gameId);
       },
       onReleased: (gameId) => {
@@ -394,6 +403,8 @@ export class RedisCommandRouter implements CommandRouter {
         // pending reloads still settle through their generation/promise identity guards.
         this.staleAfterClaim.delete(gameId);
         this.claimGeneration.delete(gameId);
+        this.sharedGenerationByGame.delete(gameId);
+        this.parkedCancelledNoticeTickets.delete(gameId);
         this.consumer.stopConsumer(gameId);
       },
     });
@@ -447,12 +458,23 @@ export class RedisCommandRouter implements CommandRouter {
    * BEFORE they compute. A non-owner's cached copy never sees the owner's moves.
    */
   async prepareOwnership(gameId: string): Promise<boolean> {
-    if (!this.registry.holdsValidLease(gameId) && !(await this.claimOwnership(gameId)).owned) {
-      return false;
+    this.enterLocalWork(gameId);
+    try {
+      if (this.registry.holdsValidLease(gameId)) {
+        const ticket = this.registry.captureTicket(gameId);
+        if (ticket) this.markTicketShared(ticket);
+      } else {
+        const claim = await this.claimOwnership(gameId);
+        if (!claim.owned) return false;
+        const ticket = claim.ticket ?? this.registry.captureTicket(gameId);
+        if (ticket) this.markTicketShared(ticket);
+      }
+      await this.rehydrateIfStale(gameId);
+      // The reload is I/O; the lease can lapse or change hands while it runs.
+      return this.holdsOwnership(gameId);
+    } finally {
+      await this.leaveLocalWorkAndRevisit(gameId);
     }
-    await this.rehydrateIfStale(gameId);
-    // The reload is I/O; the lease can lapse or change hands while it runs.
-    return this.holdsOwnership(gameId);
   }
 
   /**
@@ -484,16 +506,25 @@ export class RedisCommandRouter implements CommandRouter {
   ): Promise<ApplyResult> {
     const isAdjudicationNotice = userId === ADJUDICATION_ACTOR && cmd.kind === 'adjudicationChanged';
     const noticeSignal = isAdjudicationNotice ? signal : undefined;
+    const isCancellableNotice = noticeSignal !== undefined;
     noticeSignal?.throwIfAborted();
 
     // A valid local lease avoids reacquiring ownership. Execution still compares
     // Redis ownership under the slot after all hydration/command waits.
     if (this.registry.holdsValidLease(gameId)) {
       this.fastPathCommandsCounter?.inc();
-      const ticket = this.registry.captureTicket(gameId);
-      return withCommandSpan(this.tracer, cmd.kind, { traceId: generateTraceId() }, () =>
-        this.applyLocalWithCleanup(gameId, userId, cmd, ticket, noticeSignal),
-      );
+      this.enterLocalWork(gameId);
+      try {
+        const ticket = this.registry.captureTicket(gameId);
+        if (ticket && !isCancellableNotice) {
+          this.markTicketShared(ticket);
+        }
+        return await withCommandSpan(this.tracer, cmd.kind, { traceId: generateTraceId() }, () =>
+          this.applyLocalWithCleanup(gameId, userId, cmd, ticket, noticeSignal),
+        );
+      } finally {
+        await this.leaveLocalWorkAndRevisit(gameId);
+      }
     }
 
     // Server adjudication discovery validates existence before attempting a fallback
@@ -505,22 +536,88 @@ export class RedisCommandRouter implements CommandRouter {
     noticeSignal?.throwIfAborted();
 
     // Fallback path: claim/renew lease via Redis, then apply locally or forward.
-    const claim = await this.claimOwnership(gameId);
-    noticeSignal?.throwIfAborted();
+    this.enterLocalWork(gameId);
+    let localWorkReleased = false;
+    const releaseLocalWork = async (): Promise<void> => {
+      if (localWorkReleased) return;
+      localWorkReleased = true;
+      await this.leaveLocalWorkAndRevisit(gameId);
+    };
+    try {
+      const claim = await this.claimOwnership(gameId);
 
-    if (claim.owned) {
+      if (!claim.owned) {
+        await releaseLocalWork();
+        noticeSignal?.throwIfAborted();
+        // Another node owns the game — forward the command.
+        const commandTraceId = generateTraceId();
+        return await withCommandSpan(this.tracer, cmd.kind, { traceId: commandTraceId }, (commandSpan) =>
+          this.forward(gameId, userId, cmd, commandTraceId, commandSpan.spanId, commandSpan.sampled, noticeSignal),
+        );
+      }
+
+      const newNoticeTicket = isCancellableNotice && claim.acquiredNew ? claim.ticket : undefined;
+      if (!isCancellableNotice && claim.ticket) {
+        this.markTicketShared(claim.ticket);
+      }
+      if (noticeSignal?.aborted) {
+        this.parkCancelledNoticeTicket(newNoticeTicket);
+        noticeSignal.throwIfAborted();
+      }
+
       // Consumer was started by the onClaimed hook (or already running).
-      const ticket = this.registry.captureTicket(gameId);
-      return withCommandSpan(this.tracer, cmd.kind, { traceId: generateTraceId() }, () =>
-        this.applyLocalWithCleanup(gameId, userId, cmd, ticket, noticeSignal),
+      const ticket = claim.ticket ?? this.registry.captureTicket(gameId);
+      return await withCommandSpan(this.tracer, cmd.kind, { traceId: generateTraceId() }, () =>
+        this.applyLocalWithCleanup(gameId, userId, cmd, ticket, noticeSignal, newNoticeTicket),
+      );
+    } finally {
+      await releaseLocalWork();
+    }
+  }
+
+  private enterLocalWork(gameId: string): void {
+    this.activeLocalWork.set(gameId, (this.activeLocalWork.get(gameId) ?? 0) + 1);
+  }
+
+  private async leaveLocalWorkAndRevisit(gameId: string): Promise<void> {
+    const remaining = (this.activeLocalWork.get(gameId) ?? 1) - 1;
+    if (remaining > 0) {
+      this.activeLocalWork.set(gameId, remaining);
+      return;
+    }
+    this.activeLocalWork.delete(gameId);
+    const parked = this.parkedCancelledNoticeTickets.get(gameId);
+    this.parkedCancelledNoticeTickets.delete(gameId);
+    const sharedGen = this.sharedGenerationByGame.get(gameId);
+    this.sharedGenerationByGame.delete(gameId);
+    if (!parked || sharedGen === parked.claimGeneration) return;
+    if (this.consumer.hasActiveWork(gameId) || this.registry.hasPendingClaims(gameId)) return;
+    try {
+      await this.registry.releaseIfCurrent(parked);
+    } catch (releaseErr) {
+      const detail = (releaseErr instanceof Error ? releaseErr.message : String(releaseErr))
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 256);
+      console.error(
+        `[RedisCommandRouter] cancelled notice lease release failed for ${gameId} (local lease invalidated; Redis key expires at TTL):`,
+        detail,
       );
     }
+  }
 
-    // Another node owns the game — forward the command.
-    const commandTraceId = generateTraceId();
-    return withCommandSpan(this.tracer, cmd.kind, { traceId: commandTraceId }, (commandSpan) =>
-      this.forward(gameId, userId, cmd, commandTraceId, commandSpan.spanId, commandSpan.sampled, noticeSignal),
-    );
+  private markTicketShared(ticket: OwnershipTicket): void {
+    const parked = this.parkedCancelledNoticeTickets.get(ticket.gameId);
+    if (parked && parked.claimGeneration === ticket.claimGeneration) {
+      this.parkedCancelledNoticeTickets.delete(ticket.gameId);
+    }
+    this.sharedGenerationByGame.set(ticket.gameId, ticket.claimGeneration);
+  }
+
+  private parkCancelledNoticeTicket(ticket: OwnershipTicket | undefined): void {
+    if (!ticket) return;
+    if (this.sharedGenerationByGame.get(ticket.gameId) === ticket.claimGeneration) return;
+    this.parkedCancelledNoticeTickets.set(ticket.gameId, ticket);
   }
 
   private async applyLocalWithCleanup(
@@ -529,6 +626,7 @@ export class RedisCommandRouter implements CommandRouter {
     cmd: Command,
     ticket: OwnershipTicket | undefined,
     signal?: AbortSignal,
+    newNoticeTicket?: OwnershipTicket,
   ): Promise<ApplyResult> {
     try {
       return await this.applyLocal(gameId, userId, cmd, signal);
@@ -537,6 +635,8 @@ export class RedisCommandRouter implements CommandRouter {
         if (ticket && this.registry.isTicketCurrent(ticket)) {
           await this.releaseTicketSafely(gameId, err);
         }
+      } else if (newNoticeTicket && signal?.aborted && err === signal.reason) {
+        this.parkCancelledNoticeTicket(newNoticeTicket);
       }
       throw err;
     }
@@ -586,6 +686,7 @@ export class RedisCommandRouter implements CommandRouter {
         }
         signal?.throwIfAborted();
         admission.check();
+        this.markTicketShared(ownership);
       },
     });
   }
@@ -852,6 +953,8 @@ export class OwnerCommandConsumer {
   private readonly loops = new Map<string, Promise<void>>();
   /** Dedicated blocking connection per loop (BLPOP holds its connection). */
   private readonly blockingConns = new Map<string, Redis>();
+  /** Forwarded commands currently being processed per game. */
+  private readonly activeCommands = new Map<string, number>();
   private readonly authority: GameAuthority;
   private readonly redis: Redis;
   private readonly tracer: Tracer;
@@ -910,6 +1013,11 @@ export class OwnerCommandConsumer {
     return this.loops.has(gameId);
   }
 
+  /** Whether a forwarded command is currently being processed for `gameId`. */
+  hasActiveWork(gameId: string): boolean {
+    return (this.activeCommands.get(gameId) ?? 0) > 0;
+  }
+
   private async consumeLoop(gameId: string, conn: Redis): Promise<void> {
     const cmdKey = `${CMD_PREFIX}:${gameId}`;
     // Liveness belongs to the exact connection in `blockingConns`, populated *before* this
@@ -945,6 +1053,22 @@ export class OwnerCommandConsumer {
     // here would drop the message silently — the one failure mode an observability change must
     // not introduce.
     const envelope = JSON.parse(raw) as ForwardedCommand;
+    const gameId = envelope.gameId;
+    this.activeCommands.set(gameId, (this.activeCommands.get(gameId) ?? 0) + 1);
+    try {
+      await this.processDecodedCommand(raw, envelope, instance);
+    } finally {
+      const remaining = (this.activeCommands.get(gameId) ?? 1) - 1;
+      if (remaining <= 0) this.activeCommands.delete(gameId);
+      else this.activeCommands.set(gameId, remaining);
+    }
+  }
+
+  private async processDecodedCommand(
+    raw: string,
+    envelope: ForwardedCommand,
+    instance?: ConsumerInstance,
+  ): Promise<void> {
 
     // An older node mid-rollout sends no traceparent, and a malformed one must never be fatal:
     // either way this span starts a new root trace instead of joining the forwarder's.

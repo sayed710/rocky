@@ -21,7 +21,7 @@ import {
   type PreparedOperation,
   type TimeControl,
 } from '@chess-platform/game';
-import type { Broadcast, MoveBroadcast, ServerMessage, TokenVerifier } from '../src/protocol';
+import type { Broadcast, EndedBroadcast, MoveBroadcast, ReadyBroadcast, ServerMessage, TokenVerifier } from '../src/protocol';
 import { InMemoryConnection } from '../src/transport';
 import {
   ADJUDICATION_ACTOR,
@@ -1077,5 +1077,778 @@ test('pending join flushes duplicate newer STATE revisions once while preserving
   } finally {
     releaseSnapshot();
     specConn.close();
+  }
+});
+
+test('authority takeover reload does not replay already-delivered ready and ended frames while preserving unseen frames and distinct ready actors', async () => {
+  const store = new InMemoryEventLog();
+  const pubsub = new InMemoryPubSub();
+  const admission = new FakeAdmission(store);
+  const authority = new GameAuthority(pubsub, () => 1000, store, { adjudication: admission });
+  const gateway = new RealtimeGateway(authority, pubsub, new StaticTokenVerifier(), () => 1000);
+
+  const gameId = 'takeover-ready-ended-dedup-1';
+  const whiteId = 'user-white';
+  const blackId = 'user-black';
+
+  await authority.createGame({
+    gameId,
+    players: { white: whiteId, black: blackId },
+    timeControl: TC,
+    rated: false,
+    source: 'seek',
+    noShowAfterMs: 60_000,
+    at: 1000,
+  });
+
+  // Spectator joins at revision 0 while authority resident is at seq 0
+  const specConn = new InMemoryConnection('conn-spec');
+  gateway.handleConnection(specConn);
+  specConn.deliver({ t: 'join', gameId, token: undefined });
+  await waitForMessage(specConn, 'joined');
+  assert.equal(authority.getState(gameId).stateRevision, 0);
+
+  // Previous owner commits white ready (seq 1), black ready (seq 2), move 1 (seq 3), and resignation (seq 4)
+  const logged0 = await store.load(gameId);
+  let g = Game.fromEvents(logged0.map((e) => e.event));
+  const readyW = g.markReady('w', 1010);
+  await store.append(gameId, 0, readyW.events);
+  g = readyW.game;
+  const readyB = g.markReady('b', 1020);
+  await store.append(gameId, 1, readyB.events);
+  g = readyB.game;
+  const move1 = g.playMove('e2e4', 1030);
+  await store.append(gameId, 2, move1.events);
+  g = move1.game;
+  const admResign = prepareAuthoritativeCommand(g, { kind: 'resign' }, {
+    color: 'w',
+    at: 1040,
+    rulesVersion: 'rocky-adjudication@1',
+    clockPolicy: 'observed-release-v1',
+    operationId: 'op-resign-1',
+  });
+  assert.equal(admResign.kind, 'prepared');
+  await store.append(gameId, 3, [startedFor(admResign.operation)]);
+  {
+    const loggedBeforeSettle = await store.load(gameId);
+    const gBeforeSettle = Game.fromEvents(loggedBeforeSettle.map((e) => e.event));
+    const pending = gBeforeSettle.adjudication!;
+    const ctrl = new AdjudicationJobController();
+    ctrl.createJob(pending.prepared, gBeforeSettle);
+    while (ctrl.getJob(pending.operationId)!.status === 'active') {
+      ctrl.stepJob(pending.operationId, 1000);
+    }
+    const settled = ctrl.settleJob(gBeforeSettle, pending.operationId, 1050);
+    await store.append(gameId, loggedBeforeSettle.length - 1, settled.batch);
+  }
+
+  // Simulate live broadcasts already delivered to the room for white ready (rev 1), black ready (rev 2), and ended (rev 6)
+  // while move 1 (rev 3) was missed by this node.
+  const fullLog = await store.load(gameId);
+  const endedEntry = fullLog.find((e) => e.event.type === 'GameEnded');
+  assert.ok(endedEntry, 'GameEnded must exist in durable log');
+
+  pubsub.publish(gameChannel(gameId), {
+    t: 'ready',
+    gameId,
+    stateRevision: 1,
+    ready: { w: true, b: false },
+    serverTs: 1010,
+  });
+  pubsub.publish(gameChannel(gameId), {
+    t: 'ready',
+    gameId,
+    stateRevision: 2,
+    ready: { w: true, b: true },
+    serverTs: 1020,
+  });
+  pubsub.publish(gameChannel(gameId), {
+    t: 'ended',
+    gameId,
+    stateRevision: endedEntry.seq,
+    result: '0-1',
+    termination: 'resignation',
+    winner: 'b',
+    serverTs: 1050,
+  });
+
+  try {
+    const reloaded = await authority.reloadFromLog(gameId);
+    assert.equal(reloaded, true);
+
+    const readyMsgs = specConn.sent.filter((m): m is ReadyBroadcast => m.t === 'ready');
+    assert.deepEqual(
+      readyMsgs.map((m) => ({ rev: m.stateRevision, ready: m.ready })),
+      [
+        { rev: 1, ready: { w: true, b: false } },
+        { rev: 2, ready: { w: true, b: true } },
+      ],
+      'Already-delivered ready frames for both seats must not be replayed on takeover',
+    );
+
+    const endedMsgs = specConn.sent.filter((m): m is EndedBroadcast => m.t === 'ended');
+    assert.equal(endedMsgs.length, 1, 'Already-delivered ended frame must not be replayed on takeover');
+    assert.equal(endedMsgs[0]?.stateRevision, endedEntry.seq);
+
+    const moveMsgs = specConn.sent.filter((m): m is MoveBroadcast => m.t === 'move');
+    assert.equal(moveMsgs.length, 1, 'Unseen move in gap must still fan out on takeover');
+    assert.equal(moveMsgs[0]?.ply, 1);
+
+    const stateMsgs = specConn.sent.filter((m) => m.t === 'state');
+    assert.equal(stateMsgs.length, 1, 'Authoritative state frame on takeover must still be delivered');
+  } finally {
+    specConn.close();
+  }
+});
+
+test('gateway dedup keeps distinct ready actors, different message kinds sharing revision, and legacy frames without stateRevision', async () => {
+  const store = new InMemoryEventLog();
+  const pubsub = new InMemoryPubSub();
+  const authority = new GameAuthority(pubsub, () => 1000, store);
+  const gateway = new RealtimeGateway(authority, pubsub, new StaticTokenVerifier(), () => 1000);
+  const gameId = 'shared-rev-and-legacy-dedup-1';
+
+  await authority.createGame({
+    gameId,
+    players: { white: 'user-white', black: 'user-black' },
+    timeControl: TC,
+    rated: false,
+    at: 1000,
+  });
+
+  const conn = new InMemoryConnection('conn-1');
+  gateway.handleConnection(conn);
+  conn.deliver({ t: 'join', gameId, token: undefined });
+  await waitForMessage(conn, 'joined');
+
+  try {
+    // 1. Distinct ready actors sharing the same stateRevision (1) must both pass, while duplicate is dropped
+    const readyWhite: ReadyBroadcast = { t: 'ready', gameId, stateRevision: 1, ready: { w: true, b: false }, serverTs: 1001 };
+    const readyBlack: ReadyBroadcast = { t: 'ready', gameId, stateRevision: 1, ready: { w: false, b: true }, serverTs: 1002 };
+    pubsub.publish(gameChannel(gameId), readyWhite);
+    pubsub.publish(gameChannel(gameId), readyBlack);
+    pubsub.publish(gameChannel(gameId), readyWhite);
+
+    assert.equal(conn.all('ready').length, 2, 'Distinct ready actors sharing revision must both be delivered');
+
+    // 2. Different message kinds sharing stateRevision (1): ready + move + ended + state all delivered once each
+    const moveAtRev1: MoveBroadcast = {
+      t: 'move',
+      gameId,
+      stateRevision: 1,
+      ply: 1,
+      uci: 'e2e4',
+      san: 'e4',
+      by: 'w',
+      fenHash: 'hash-1',
+      clock: { w: 180_000, b: 180_000 },
+      serverTs: 1003,
+      legalMoves: {},
+    };
+    const endedAtRev1: EndedBroadcast = {
+      t: 'ended',
+      gameId,
+      stateRevision: 1,
+      result: '1-0',
+      termination: 'resignation',
+      winner: 'w',
+      serverTs: 1004,
+    };
+    const baseState = authority.getState(gameId);
+    const stateAtRev1: Broadcast = { t: 'state', gameId, state: { ...baseState, stateRevision: 1 } };
+
+    pubsub.publish(gameChannel(gameId), moveAtRev1);
+    pubsub.publish(gameChannel(gameId), moveAtRev1);
+    pubsub.publish(gameChannel(gameId), endedAtRev1);
+    pubsub.publish(gameChannel(gameId), endedAtRev1);
+    pubsub.publish(gameChannel(gameId), stateAtRev1);
+    pubsub.publish(gameChannel(gameId), stateAtRev1);
+
+    assert.equal(conn.all('move').length, 1);
+    assert.equal(conn.all('ended').length, 1);
+    assert.equal(conn.all('state').length, 1);
+
+    // 3. Legacy frames lacking stateRevision: distinct actors/plies pass, exact duplicates are dropped
+    const legacyMove = {
+      t: 'move' as const,
+      gameId,
+      ply: 2,
+      uci: 'e7e5',
+      san: 'e5',
+      by: 'b' as const,
+      fenHash: 'hash-2',
+      clock: { w: 180_000, b: 180_000 },
+      serverTs: 1005,
+      legalMoves: {},
+    } as unknown as Broadcast;
+    const legacyReady = {
+      t: 'ready' as const,
+      gameId,
+      ready: { w: true, b: true },
+      serverTs: 1006,
+    } as unknown as Broadcast;
+
+    pubsub.publish(gameChannel(gameId), legacyMove);
+    pubsub.publish(gameChannel(gameId), legacyMove);
+    pubsub.publish(gameChannel(gameId), legacyReady);
+    pubsub.publish(gameChannel(gameId), legacyReady);
+
+    assert.equal(conn.all('move').length, 2, 'Legacy move delivered once and duplicate dropped');
+    assert.equal(conn.all('ready').length, 3, 'Legacy ready delivered once and duplicate dropped');
+  } finally {
+    conn.close();
+  }
+});
+
+test('joining clients receive replayed moves, ready, and ended frames once during pending join and across post-join takeover, preserving state order', async () => {
+  const store = new InMemoryEventLog();
+  const pubsub = new InMemoryPubSub();
+  const admission = new FakeAdmission(store);
+  const authority = new GameAuthority(pubsub, () => 1000, store, { adjudication: admission });
+  const gateway = new RealtimeGateway(authority, pubsub, new StaticTokenVerifier(), () => 1000);
+  const gameId = 'join-replay-dedup-1';
+
+  await authority.createGame({
+    gameId,
+    players: { white: 'user-white', black: 'user-black' },
+    timeControl: TC,
+    rated: false,
+    source: 'seek',
+    noShowAfterMs: 60_000,
+    at: 1000,
+  });
+
+  // Gate readRecovery so snapshot is captured at rev 0 before moves/ready arrive
+  const origReadRecovery = authority.readRecovery.bind(authority);
+  let gateActive = true;
+  let enteredCount = 0;
+  const waiters: Array<() => void> = [];
+  let releaseAll!: () => void;
+  const releaseGate = new Promise<void>((r) => { releaseAll = r; });
+
+  authority.readRecovery = async (gId, fromPly) => {
+    const res = await origReadRecovery(gId, fromPly);
+    if (gateActive) {
+      enteredCount++;
+      waiters.shift()?.();
+      await releaseGate;
+    }
+    return res;
+  };
+  const awaitNextRecovery = () => new Promise<void>((resolve) => {
+    if (enteredCount > 0) {
+      enteredCount--;
+      resolve();
+    } else {
+      waiters.push(resolve);
+    }
+  });
+
+  // Two concurrent cold joiners (no room exists yet)
+  const cold1 = new InMemoryConnection('cold-1');
+  const cold2 = new InMemoryConnection('cold-2');
+  gateway.handleConnection(cold1);
+  gateway.handleConnection(cold2);
+
+  try {
+    cold1.deliver({ t: 'join', gameId, token: undefined });
+    await awaitNextRecovery();
+    cold2.deliver({ t: 'join', gameId, token: undefined });
+    await awaitNextRecovery();
+
+    // Commit white ready (rev 1), black ready (rev 2), and move 1 (rev 3) in durable store while authority resident is still at rev 0
+    const logged0 = await store.load(gameId);
+    let g = Game.fromEvents(logged0.map((e) => e.event));
+    const readyW = g.markReady('w', 1010);
+    await store.append(gameId, 0, readyW.events);
+    g = readyW.game;
+    const readyB = g.markReady('b', 1015);
+    await store.append(gameId, 1, readyB.events);
+    g = readyB.game;
+    const move1 = g.playMove('e2e4', 1020);
+    await store.append(gameId, 2, move1.events);
+
+    const readyWhiteBroadcast: ReadyBroadcast = { t: 'ready', gameId, stateRevision: 1, ready: { w: true, b: false }, serverTs: 1010 };
+    const readyBlackBroadcast: ReadyBroadcast = { t: 'ready', gameId, stateRevision: 2, ready: { w: true, b: true }, serverTs: 1015 };
+    const moveBroadcast: MoveBroadcast = {
+      t: 'move',
+      gameId,
+      stateRevision: 3,
+      ply: 1,
+      uci: 'e2e4',
+      san: 'e4',
+      by: 'w',
+      fenHash: 'hash-e4',
+      clock: { w: 182_000, b: 180_000 },
+      serverTs: 1020,
+      legalMoves: {},
+    };
+    const stateRev3 = { ...authority.getState(gameId), stateRevision: 3, ply: 1 };
+    const staleStateRev2 = { ...authority.getState(gameId), stateRevision: 2, ply: 0 };
+
+    // Publish live AND replay duplicate into pending join buffers, plus newer state (rev 3) followed by stale state (rev 2)
+    pubsub.publish(gameChannel(gameId), readyWhiteBroadcast);
+    pubsub.publish(gameChannel(gameId), readyWhiteBroadcast);
+    pubsub.publish(gameChannel(gameId), readyBlackBroadcast);
+    pubsub.publish(gameChannel(gameId), readyBlackBroadcast);
+    pubsub.publish(gameChannel(gameId), moveBroadcast);
+    pubsub.publish(gameChannel(gameId), moveBroadcast);
+    pubsub.publish(gameChannel(gameId), { t: 'state', gameId, state: stateRev3 });
+    pubsub.publish(gameChannel(gameId), { t: 'state', gameId, state: staleStateRev2 });
+
+    // Release pending joins (completeJoin flushes buffers and creates the room)
+    gateActive = false;
+    releaseAll();
+    await waitForMessage(cold1, 'presence');
+    await waitForMessage(cold2, 'presence');
+
+    for (const [label, conn] of [['cold1', cold1], ['cold2', cold2]] as const) {
+      assert.equal(conn.all('ready').length, 2, `${label} must receive each ready frame once`);
+      assert.equal(conn.all('move').length, 1, `${label} must receive replayed move once`);
+      assert.deepEqual(
+        conn.all('state').map((s) => s.state.stateRevision),
+        [3],
+        `${label} must receive state rev 3 and drop stale state rev 2`,
+      );
+    }
+
+    // Now an adjudication settles move 2 (e7e5, ply 2) and authority takeover reloads from log,
+    // replaying ready (rev 1, rev 2), move 1 (rev 3), and unseen move 2!
+    const logged1 = await store.load(gameId);
+    const g1 = Game.fromEvents(logged1.map((e) => e.event));
+    const adm2 = prepareAuthoritativeCommand(g1, { kind: 'move', uci: 'e7e5' }, {
+      color: 'b',
+      at: 1030,
+      rulesVersion: 'rocky-adjudication@1',
+      clockPolicy: 'observed-release-v1',
+      operationId: 'op-move-2-join',
+    });
+    assert.equal(adm2.kind, 'prepared');
+    await store.append(gameId, 3, [startedFor(adm2.operation)]);
+    await settleAndRelease(store, gameId, 1040, 1050);
+
+    await authority.reloadFromLog(gameId);
+
+    for (const [label, conn] of [['cold1', cold1], ['cold2', cold2]] as const) {
+      assert.equal(conn.all('ready').length, 2, `${label} must not get duplicate ready after post-join takeover`);
+      assert.deepEqual(
+        conn.all('move').map((m) => m.ply),
+        [1, 2],
+        `${label} must keep ply 1 once and receive unseen ply 2 once after post-join takeover`,
+      );
+    }
+
+    // Hot join on existing room must also receive current snapshot without duplicate replayed moves
+    const hot = new InMemoryConnection('hot-3');
+    gateway.handleConnection(hot);
+    try {
+      hot.deliver({ t: 'join', gameId, token: undefined });
+      await waitForMessage(hot, 'joined');
+      assert.equal(hot.last('joined')?.state.ply, 2);
+      assert.equal(hot.all('move').length, 0);
+    } finally {
+      hot.close();
+    }
+  } finally {
+    releaseAll();
+    cold1.close();
+    cold2.close();
+  }
+});
+
+test('pubsub logs sanitized error categories for local/remote subscriber crashes and subscribe/unsubscribe failures without leaking secrets or stacks', async () => {
+  const sentinel = 'SECRET_PUBSUB_SENTINEL_7k/4Q3/6K1/8/8/8/8/8';
+  const bus = new FakeRedisBus();
+  const localPub = new FakeRedisClient(bus);
+  const localSub = new FakeRedisClient(bus);
+  const remotePub = new FakeRedisClient(bus);
+  const remoteSub = new FakeRedisClient(bus);
+
+  // Inject deterministic subscribe/unsubscribe rejections carrying secret payloads and forged stack/name/code
+  let failSub = false;
+  let failUnsub = false;
+  let subErr: unknown = new Error(sentinel);
+  let unsubErr: unknown = new Error(sentinel);
+
+  const origSub = localSub.subscribe.bind(localSub);
+  localSub.subscribe = (channel: string): Promise<void> => {
+    if (failSub) return Promise.reject(subErr);
+    origSub(channel);
+    return Promise.resolve();
+  };
+  localSub.unsubscribe = (_channel: string): Promise<void> => {
+    if (failUnsub) return Promise.reject(unsubErr);
+    return Promise.resolve();
+  };
+
+  const redisLocal = new RedisPubSub(localPub, localSub, 'diag-local');
+  const redisRemote = new RedisPubSub(remotePub, remoteSub, 'diag-remote');
+  const inMemory = new InMemoryPubSub();
+
+  const loggedErrors: unknown[][] = [];
+  const origError = console.error;
+  console.error = (...args: unknown[]) => {
+    loggedErrors.push(args);
+  };
+
+  try {
+    // 1. InMemoryPubSub subscriber TypeError with secret message & forged stack
+    const typeErr = new TypeError(`boom ${sentinel}`);
+    typeErr.stack = `TypeError: boom ${sentinel}\n    at forged (${sentinel}.js:1:1)`;
+    inMemory.subscribe(gameChannel('diag-1'), () => {
+      throw typeErr;
+    });
+    inMemory.publish(gameChannel('diag-1'), makeMoveBroadcast('diag-1'));
+
+    assert.equal(loggedErrors.length, 1);
+    assert.equal(loggedErrors[0]!.length, 1);
+    assert.match(String(loggedErrors[0]![0]), /\[InMemoryPubSub\] Subscriber threw on channel: game:diag-1 \(cause: TypeError\)/);
+    assert.equal(JSON.stringify(loggedErrors).includes(sentinel), false);
+    loggedErrors.length = 0;
+
+    // 2. RedisPubSub local subscriber RangeError & remote subscriber Error with forged metadata
+    const rangeErr = new RangeError(`local ${sentinel}`);
+    rangeErr.stack = `forged ${sentinel}`;
+    const untrustedRemoteErr = Object.assign(new Error(`remote ${sentinel}`), {
+      name: `Evil_${sentinel}`,
+      code: `CUSTOM_${sentinel}`,
+    });
+    untrustedRemoteErr.stack = `forged ${sentinel}`;
+
+    const unsubLocal = redisLocal.subscribe(gameChannel('diag-2'), () => {
+      throw rangeErr;
+    });
+    const unsubRemote = redisRemote.subscribe(gameChannel('diag-2'), () => {
+      throw untrustedRemoteErr;
+    });
+    await redisRemote.ready(gameChannel('diag-2'));
+
+    redisLocal.publish(gameChannel('diag-2'), makeMoveBroadcast('diag-2'));
+    await new Promise((r) => setImmediate(r));
+
+    const localLog = loggedErrors.map((a) => String(a[0])).find((s) => s.includes('Local subscriber threw'));
+    const remoteLog = loggedErrors.map((a) => String(a[0])).find((s) => s.includes('Remote subscriber threw'));
+    assert.ok(localLog, 'Local subscriber crash must be logged');
+    assert.match(localLog, /channel: game:diag-2 \(cause: RangeError\)/);
+    assert.ok(remoteLog, 'Remote subscriber crash must be logged');
+    assert.match(remoteLog, /channel: game:diag-2 \(cause: unknown\)/);
+    assert.equal(JSON.stringify(loggedErrors).includes(sentinel), false);
+    assert.equal(JSON.stringify(loggedErrors).includes('Evil_'), false);
+    assert.equal(JSON.stringify(loggedErrors).includes('CUSTOM_'), false);
+
+    unsubLocal();
+    unsubRemote();
+    loggedErrors.length = 0;
+
+    // 3. RedisPubSub subscribe & unsubscribe failures preserve safe allow-listed code (ECONNREFUSED) and redact secrets
+    failSub = true;
+    failUnsub = true;
+    subErr = Object.assign(new Error(`sub fail ${sentinel}`), { code: 'ECONNREFUSED' });
+    (subErr as Error).stack = `forged ${sentinel}`;
+    unsubErr = Object.assign(new Error(`unsub fail ${sentinel}`), { code: 'NR_CLOSED' });
+    (unsubErr as Error).stack = `forged ${sentinel}`;
+
+    const unsubDiag = redisLocal.subscribe(gameChannel('diag-3'), () => {});
+    await new Promise((r) => setImmediate(r));
+    unsubDiag();
+    await new Promise((r) => setImmediate(r));
+
+    const subLog = loggedErrors.map((a) => String(a[0])).find((s) => s.includes('Subscribe failed'));
+    const unsubLog = loggedErrors.map((a) => String(a[0])).find((s) => s.includes('Unsubscribe failed'));
+    assert.ok(subLog, 'Subscribe failure must be logged');
+    assert.match(subLog, /channel: game:diag-3 \(cause: ECONNREFUSED\)/);
+    assert.ok(unsubLog, 'Unsubscribe failure must be logged');
+    assert.match(unsubLog, /channel: game:diag-3 \(cause: NR_CLOSED\)/);
+    assert.equal(JSON.stringify(loggedErrors).includes(sentinel), false);
+  } finally {
+    console.error = origError;
+    await redisLocal.close();
+    await redisRemote.close();
+  }
+});
+
+test('mixed legacy/no-revision and revisioned move replays deduplicate per ply across room and join buffer', async () => {
+  const store = new InMemoryEventLog();
+  const pubsub = new InMemoryPubSub();
+  const authority = new GameAuthority(pubsub, () => 1000, store);
+  const gateway = new RealtimeGateway(authority, pubsub, new StaticTokenVerifier(), () => 1000);
+  const gameId = 'mixed-legacy-rev-move-1';
+
+  await authority.createGame({
+    gameId,
+    players: { white: 'user-white', black: 'user-black' },
+    timeControl: TC,
+    rated: false,
+    at: 1000,
+  });
+
+  // 1. Live room: legacy (no stateRevision) followed by revisioned replay, and revisioned followed by legacy replay
+  const roomConn = new InMemoryConnection('room-conn');
+  gateway.handleConnection(roomConn);
+  roomConn.deliver({ t: 'join', gameId, token: undefined });
+  await waitForMessage(roomConn, 'joined');
+
+  const legacyPly1 = {
+    t: 'move' as const,
+    gameId,
+    ply: 1,
+    uci: 'e2e4',
+    san: 'e4',
+    by: 'w' as const,
+    fenHash: 'hash-1',
+    clock: { w: 180_000, b: 180_000 },
+    serverTs: 1010,
+    legalMoves: {},
+  } as unknown as Broadcast;
+  const revPly1: MoveBroadcast = {
+    t: 'move',
+    gameId,
+    stateRevision: 1,
+    ply: 1,
+    uci: 'e2e4',
+    san: 'e4',
+    by: 'w',
+    fenHash: 'hash-1',
+    clock: { w: 180_000, b: 180_000 },
+    serverTs: 1010,
+    legalMoves: {},
+  };
+  const revPly2: MoveBroadcast = {
+    t: 'move',
+    gameId,
+    stateRevision: 2,
+    ply: 2,
+    uci: 'e7e5',
+    san: 'e5',
+    by: 'b',
+    fenHash: 'hash-2',
+    clock: { w: 180_000, b: 180_000 },
+    serverTs: 1020,
+    legalMoves: {},
+  };
+  const legacyPly2 = {
+    t: 'move' as const,
+    gameId,
+    ply: 2,
+    uci: 'e7e5',
+    san: 'e5',
+    by: 'b' as const,
+    fenHash: 'hash-2',
+    clock: { w: 180_000, b: 180_000 },
+    serverTs: 1020,
+    legalMoves: {},
+  } as unknown as Broadcast;
+
+  pubsub.publish(gameChannel(gameId), legacyPly1);
+  pubsub.publish(gameChannel(gameId), revPly1);
+  pubsub.publish(gameChannel(gameId), revPly2);
+  pubsub.publish(gameChannel(gameId), legacyPly2);
+
+  assert.deepEqual(
+    roomConn.all('move').map((m) => m.ply),
+    [1, 2],
+    'Room must deduplicate same ply across legacy/no-revision and revisioned move broadcasts',
+  );
+
+  // 2. Join buffer: legacy move followed by revisioned replay during gated readRecovery
+  const origReadRecovery = authority.readRecovery.bind(authority);
+  let entered!: () => void;
+  let release!: () => void;
+  const enteredP = new Promise<void>((r) => { entered = r; });
+  const gateP = new Promise<void>((r) => { release = r; });
+  authority.readRecovery = async (gId, fromPly) => {
+    const res = await origReadRecovery(gId, fromPly);
+    entered();
+    await gateP;
+    return res;
+  };
+
+  const joiner = new InMemoryConnection('joiner-mixed');
+  gateway.handleConnection(joiner);
+  try {
+    joiner.deliver({ t: 'join', gameId, token: undefined });
+    await enteredP;
+
+    const legacyPly3 = {
+      t: 'move' as const,
+      gameId,
+      ply: 3,
+      uci: 'g1f3',
+      san: 'Nf3',
+      by: 'w' as const,
+      fenHash: 'hash-3',
+      clock: { w: 180_000, b: 180_000 },
+      serverTs: 1030,
+      legalMoves: {},
+    } as unknown as Broadcast;
+    const revPly3: MoveBroadcast = {
+      t: 'move',
+      gameId,
+      stateRevision: 3,
+      ply: 3,
+      uci: 'g1f3',
+      san: 'Nf3',
+      by: 'w',
+      fenHash: 'hash-3',
+      clock: { w: 180_000, b: 180_000 },
+      serverTs: 1030,
+      legalMoves: {},
+    };
+
+    pubsub.publish(gameChannel(gameId), legacyPly3);
+    pubsub.publish(gameChannel(gameId), revPly3);
+
+    authority.readRecovery = origReadRecovery;
+    release();
+    await waitForMessage(joiner, 'presence');
+
+    const joinerMoves = joiner.all('move').filter((m) => m.ply === 3);
+    assert.equal(joinerMoves.length, 1, 'Join buffer flush must deduplicate same ply across legacy and revisioned forms');
+  } finally {
+    authority.readRecovery = origReadRecovery;
+    release();
+    roomConn.close();
+    joiner.close();
+  }
+});
+
+test('join flush and joined snapshot do not suppress room delivery to an existing peer while keeping flushed frames deduped for the joiner', async () => {
+  const store = new InMemoryEventLog();
+  const pubsub = new InMemoryPubSub();
+  const admission = new FakeAdmission(store);
+  const authority = new GameAuthority(pubsub, () => 1000, store, { adjudication: admission });
+  const gateway = new RealtimeGateway(authority, pubsub, new StaticTokenVerifier(), () => 1000);
+  const gameId = 'join-flush-existing-peer-1';
+
+  await authority.createGame({
+    gameId,
+    players: { white: 'user-white', black: 'user-black' },
+    timeControl: TC,
+    rated: false,
+    source: 'seek',
+    noShowAfterMs: 60_000,
+    at: 1000,
+  });
+
+  // Gate joiner B's readRecovery at rev 0 before any room exists
+  const origReadRecovery = authority.readRecovery.bind(authority);
+  let bSnapshotEntered!: () => void;
+  let releaseB!: () => void;
+  const bEntered = new Promise<void>((r) => { bSnapshotEntered = r; });
+  const bGate = new Promise<void>((r) => { releaseB = r; });
+  let gateForB = true;
+  let returnRev0ForA = false;
+
+  authority.readRecovery = async (gId, fromPly) => {
+    if (gateForB) {
+      gateForB = false;
+      const res = await origReadRecovery(gId, fromPly);
+      bSnapshotEntered();
+      await bGate;
+      return res;
+    }
+    if (returnRev0ForA) {
+      returnRev0ForA = false;
+      return { state: authority.getState(gId), missed: [] };
+    }
+    return origReadRecovery(gId, fromPly);
+  };
+
+  const peerA = new InMemoryConnection('peer-a');
+  const joinerB = new InMemoryConnection('joiner-b');
+  const joinerC = new InMemoryConnection('joiner-c');
+  gateway.handleConnection(peerA);
+  gateway.handleConnection(joinerB);
+  gateway.handleConnection(joinerC);
+
+  try {
+    // 1. B starts join (snapshot at rev 0, buffer open; no room exists yet)
+    joinerB.deliver({ t: 'join', gameId, token: undefined });
+    await bEntered;
+
+    // 2. Durable ready (rev 1) and move 1 via adjudication (rev 2..4) commit and publish while only B's buffer is subscribed
+    const logged0 = await store.load(gameId);
+    let g = Game.fromEvents(logged0.map((e) => e.event));
+    const readyW = g.markReady('w', 1010);
+    await store.append(gameId, 0, readyW.events);
+    g = readyW.game;
+    const readyB = g.markReady('b', 1015);
+    await store.append(gameId, 1, readyB.events);
+    g = readyB.game;
+    const move1 = g.playMove('e2e4', 1020);
+    await store.append(gameId, 2, move1.events);
+
+    const readyBroadcast: ReadyBroadcast = { t: 'ready', gameId, stateRevision: 1, ready: { w: true, b: false }, serverTs: 1010 };
+    const moveBroadcast: MoveBroadcast = {
+      t: 'move',
+      gameId,
+      stateRevision: 3,
+      ply: 1,
+      uci: 'e2e4',
+      san: 'e4',
+      by: 'w',
+      fenHash: 'hash-e4',
+      clock: { w: 182_000, b: 180_000 },
+      serverTs: 1020,
+      legalMoves: {},
+    };
+    const stateRev3 = { ...authority.getState(gameId), stateRevision: 3, ply: 1 };
+
+    pubsub.publish(gameChannel(gameId), readyBroadcast);
+    pubsub.publish(gameChannel(gameId), moveBroadcast);
+    pubsub.publish(gameChannel(gameId), { t: 'state', gameId, state: stateRev3 });
+
+    // 3. Existing peer A joins at stale rev 0 AFTER those publishes, entering roomEntry without having seen them
+    returnRev0ForA = true;
+    peerA.deliver({ t: 'join', gameId, token: undefined });
+    await waitForMessage(peerA, 'joined');
+    assert.equal(peerA.all('ready').length, 0);
+    assert.equal(peerA.all('move').length, 0);
+    assert.equal(peerA.all('state').length, 0);
+
+    // 4. Release B: B flushes ready, move 1, and state(rev 3) to B only (must NOT mark room-global seen/lastFullStateRevision)
+    releaseB();
+    await waitForMessage(joinerB, 'presence');
+    assert.equal(joinerB.all('ready').length, 1);
+    assert.equal(joinerB.all('move').length, 1);
+    assert.equal(joinerB.all('state').length, 1);
+
+    // 5. Joiner C joins cleanly getting joined at rev 3 (state known only through join)
+    joinerC.deliver({ t: 'join', gameId, token: undefined });
+    await waitForMessage(joinerC, 'joined');
+    assert.equal(joinerC.last('joined')?.state.stateRevision, 3);
+
+    // 6. Now room receives ready(rev 1), move 1(rev 3), and state(rev 3) (e.g. takeover/resync replay)
+    pubsub.publish(gameChannel(gameId), readyBroadcast);
+    pubsub.publish(gameChannel(gameId), moveBroadcast);
+    pubsub.publish(gameChannel(gameId), { t: 'state', gameId, state: stateRev3 });
+
+    // Existing peer A MUST receive all three frames (not suppressed by B's flush or C's joined snapshot)
+    assert.equal(peerA.all('ready').length, 1, 'Existing peer A must receive ready');
+    assert.equal(peerA.all('move').length, 1, 'Existing peer A must receive move');
+    assert.equal(peerA.all('state').length, 1, 'Existing peer A must receive state');
+
+    // Joiner B MUST NOT receive duplicates of frames already flushed during its join
+    assert.equal(joinerB.all('ready').length, 1, 'Joiner B must not receive duplicate ready');
+    assert.equal(joinerB.all('move').length, 1, 'Joiner B must not receive duplicate move');
+    assert.equal(joinerB.all('state').length, 1, 'Joiner B must not receive duplicate state');
+
+    // 7. A second replay is dropped at room-level for everyone
+    pubsub.publish(gameChannel(gameId), readyBroadcast);
+    pubsub.publish(gameChannel(gameId), moveBroadcast);
+    pubsub.publish(gameChannel(gameId), { t: 'state', gameId, state: stateRev3 });
+
+    assert.equal(peerA.all('ready').length, 1);
+    assert.equal(peerA.all('move').length, 1);
+    assert.equal(peerA.all('state').length, 1);
+    assert.equal(joinerB.all('ready').length, 1);
+    assert.equal(joinerB.all('move').length, 1);
+    assert.equal(joinerB.all('state').length, 1);
+  } finally {
+    authority.readRecovery = origReadRecovery;
+    releaseB();
+    peerA.close();
+    joinerB.close();
+    joinerC.close();
   }
 });
