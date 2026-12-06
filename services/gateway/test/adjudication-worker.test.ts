@@ -8,7 +8,7 @@ import { test, mock } from 'node:test';
 import { setImmediate as yieldToLoop } from 'node:timers/promises';
 import type { JobStatus, JobStepResult } from '@chess-platform/game';
 import type { LogFields, Logger } from '@chess-platform/api';
-import { CommandOutcomeUnknownError } from '@chess-platform/realtime-gateway';
+import { AuthorityError, CommandOutcomeUnknownError } from '@chess-platform/realtime-gateway';
 import {
   AdjudicationClaimExpiredError,
   AdjudicationClaimGrant,
@@ -5003,6 +5003,335 @@ test('normal publishWaitMs timeout remains intact without stop and clears timers
       try { await pass2Promise; } catch {}
       await worker.stop();
     } finally {
+      mock.timers.reset();
+    }
+  }
+});
+
+test('0d89e712: expected cancellation by shutdown or publishWaitMs timeout does not increment failuresCounter or log duplicate errors', async () => {
+  // Part A: clean shutdown cancellation (both AbortError and aborted command_expired) keeps failures=0 and errorLogs=0.
+  for (const mode of ['abort-error', 'command-expired'] as const) {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    const clock = { now: 1_000_000 };
+    const store = new FakeStore(clock);
+    store.completion = 'stopped';
+    store.claimable = [{ gameId: GAME, operationId: OP, generation: '0' }];
+    store.stepProofJob = () => step('ready');
+    const origSettle = store.settleAdjudication.bind(store);
+    store.settleAdjudication = async (params) => {
+      const receipt = await origSettle(params);
+      store.stops = [{ gameId: params.gameId, stopOperationId: params.operationId }];
+      return receipt;
+    };
+
+    const entered = createBarrier();
+    let settledAttempts = 0;
+    let failures = 0;
+    const published: AdjudicationChange[] = [];
+    const errorLogs: Array<{ msg: string; fields?: LogFields }> = [];
+
+    const worker = new AdjudicationWorker({
+      store,
+      executorId: EXECUTOR,
+      publishWaitMs: 30_000,
+      releaseGraceMs: 0,
+      failuresCounter: { inc: (n = 1) => { failures += n; } },
+      logger: captureLogger(errorLogs),
+      publish: async (change, signal) => {
+        if (change.kind === 'settled') {
+          settledAttempts += 1;
+          if (settledAttempts === 1) {
+            await new Promise<void>((_resolve, reject) => {
+              const onAbort = (): void => {
+                if (mode === 'abort-error') {
+                  reject(signal.reason);
+                } else {
+                  reject(new AuthorityError('command_expired', 'Forwarded command expired before execution.'));
+                }
+              };
+              if (signal.aborted) {
+                onAbort();
+              } else {
+                signal.addEventListener('abort', onAbort, { once: true });
+              }
+              entered.resolve();
+            });
+            return;
+          }
+        }
+        published.push(change);
+        if (change.kind === 'released') store.stops = [];
+      },
+      now: () => clock.now,
+    });
+
+    let pass1Promise: ReturnType<AdjudicationWorker['runPass']> | undefined;
+    let stopPromise: Promise<void> | undefined;
+    try {
+      pass1Promise = worker.runPass();
+      await entered.promise;
+
+      stopPromise = worker.stop();
+      await stopPromise;
+      await pass1Promise;
+
+      assert.equal(failures, 0, `${mode}: clean shutdown cancellation must not increment failuresCounter`);
+      assert.equal(errorLogs.length, 0, `${mode}: clean shutdown cancellation must not log errors`);
+      assert.equal(worker.unpublishedCount, 1, `${mode}: FIFO head must be retained`);
+      assert.equal(store.releases.length, 0, `${mode}: clocks must not release while unpublished`);
+
+      worker.start();
+      const pass2 = await worker.runPass();
+      assert.equal(pass2.released, 1);
+      assert.equal(worker.unpublishedCount, 0);
+      assert.equal(store.releases.length, 1);
+      assert.deepEqual(published.map((c) => c.kind), ['settled', 'released']);
+      assert.equal(failures, 0);
+      assert.equal(errorLogs.length, 0);
+    } finally {
+      try {
+        try { await pass1Promise; } catch {}
+        try { await stopPromise; } catch {}
+        await worker.stop();
+      } finally {
+        mock.timers.reset();
+      }
+    }
+  }
+
+  // Part B: publishWaitMs timeout with abort-honoring publisher logs once without duplicate error or failuresCounter increment.
+  for (const mode of ['abort-error', 'command-expired'] as const) {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    const clock = { now: 1_000_000 };
+    let mono = 0;
+    const store = new FakeStore(clock);
+    store.completion = 'stopped';
+    store.claimable = [{ gameId: GAME, operationId: OP, generation: '0' }];
+    store.stepProofJob = () => step('ready');
+    const origSettle = store.settleAdjudication.bind(store);
+    store.settleAdjudication = async (params) => {
+      const receipt = await origSettle(params);
+      store.stops = [{ gameId: params.gameId, stopOperationId: params.operationId }];
+      return receipt;
+    };
+
+    const entered = createBarrier();
+    let settledAttempts = 0;
+    let failures = 0;
+    const published: AdjudicationChange[] = [];
+    const errorLogs: Array<{ msg: string; fields?: LogFields }> = [];
+
+    const worker = new AdjudicationWorker({
+      store,
+      executorId: EXECUTOR,
+      publishWaitMs: 200,
+      pollMs: 100,
+      releaseGraceMs: 0,
+      failuresCounter: { inc: (n = 1) => { failures += n; } },
+      logger: captureLogger(errorLogs),
+      publish: async (change, signal) => {
+        if (change.kind === 'settled') {
+          settledAttempts += 1;
+          if (settledAttempts === 1) {
+            await new Promise<void>((_resolve, reject) => {
+              const onAbort = (): void => {
+                if (mode === 'abort-error') {
+                  reject(signal.reason);
+                } else {
+                  reject(new AuthorityError('command_expired', 'Forwarded command expired before execution.'));
+                }
+              };
+              if (signal.aborted) {
+                onAbort();
+              } else {
+                signal.addEventListener('abort', onAbort, { once: true });
+              }
+              entered.resolve();
+            });
+            return;
+          }
+        }
+        published.push(change);
+        if (change.kind === 'released') store.stops = [];
+      },
+      monotonic: () => mono,
+      now: () => clock.now,
+    });
+
+    let pass1Promise: ReturnType<AdjudicationWorker['runPass']> | undefined;
+    try {
+      pass1Promise = worker.runPass();
+      await entered.promise;
+
+      mock.timers.tick(200);
+      await pass1Promise;
+      await yieldToLoop();
+
+      assert.equal(failures, 0, `${mode}: timeout cancellation must not increment failuresCounter`);
+      assert.equal(errorLogs.length, 1, `${mode}: timeout must log exactly once without duplicate failure log`);
+      assert.equal(errorLogs[0]!.fields?.['publishWaitMs'], 200);
+      assert.equal(worker.unpublishedCount, 1);
+      assert.equal(store.releases.length, 0);
+
+      mono += 1_000;
+      const pass2 = await worker.runPass();
+      assert.equal(pass2.released, 1);
+      assert.equal(worker.unpublishedCount, 0);
+      assert.equal(store.releases.length, 1);
+      assert.deepEqual(published.map((c) => c.kind), ['settled', 'released']);
+    } finally {
+      try {
+        try { await pass1Promise; } catch {}
+        await worker.stop();
+      } finally {
+        mock.timers.reset();
+      }
+    }
+  }
+});
+
+test('0d89e712: genuine rejections and CommandOutcomeUnknownError preserve telemetry, FIFO head, and release safety', async () => {
+  // Part A: genuine rejection even when signal.aborted is true increments failuresCounter and logs error.
+  {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    const clock = { now: 1_000_000 };
+    const store = new FakeStore(clock);
+    store.completion = 'stopped';
+    store.claimable = [{ gameId: GAME, operationId: OP, generation: '0' }];
+    store.stepProofJob = () => step('ready');
+    const origSettle = store.settleAdjudication.bind(store);
+    store.settleAdjudication = async (params) => {
+      const receipt = await origSettle(params);
+      store.stops = [{ gameId: params.gameId, stopOperationId: params.operationId }];
+      return receipt;
+    };
+
+    const entered = createBarrier();
+    let failures = 0;
+    const errorLogs: Array<{ msg: string; fields?: LogFields }> = [];
+
+    const worker = new AdjudicationWorker({
+      store,
+      executorId: EXECUTOR,
+      publishWaitMs: 30_000,
+      releaseGraceMs: 0,
+      failuresCounter: { inc: (n = 1) => { failures += n; } },
+      logger: captureLogger(errorLogs),
+      publish: async (_change, signal) => {
+        await new Promise<void>((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('genuine transport failure')), { once: true });
+          entered.resolve();
+        });
+      },
+      now: () => clock.now,
+    });
+
+    try {
+      const pass1 = worker.runPass();
+      await entered.promise;
+      await worker.stop();
+      await pass1;
+
+      assert.equal(failures, 1);
+      assert.equal(errorLogs.length, 1);
+      assert.equal(worker.unpublishedCount, 1);
+      assert.equal(store.releases.length, 0);
+    } finally {
+      await worker.stop();
+      mock.timers.reset();
+    }
+  }
+
+  // Part B: non-aborted command_expired (e.g. forward timeout) is treated as genuine failure.
+  {
+    const clock = { now: 1_000_000 };
+    const store = new FakeStore(clock);
+    store.completion = 'stopped';
+    store.claimable = [{ gameId: GAME, operationId: OP, generation: '0' }];
+    store.stepProofJob = () => step('ready');
+    const origSettle = store.settleAdjudication.bind(store);
+    store.settleAdjudication = async (params) => {
+      const receipt = await origSettle(params);
+      store.stops = [{ gameId: params.gameId, stopOperationId: params.operationId }];
+      return receipt;
+    };
+
+    let failures = 0;
+    const errorLogs: Array<{ msg: string; fields?: LogFields }> = [];
+    const worker = new AdjudicationWorker({
+      store,
+      executorId: EXECUTOR,
+      publishWaitMs: 30_000,
+      releaseGraceMs: 0,
+      failuresCounter: { inc: (n = 1) => { failures += n; } },
+      logger: captureLogger(errorLogs),
+      publish: async () => {
+        throw new AuthorityError('command_expired', 'Forwarded command expired before execution.');
+      },
+      now: () => clock.now,
+    });
+
+    try {
+      await worker.runPass();
+      assert.equal(failures, 1);
+      assert.equal(errorLogs.length, 1);
+      assert.equal(worker.unpublishedCount, 1);
+      assert.equal(store.releases.length, 0);
+    } finally {
+      await worker.stop();
+    }
+  }
+
+  // Part C: post-timeout CommandOutcomeUnknownError preserves requestId telemetry, failuresCounter, and FIFO safety.
+  {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    const clock = { now: 1_000_000 };
+    const store = new FakeStore(clock);
+    store.completion = 'stopped';
+    store.claimable = [{ gameId: GAME, operationId: OP, generation: '0' }];
+    store.stepProofJob = () => step('ready');
+    const origSettle = store.settleAdjudication.bind(store);
+    store.settleAdjudication = async (params) => {
+      const receipt = await origSettle(params);
+      store.stops = [{ gameId: params.gameId, stopOperationId: params.operationId }];
+      return receipt;
+    };
+
+    const entered = createBarrier();
+    const deferred = createDeferred();
+    let failures = 0;
+    const errorLogs: Array<{ msg: string; fields?: LogFields }> = [];
+    const worker = new AdjudicationWorker({
+      store,
+      executorId: EXECUTOR,
+      publishWaitMs: 100,
+      releaseGraceMs: 0,
+      failuresCounter: { inc: (n = 1) => { failures += n; } },
+      logger: captureLogger(errorLogs),
+      publish: async () => {
+        entered.resolve();
+        await deferred.promise;
+      },
+      now: () => clock.now,
+    });
+
+    try {
+      const pass1 = worker.runPass();
+      await entered.promise;
+      mock.timers.tick(100);
+      await pass1;
+      assert.equal(failures, 0);
+      assert.equal(errorLogs.length, 1);
+
+      deferred.reject(new CommandOutcomeUnknownError('req-post-timeout-unknown'));
+      assert.equal(await pumpUntil(() => failures === 1), true);
+      assert.equal(errorLogs.filter((e) => e.fields?.['requestId'] === 'req-post-timeout-unknown').length, 1);
+      assert.equal(errorLogs.length, 2, 'exactly one timeout log and one CommandOutcomeUnknownError log');
+      assert.equal(worker.unpublishedCount, 1);
+      assert.equal(store.releases.length, 0);
+    } finally {
+      deferred.resolve();
+      await worker.stop();
       mock.timers.reset();
     }
   }

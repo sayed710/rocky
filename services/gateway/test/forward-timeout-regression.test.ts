@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { setImmediate as yieldToLoop } from 'node:timers/promises';
 import { test } from 'node:test';
 import { Game } from '@chess-platform/game';
+import type { Redis, RedisOptions } from 'ioredis';
 import type { LogFields, Logger } from '@chess-platform/api';
 import { AdjudicationClaimGrant } from '@chess-platform/persistence/pg';
 import {
@@ -11,6 +12,7 @@ import {
   InMemoryEventLog,
   InMemoryPubSub,
   LocalCommandRouter,
+  AuthorityCommitError,
   CommandOutcomeUnknownError,
   AuthorityError,
   gameChannel,
@@ -24,7 +26,7 @@ import {
   TracingCommandRouter,
   routeAdjudicationNotice,
 } from '../src/command-forwarder.js';
-import type { OwnershipRegistry, OwnershipTicket } from '../src/ownership.js';
+import { OwnershipRegistry, type OwnershipTicket } from '../src/ownership.js';
 import { routedExpiry } from '../src/deadline-expiry.js';
 import { AdjudicationWorker, routedAdjudicationChange, type AdjudicationWorkStore } from '../src/adjudication-worker.js';
 import { requestKey, SETTLE_REQUEST, ENQUEUE_REQUEST } from '../src/forwarded-request.js';
@@ -1340,4 +1342,1115 @@ test('rocky-153: single-node TracingCommandRouter over LocalCommandRouter enforc
   appendRelease.resolve();
   assert.equal((await blockingMove).state.ply, 3);
   await assert.rejects(pendingFlag, /Flag expiry refused: not due/);
+});
+
+class LeaseTransportRedis {
+  now = 0;
+  owner: string | null = null;
+  expires = 0;
+  claimReply: (() => Promise<void>) | undefined;
+  renewReply: (() => Promise<void>) | undefined;
+  compare: (() => Promise<void>) | undefined;
+  consumerDisconnects = 0;
+  readonly forward = new ForwardRedis();
+  readonly client = this as unknown as Redis;
+
+  current(): string | null {
+    return this.now < this.expires ? this.owner : null;
+  }
+
+  async set(_key: string, node: string, _ex: string, seconds: number, _nx?: string): Promise<string | null> {
+    if (this.current()) return null;
+    this.owner = node;
+    this.expires = this.now + seconds * 1000;
+    await this.claimReply?.();
+    return 'OK';
+  }
+
+  async get(_key: string): Promise<string | null> {
+    return this.current();
+  }
+
+  async eval(script: string, n: number, ...input: (string | number)[]): Promise<string | number> {
+    if (script.includes("'DEL'")) {
+      const node = String(input[n]);
+      if (this.current() !== node) return 0;
+      this.owner = null;
+      return 1;
+    }
+    if (script.includes("'EXPIRE'")) {
+      const node = String(input[n]);
+      const seconds = Number(input[n + 1]);
+      if (this.current() !== node) return 0;
+      this.expires = this.now + seconds * 1000;
+      await this.renewReply?.();
+      return 1;
+    }
+    return this.forward.eval(script, n, ...input);
+  }
+
+  duplicate(options?: RedisOptions) {
+    if (!options) {
+      return {
+        blpop: () => new Promise<null>(() => undefined),
+        disconnect: () => {
+          this.consumerDisconnects += 1;
+        },
+      };
+    }
+    const base = this.forward.duplicate(options);
+    return {
+      ...base,
+      get: async () => {
+        const snapshot = this.current();
+        await this.compare?.();
+        return snapshot;
+      },
+    };
+  }
+}
+
+function realRegistryFixture(gameId: string, opts: { log?: (store: InMemoryEventLog) => EventLog } = {}) {
+  const baseLog = new InMemoryEventLog();
+  const store = opts.log?.(baseLog) ?? baseLog;
+  const pubsub = new InMemoryPubSub();
+  const authority = new GameAuthority(pubsub, () => 1_000, store);
+  const redis = new LeaseTransportRedis();
+  const registry = new OwnershipRegistry({
+    redis: redis.client,
+    nodeId: 'owner',
+    leaseTtlSec: 30,
+    renewalIntervalSec: 15,
+    monotonicNow: () => redis.now,
+  });
+  const consumer = new OwnerCommandConsumer(authority, redis.client);
+  consumer.bindOwner('owner');
+  const router = new RedisCommandRouter({
+    authority,
+    registry,
+    redis: redis.client,
+    nodeId: 'owner',
+    forwardTimeoutMs: 1_000,
+    consumer,
+  });
+  return {
+    baseLog,
+    store,
+    authority,
+    redis,
+    registry,
+    consumer,
+    router,
+    create: () =>
+      authority.createGame({
+        gameId,
+        players: { white: 'alice', black: 'bob' },
+        rated: false,
+        timeControl: { initialMs: 300_000, incrementMs: 0, delayMs: 0, kind: 'increment' },
+      }),
+    consume: async (payload: string) => {
+      // @ts-expect-error accessing private method for deterministic consumer test
+      await consumer.processCommand(payload);
+    },
+  };
+}
+
+test('2593244c: cancelled adjudicationChanged notice after claimOwnership releases newly acquired lease without leaking', async (t) => {
+  // Part A: abort while claimOwnership is in-flight releases the newly acquired lease and stops consumer.
+  {
+    const id = 'notice-abort-during-claim';
+    const f = realRegistryFixture(id);
+    t.after(() => f.consumer.stop());
+    await f.create();
+
+    const claimEntered = latch();
+    const claimRelease = latch();
+    f.redis.claimReply = async () => {
+      claimEntered.resolve();
+      await claimRelease.promise;
+    };
+
+    const controller = new AbortController();
+    const pending = routeAdjudicationNotice(
+      f.router,
+      id,
+      ADJUDICATION_ACTOR,
+      { kind: 'adjudicationChanged' },
+      controller.signal,
+    );
+    await claimEntered.promise;
+    controller.abort();
+    claimRelease.resolve();
+
+    await assert.rejects(pending, (err: unknown) => err instanceof Error && err.name === 'AbortError');
+    assert.equal(f.registry.holdsValidLease(id), false);
+    assert.equal(f.registry.captureTicket(id), undefined);
+    assert.equal(f.registry.ownedCount, 0);
+    assert.equal(f.consumer.isConsuming(id), false);
+    assert.equal(f.redis.current(), null);
+  }
+
+  // Part B: abort during rehydrateIfStale after claimOwnership acquired a new lease releases it cleanly.
+  {
+    const id = 'notice-abort-during-rehydrate';
+    const loadEntered = latch();
+    const loadRelease = latch();
+    let holdLoad = true;
+    const f = realRegistryFixture(id, {
+      log: (base) => ({
+        exists: (g, s) => base.exists(g, s),
+        head: (g, s) => base.head(g, s),
+        heads: (ids, s) => base.heads(ids, s),
+        append: (g, seq, ev, s) => base.append(g, seq, ev, s),
+        loadSince: (g, seq, s) => base.loadSince(g, seq, s),
+        load: async (g, s) => {
+          if (holdLoad) {
+            loadEntered.resolve();
+            await loadRelease.promise;
+          }
+          return base.load(g, s);
+        },
+      }),
+    });
+    t.after(() => f.consumer.stop());
+    await f.create();
+
+    const controller = new AbortController();
+    const pending = routeAdjudicationNotice(
+      f.router,
+      id,
+      ADJUDICATION_ACTOR,
+      { kind: 'adjudicationChanged' },
+      controller.signal,
+    );
+    await loadEntered.promise;
+    controller.abort();
+    holdLoad = false;
+    loadRelease.resolve();
+
+    await assert.rejects(pending, (err: unknown) => err instanceof Error && err.name === 'AbortError');
+    assert.equal(f.registry.holdsValidLease(id), false);
+    assert.equal(f.registry.captureTicket(id), undefined);
+    assert.equal(f.registry.ownedCount, 0);
+    assert.equal(f.consumer.isConsuming(id), false);
+    assert.equal(f.redis.current(), null);
+  }
+
+  // Part C: abort during validateTicket after claimOwnership acquired a new lease releases it cleanly.
+  {
+    const id = 'notice-abort-during-validate';
+    const f = realRegistryFixture(id);
+    t.after(() => f.consumer.stop());
+    await f.create();
+
+    const compareEntered = latch();
+    const compareRelease = latch();
+    f.redis.compare = async () => {
+      compareEntered.resolve();
+      await compareRelease.promise;
+    };
+
+    const controller = new AbortController();
+    const pending = routeAdjudicationNotice(
+      f.router,
+      id,
+      ADJUDICATION_ACTOR,
+      { kind: 'adjudicationChanged' },
+      controller.signal,
+    );
+    await compareEntered.promise;
+    controller.abort();
+    compareRelease.resolve();
+
+    await assert.rejects(pending, (err: unknown) => err instanceof Error && err.name === 'AbortError');
+    assert.equal(f.registry.holdsValidLease(id), false);
+    assert.equal(f.registry.captureTicket(id), undefined);
+    assert.equal(f.registry.ownedCount, 0);
+    assert.equal(f.consumer.isConsuming(id), false);
+    assert.equal(f.redis.current(), null);
+  }
+
+  // Part D: when another node owns the game, abort after claimOwnership preserves forward/transport rules.
+  {
+    const id = 'notice-abort-unowned-after-claim';
+    const f = realRegistryFixture(id);
+    t.after(() => f.consumer.stop());
+    await f.create();
+    f.redis.owner = 'remote-owner';
+    f.redis.expires = 30_000;
+
+    const controller = new AbortController();
+    const origClaim = f.registry.claim.bind(f.registry);
+    f.registry.claim = async (gameId: string) => {
+      const res = await origClaim(gameId);
+      controller.abort();
+      return res;
+    };
+
+    const pending = routeAdjudicationNotice(
+      f.router,
+      id,
+      ADJUDICATION_ACTOR,
+      { kind: 'adjudicationChanged' },
+      controller.signal,
+    );
+    await assert.rejects(pending, (err: unknown) => err instanceof Error && err.name === 'AbortError');
+    assert.equal(f.redis.forward.enqueueAttempts, 0);
+    assert.equal(f.redis.current(), 'remote-owner');
+  }
+});
+
+test('2593244c: cancellation race preserves concurrent legitimate route, fast-path, existing lease, consumer, and replacement ticket', async (t) => {
+  // Race A: concurrent legitimate route queued behind notice in OwnershipRegistry operationLane.
+  {
+    const id = 'notice-race-queued-route';
+    const f = realRegistryFixture(id);
+    t.after(() => f.consumer.stop());
+    await f.create();
+
+    const claimEntered = latch();
+    const claimRelease = latch();
+    f.redis.claimReply = async () => {
+      claimEntered.resolve();
+      await claimRelease.promise;
+    };
+
+    const controller = new AbortController();
+    const notice = routeAdjudicationNotice(
+      f.router,
+      id,
+      ADJUDICATION_ACTOR,
+      { kind: 'adjudicationChanged' },
+      controller.signal,
+    );
+    await claimEntered.promise;
+
+    // Legitimate player move sees holdsValidLease === false and queues behind the notice's claim.
+    const move = f.router.route(id, 'alice', { kind: 'move', uci: 'e2e4' });
+    await yieldToLoop();
+
+    controller.abort();
+    claimRelease.resolve();
+
+    await assert.rejects(notice, (err: unknown) => err instanceof Error && err.name === 'AbortError');
+    const moveResult = await move;
+    assert.equal(moveResult.state.ply, 1);
+    assert.equal(f.registry.holdsValidLease(id), true);
+    assert.equal(f.consumer.isConsuming(id), true);
+    assert.equal(f.redis.current(), 'owner');
+  }
+
+  // Race B: concurrent fast-path route shares the newly acquired lease (both in-flight and already-completed).
+  {
+    // B1: concurrent fast-path route still in-flight when notice aborts.
+    const id = 'notice-race-fast-path-inflight';
+    const loadEntered = latch();
+    const loadRelease = latch();
+    let holdFirstLoad = true;
+    const f = realRegistryFixture(id, {
+      log: (base) => ({
+        exists: (g, s) => base.exists(g, s),
+        head: (g, s) => base.head(g, s),
+        heads: (ids, s) => base.heads(ids, s),
+        append: (g, seq, ev, s) => base.append(g, seq, ev, s),
+        loadSince: (g, seq, s) => base.loadSince(g, seq, s),
+        load: async (g, s) => {
+          if (holdFirstLoad) {
+            holdFirstLoad = false;
+            loadEntered.resolve();
+            await loadRelease.promise;
+          }
+          return base.load(g, s);
+        },
+      }),
+    });
+    t.after(() => f.consumer.stop());
+    await f.create();
+
+    const controller = new AbortController();
+    const notice = routeAdjudicationNotice(
+      f.router,
+      id,
+      ADJUDICATION_ACTOR,
+      { kind: 'adjudicationChanged' },
+      controller.signal,
+    );
+    await loadEntered.promise;
+    const ticket = f.registry.captureTicket(id);
+    assert.ok(ticket);
+
+    // Concurrent fast-path move shares the same claim while rehydration is in-flight.
+    const move = f.router.route(id, 'alice', { kind: 'move', uci: 'e2e4' });
+    await yieldToLoop();
+
+    controller.abort();
+    loadRelease.resolve();
+    await assert.rejects(notice, (err: unknown) => err instanceof Error && err.name === 'AbortError');
+    assert.equal((await move).state.ply, 1);
+    assert.equal(f.registry.isTicketCurrent(ticket), true);
+    assert.equal(f.redis.current(), 'owner');
+  }
+
+  {
+    // B2: concurrent fast-path route already completed using the newly acquired lease before notice aborts.
+    const id = 'notice-race-fast-path-completed';
+    const f = realRegistryFixture(id);
+    t.after(() => f.consumer.stop());
+    await f.create();
+
+    const postClaimEntered = latch();
+    const postClaimRelease = latch();
+    const origClaim = f.registry.claim.bind(f.registry);
+    f.registry.claim = async (gameId: string) => {
+      const res = await origClaim(gameId);
+      postClaimEntered.resolve();
+      await postClaimRelease.promise;
+      return res;
+    };
+
+    const controller = new AbortController();
+    const notice = routeAdjudicationNotice(
+      f.router,
+      id,
+      ADJUDICATION_ACTOR,
+      { kind: 'adjudicationChanged' },
+      controller.signal,
+    );
+    await postClaimEntered.promise;
+    const ticket = f.registry.captureTicket(id);
+    assert.ok(ticket);
+
+    // Concurrent fast-path move completes entirely before notice checks abort after claimOwnership.
+    const moveResult = await f.router.route(id, 'alice', { kind: 'move', uci: 'e2e4' });
+    assert.equal(moveResult.state.ply, 1);
+
+    controller.abort();
+    postClaimRelease.resolve();
+    await assert.rejects(notice, (err: unknown) => err instanceof Error && err.name === 'AbortError');
+    assert.equal(f.registry.isTicketCurrent(ticket), true);
+    assert.equal(f.redis.current(), 'owner');
+  }
+
+  // Race C: concurrent claim acquired lease while notice awaited authority.knows (acquiredNew === false).
+  {
+    const id = 'notice-race-knows-renewal';
+    const f = realRegistryFixture(id);
+    t.after(() => f.consumer.stop());
+    await f.create();
+
+    const knowsEntered = latch();
+    const knowsRelease = latch();
+    const origKnows = f.authority.knows.bind(f.authority);
+    f.authority.knows = async (g: string) => {
+      knowsEntered.resolve();
+      await knowsRelease.promise;
+      return origKnows(g);
+    };
+
+    const controller = new AbortController();
+    const notice = routeAdjudicationNotice(
+      f.router,
+      id,
+      ADJUDICATION_ACTOR,
+      { kind: 'adjudicationChanged' },
+      controller.signal,
+    );
+    await knowsEntered.promise;
+
+    // Concurrent legitimate move claims ownership while notice is in knows().
+    const moveResult = await f.router.route(id, 'alice', { kind: 'move', uci: 'e2e4' });
+    assert.equal(moveResult.state.ply, 1);
+    const ticket = f.registry.captureTicket(id);
+    assert.ok(ticket);
+
+    // Abort notice during renewLease inside claimOwnership.
+    const renewEntered = latch();
+    const renewRelease = latch();
+    f.redis.renewReply = async () => {
+      renewEntered.resolve();
+      await renewRelease.promise;
+    };
+    knowsRelease.resolve();
+    await renewEntered.promise;
+    controller.abort();
+    renewRelease.resolve();
+
+    await assert.rejects(notice, (err: unknown) => err instanceof Error && err.name === 'AbortError');
+    assert.equal(f.registry.isTicketCurrent(ticket), true);
+    assert.equal(f.redis.current(), 'owner');
+  }
+
+  // Race D: concurrent OwnerCommandConsumer active command is preserved when notice aborts.
+  {
+    const id = 'notice-race-consumer-active';
+    const loadEntered = latch();
+    const loadRelease = latch();
+    let holdFirstLoad = true;
+    const f = realRegistryFixture(id, {
+      log: (base) => ({
+        exists: (g, s) => base.exists(g, s),
+        head: (g, s) => base.head(g, s),
+        heads: (ids, s) => base.heads(ids, s),
+        loadSince: (g, seq, s) => base.loadSince(g, seq, s),
+        load: async (g, s) => {
+          if (holdFirstLoad) {
+            holdFirstLoad = false;
+            loadEntered.resolve();
+            await loadRelease.promise;
+          }
+          return base.load(g, s);
+        },
+        append: (g, seq, ev, s) => base.append(g, seq, ev, s),
+      }),
+    });
+    t.after(() => f.consumer.stop());
+    await f.create();
+
+    const controller = new AbortController();
+    const notice = routeAdjudicationNotice(
+      f.router,
+      id,
+      ADJUDICATION_ACTOR,
+      { kind: 'adjudicationChanged' },
+      controller.signal,
+    );
+    await loadEntered.promise;
+    const ticket = f.registry.captureTicket(id);
+    assert.ok(ticket);
+
+    // Enqueue a forwarded command and start OwnerCommandConsumer processing it.
+    const requestId = `remote-${randomUUID()}`;
+    const respKey = `game:resp:${requestId}`;
+    const payload = JSON.stringify({
+      version: 2,
+      requestId,
+      gameId: id,
+      userId: 'alice',
+      cmd: { kind: 'move', uci: 'e2e4' },
+      responseKey: respKey,
+    });
+    await f.redis.eval(ENQUEUE_REQUEST, 2, requestKey(requestId), `game:cmd:v2:${id}`, payload, 5000, 30000);
+    const processing = f.consume(payload);
+    await yieldToLoop();
+    assert.equal(f.consumer.hasActiveWork(id), true);
+
+    controller.abort();
+    loadRelease.resolve();
+    await assert.rejects(notice, (err: unknown) => err instanceof Error && err.name === 'AbortError');
+    assert.equal(f.registry.isTicketCurrent(ticket), true);
+    assert.equal(f.redis.current(), 'owner');
+
+    await processing;
+    assert.equal(f.authority.getState(id).ply, 1);
+  }
+
+  // Race E: releaseIfCurrent refuses stale ticket identity and releases only current uncontested ticket.
+  {
+    const id = 'notice-race-ticket-identity';
+    const f = realRegistryFixture(id);
+    t.after(() => f.consumer.stop());
+    const c1 = await f.registry.claim(id);
+    assert.equal(c1.owned, true);
+    assert.equal(c1.acquiredNew, true);
+    const t1 = c1.ticket!;
+
+    await f.registry.release(id);
+    const c2 = await f.registry.claim(id);
+    assert.equal(c2.owned, true);
+    assert.equal(c2.acquiredNew, true);
+    const t2 = c2.ticket!;
+    assert.notEqual(t1.claimGeneration, t2.claimGeneration);
+
+    assert.equal(await f.registry.releaseIfCurrent(t1), false, 'stale ticket must never release replacement claim');
+    assert.equal(f.registry.isTicketCurrent(t2), true);
+    assert.equal(f.redis.current(), 'owner');
+
+    assert.equal(await f.registry.releaseIfCurrent(t2), true, 'current uncontested ticket releases cleanly');
+    assert.equal(f.registry.holdsValidLease(id), false);
+    assert.equal(f.redis.current(), null);
+  }
+
+  // Race F: two overlapping notice admissions both aborting before real command execution do not leak a renewable lease.
+  {
+    // F1: both notices enter fallback claimOwnership; both abort before execution -> lease released cleanly.
+    const id = 'notice-race-two-notices-claim-abort';
+    const f = realRegistryFixture(id);
+    t.after(() => f.consumer.stop());
+    await f.create();
+
+    const claimEntered = latch();
+    const claimRelease = latch();
+    let pauseClaim = true;
+    f.redis.claimReply = async () => {
+      if (pauseClaim) {
+        pauseClaim = false;
+        claimEntered.resolve();
+        await claimRelease.promise;
+      }
+    };
+
+    const c1 = new AbortController();
+    const c2 = new AbortController();
+    const n1 = routeAdjudicationNotice(f.router, id, ADJUDICATION_ACTOR, { kind: 'adjudicationChanged' }, c1.signal);
+    await claimEntered.promise;
+
+    const n2 = routeAdjudicationNotice(f.router, id, ADJUDICATION_ACTOR, { kind: 'adjudicationChanged' }, c2.signal);
+    await yieldToLoop();
+
+    c1.abort();
+    c2.abort();
+    claimRelease.resolve();
+
+    await assert.rejects(n1, (err: unknown) => err instanceof Error && err.name === 'AbortError');
+    await assert.rejects(n2, (err: unknown) => err instanceof Error && err.name === 'AbortError');
+    assert.equal(f.registry.holdsValidLease(id), false);
+    assert.equal(f.registry.captureTicket(id), undefined);
+    assert.equal(f.registry.ownedCount, 0);
+    assert.equal(f.consumer.isConsuming(id), false);
+    assert.equal(f.redis.current(), null);
+  }
+
+  {
+    // F2: notice 1 acquires new lease and pauses in rehydrateIfStale; notice 2 enters fast path; both abort -> lease released cleanly.
+    const id = 'notice-race-two-notices-fastpath-abort';
+    const loadEntered = latch();
+    const loadRelease = latch();
+    let holdFirstLoad = true;
+    const f = realRegistryFixture(id, {
+      log: (base) => ({
+        exists: (g, s) => base.exists(g, s),
+        head: (g, s) => base.head(g, s),
+        heads: (ids, s) => base.heads(ids, s),
+        append: (g, seq, ev, s) => base.append(g, seq, ev, s),
+        loadSince: (g, seq, s) => base.loadSince(g, seq, s),
+        load: async (g, s) => {
+          if (holdFirstLoad) {
+            holdFirstLoad = false;
+            loadEntered.resolve();
+            await loadRelease.promise;
+          }
+          return base.load(g, s);
+        },
+      }),
+    });
+    t.after(() => f.consumer.stop());
+    await f.create();
+
+    const c1 = new AbortController();
+    const c2 = new AbortController();
+    const n1 = routeAdjudicationNotice(f.router, id, ADJUDICATION_ACTOR, { kind: 'adjudicationChanged' }, c1.signal);
+    await loadEntered.promise;
+
+    const n2 = routeAdjudicationNotice(f.router, id, ADJUDICATION_ACTOR, { kind: 'adjudicationChanged' }, c2.signal);
+    await yieldToLoop();
+
+    c1.abort();
+    c2.abort();
+    loadRelease.resolve();
+
+    await assert.rejects(n1, (err: unknown) => err instanceof Error && err.name === 'AbortError');
+    await assert.rejects(n2, (err: unknown) => err instanceof Error && err.name === 'AbortError');
+    assert.equal(f.registry.holdsValidLease(id), false);
+    assert.equal(f.registry.captureTicket(id), undefined);
+    assert.equal(f.registry.ownedCount, 0);
+    assert.equal(f.consumer.isConsuming(id), false);
+    assert.equal(f.redis.current(), null);
+  }
+
+  {
+    // F3: notice 1 aborts while overlapping notice 2 proceeds into execution -> lease is preserved for notice 2.
+    const id = 'notice-race-two-notices-one-executes';
+    const loadEntered = latch();
+    const loadRelease = latch();
+    let holdFirstLoad = true;
+    const f = realRegistryFixture(id, {
+      log: (base) => ({
+        exists: (g, s) => base.exists(g, s),
+        head: (g, s) => base.head(g, s),
+        heads: (ids, s) => base.heads(ids, s),
+        append: (g, seq, ev, s) => base.append(g, seq, ev, s),
+        loadSince: (g, seq, s) => base.loadSince(g, seq, s),
+        load: async (g, s) => {
+          if (holdFirstLoad) {
+            holdFirstLoad = false;
+            loadEntered.resolve();
+            await loadRelease.promise;
+          }
+          return base.load(g, s);
+        },
+      }),
+    });
+    t.after(() => f.consumer.stop());
+    await f.create();
+
+    const c1 = new AbortController();
+    const c2 = new AbortController();
+    const n1 = routeAdjudicationNotice(f.router, id, ADJUDICATION_ACTOR, { kind: 'adjudicationChanged' }, c1.signal);
+    await loadEntered.promise;
+    const ticket = f.registry.captureTicket(id);
+    assert.ok(ticket);
+
+    const n2 = routeAdjudicationNotice(f.router, id, ADJUDICATION_ACTOR, { kind: 'adjudicationChanged' }, c2.signal);
+    await yieldToLoop();
+
+    c1.abort();
+    loadRelease.resolve();
+
+    await assert.rejects(n1, (err: unknown) => err instanceof Error && err.name === 'AbortError');
+    await n2;
+    assert.equal(f.registry.isTicketCurrent(ticket), true);
+    assert.equal(f.redis.current(), 'owner');
+  }
+});
+
+test('0d89e712: AdjudicationWorker + routedAdjudicationChange clean shutdown cancellation records zero failures/errors and leaks no lease', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const id = randomUUID();
+  const opId = randomUUID();
+  const executorId = randomUUID();
+  const f = realRegistryFixture(id);
+  await f.create();
+
+  let claimable = true;
+  let settled = false;
+  let released = false;
+  const store: AdjudicationWorkStore = {
+    listClaimableAdjudications: async () => (claimable ? [{ gameId: id, operationId: opId, generation: '0' }] : []),
+    listReleasableStops: async (_limit, _minAgeMs, excludeGameIds) =>
+      settled && !released && !excludeGameIds.includes(id) ? [{ gameId: id, stopOperationId: opId }] : [],
+    claimAdjudication: async (params) => {
+      claimable = false;
+      return new AdjudicationClaimGrant({
+        gameId: params.gameId,
+        operationId: params.operationId,
+        claimId: randomUUID(),
+        executorId: params.executorId,
+        generation: params.expectedGeneration,
+        leaseUntil: new Date(10_000),
+        leaseRemainingMs: 10_000,
+        capability: Buffer.alloc(32, 1),
+      });
+    },
+    renewAdjudication: async () => {
+      throw new Error('not expected');
+    },
+    createProofJob: async (_g, op) => op,
+    stepProofJob: (operationId) => ({
+      operationId,
+      status: 'ready',
+      workCompleted: 1,
+      deltaWork: 1,
+      slicesExecuted: 1,
+      handlesReady: true,
+    }),
+    escalateProofJob: () => false,
+    concludeUnresolvedProofJob: (operationId) => ({
+      operationId,
+      status: 'ready',
+      workCompleted: 0,
+      deltaWork: 0,
+      slicesExecuted: 0,
+      handlesReady: true,
+    }),
+    retainedResolutionAt: () => undefined,
+    settleAdjudication: async (params) => {
+      settled = true;
+      return {
+        gameId: params.gameId,
+        operationId: params.operationId,
+        startedSeq: 1,
+        finalSeq: 1,
+        eventCount: 1,
+        completedAt: 1_000,
+        resolvedEvent: {
+          type: 'AdjudicationResolved',
+          gameId: params.gameId,
+          operationId: params.operationId,
+          startedSeq: 1,
+          at: 1_000,
+          rulesVersion: 'rocky-adjudication@1',
+          effects: [],
+        },
+      };
+    },
+    cancelProofJob: () => {},
+    evictProofJob: () => true,
+    releaseClocks: async (params) => {
+      released = true;
+      return {
+        gameId: params.gameId,
+        releaseRequestId: params.releaseRequestId,
+        stopOperationId: params.expectedStopOperationId ?? opId,
+        releaseSeq: 2,
+        at: params.at,
+        flagDueMs: null,
+        pregameDueMs: null,
+      };
+    },
+  };
+
+  let failures = 0;
+  const errorLogs: Array<{ msg: string; fields?: LogFields }> = [];
+  const logger: Logger = {
+    debug: () => {},
+    info: () => {},
+    warn: () => {},
+    error: (msg, fields) => {
+      errorLogs.push({ msg, fields });
+    },
+    child: () => logger,
+  };
+
+  const claimEntered = latch();
+  const claimRelease = latch();
+  let holdFirstClaim = true;
+  f.redis.claimReply = async () => {
+    if (holdFirstClaim) {
+      holdFirstClaim = false;
+      claimEntered.resolve();
+      await claimRelease.promise;
+    }
+  };
+
+  const worker = new AdjudicationWorker({
+    store,
+    executorId,
+    publishWaitMs: 5_000,
+    leaseMs: 10_000,
+    pollMs: 100,
+    releaseGraceMs: 0,
+    now: () => 1_000,
+    publish: routedAdjudicationChange({
+      authority: f.authority,
+      router: f.router,
+      ownership: f.registry,
+      hasLocalSessions: () => false,
+    }),
+    failuresCounter: { inc: (n = 1) => { failures += n; } },
+    logger,
+  });
+
+  try {
+    const pass1 = worker.runPass();
+    await waitForLatch(claimEntered, 'worker notice claim to enter');
+    const stopping = worker.stop();
+    claimRelease.resolve();
+    await stopping;
+    await pass1;
+
+    assert.equal(failures, 0, 'clean shutdown cancellation must not increment failuresCounter');
+    assert.equal(errorLogs.length, 0, 'clean shutdown cancellation must not log errors');
+    assert.equal(worker.unpublishedCount, 1, 'FIFO notice must remain queued for restart');
+    assert.equal(released, false, 'clock release must remain blocked while notice is unpublished');
+    assert.equal(f.registry.holdsValidLease(id), false, 'newly acquired lease must be released on cancel');
+    assert.equal(f.redis.current(), null, 'Redis owner key must be deleted on cancel');
+
+    worker.start();
+    const pass2 = await worker.runPass();
+    assert.equal(pass2.released, 1);
+    assert.equal(worker.unpublishedCount, 0);
+    assert.equal(released, true);
+    assert.equal(failures, 0);
+    assert.equal(errorLogs.length, 0);
+  } finally {
+    claimRelease.resolve();
+    await worker.stop();
+    f.consumer.stop();
+    t.mock.timers.reset();
+  }
+});
+
+test('2593244c/0d89e712: Redis release failure on cancelled notice invalidates local lease, preserves AbortSignal/worker quietness, and logs bounded diagnostic', async (t) => {
+  // Part A: direct routeAdjudicationNotice preserves exact signal.reason despite Redis DEL rejection.
+  {
+    const id = 'notice-cancel-release-err-direct';
+    const f = realRegistryFixture(id);
+    t.after(() => f.consumer.stop());
+    await f.create();
+
+    const claimEntered = latch();
+    const claimRelease = latch();
+    f.redis.claimReply = async () => {
+      claimEntered.resolve();
+      await claimRelease.promise;
+    };
+
+    const origEval = f.redis.eval.bind(f.redis);
+    f.redis.eval = async (script, n, ...input) => {
+      if (script.includes("'DEL'")) {
+        throw new Error('simulated redis DEL failure');
+      }
+      return origEval(script, n, ...input);
+    };
+
+    const consoleErrors: unknown[][] = [];
+    const origConsoleError = console.error;
+    console.error = (...args: unknown[]) => {
+      consoleErrors.push(args);
+    };
+
+    try {
+      const controller = new AbortController();
+      const pending = routeAdjudicationNotice(
+        f.router,
+        id,
+        ADJUDICATION_ACTOR,
+        { kind: 'adjudicationChanged' },
+        controller.signal,
+      );
+      await claimEntered.promise;
+      controller.abort();
+      claimRelease.resolve();
+
+      await assert.rejects(pending, (err: unknown) => err === controller.signal.reason);
+      assert.equal(f.registry.holdsValidLease(id), false, 'local lease must remain invalidated');
+      assert.equal(f.registry.captureTicket(id), undefined);
+      assert.equal(f.registry.ownedCount, 0);
+      assert.equal(f.consumer.isConsuming(id), false);
+      assert.equal(consoleErrors.length, 1);
+      assert.equal(String(consoleErrors[0]![0]).includes(id), true);
+      assert.equal(String(consoleErrors[0]![1]).includes('simulated redis DEL failure'), true);
+    } finally {
+      console.error = origConsoleError;
+    }
+  }
+
+  // Part B: AdjudicationWorker clean shutdown cancellation with failing Redis DEL does not count as publication failure.
+  {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const id = randomUUID();
+    const opId = randomUUID();
+    const executorId = randomUUID();
+    const f = realRegistryFixture(id);
+    await f.create();
+
+    let claimable = true;
+    let settled = false;
+    let released = false;
+    const store: AdjudicationWorkStore = {
+      listClaimableAdjudications: async () => (claimable ? [{ gameId: id, operationId: opId, generation: '0' }] : []),
+      listReleasableStops: async (_limit, _minAgeMs, excludeGameIds) =>
+        settled && !released && !excludeGameIds.includes(id) ? [{ gameId: id, stopOperationId: opId }] : [],
+      claimAdjudication: async (params) => {
+        claimable = false;
+        return new AdjudicationClaimGrant({
+          gameId: params.gameId,
+          operationId: params.operationId,
+          claimId: randomUUID(),
+          executorId: params.executorId,
+          generation: params.expectedGeneration,
+          leaseUntil: new Date(10_000),
+          leaseRemainingMs: 10_000,
+          capability: Buffer.alloc(32, 1),
+        });
+      },
+      renewAdjudication: async () => {
+        throw new Error('not expected');
+      },
+      createProofJob: async (_g, op) => op,
+      stepProofJob: (operationId) => ({
+        operationId,
+        status: 'ready',
+        workCompleted: 1,
+        deltaWork: 1,
+        slicesExecuted: 1,
+        handlesReady: true,
+      }),
+      escalateProofJob: () => false,
+      concludeUnresolvedProofJob: (operationId) => ({
+        operationId,
+        status: 'ready',
+        workCompleted: 0,
+        deltaWork: 0,
+        slicesExecuted: 0,
+        handlesReady: true,
+      }),
+      retainedResolutionAt: () => undefined,
+      settleAdjudication: async (params) => {
+        settled = true;
+        return {
+          gameId: params.gameId,
+          operationId: params.operationId,
+          startedSeq: 1,
+          finalSeq: 1,
+          eventCount: 1,
+          completedAt: 1_000,
+          resolvedEvent: {
+            type: 'AdjudicationResolved',
+            gameId: params.gameId,
+            operationId: params.operationId,
+            startedSeq: 1,
+            at: 1_000,
+            rulesVersion: 'rocky-adjudication@1',
+            effects: [],
+          },
+        };
+      },
+      cancelProofJob: () => {},
+      evictProofJob: () => true,
+      releaseClocks: async (params) => {
+        released = true;
+        return {
+          gameId: params.gameId,
+          releaseRequestId: params.releaseRequestId,
+          stopOperationId: params.expectedStopOperationId ?? opId,
+          releaseSeq: 2,
+          at: params.at,
+          flagDueMs: null,
+          pregameDueMs: null,
+        };
+      },
+    };
+
+    let failDel = true;
+    const origEval = f.redis.eval.bind(f.redis);
+    f.redis.eval = async (script, n, ...input) => {
+      if (failDel && script.includes("'DEL'")) {
+        throw new Error('simulated redis DEL outage');
+      }
+      return origEval(script, n, ...input);
+    };
+
+    const claimEntered = latch();
+    const claimRelease = latch();
+    let holdFirstClaim = true;
+    f.redis.claimReply = async () => {
+      if (holdFirstClaim) {
+        holdFirstClaim = false;
+        claimEntered.resolve();
+        await claimRelease.promise;
+      }
+    };
+
+    let failures = 0;
+    const errorLogs: Array<{ msg: string; fields?: LogFields }> = [];
+    const logger: Logger = {
+      debug: () => {},
+      info: () => {},
+      warn: () => {},
+      error: (msg, fields) => {
+        errorLogs.push({ msg, fields });
+      },
+      child: () => logger,
+    };
+
+    const consoleErrors: unknown[][] = [];
+    const origConsoleError = console.error;
+    console.error = (...args: unknown[]) => {
+      consoleErrors.push(args);
+    };
+
+    const worker = new AdjudicationWorker({
+      store,
+      executorId,
+      publishWaitMs: 5_000,
+      leaseMs: 10_000,
+      pollMs: 100,
+      releaseGraceMs: 0,
+      now: () => 1_000,
+      publish: routedAdjudicationChange({
+        authority: f.authority,
+        router: f.router,
+        ownership: f.registry,
+        hasLocalSessions: () => false,
+      }),
+      failuresCounter: { inc: (n = 1) => { failures += n; } },
+      logger,
+    });
+
+    try {
+      const pass1 = worker.runPass();
+      await waitForLatch(claimEntered, 'worker notice claim to enter');
+      const stopping = worker.stop();
+      claimRelease.resolve();
+      await stopping;
+      await pass1;
+
+      assert.equal(failures, 0, 'Redis DEL cleanup error must not be counted as publication failure');
+      assert.equal(errorLogs.length, 0, 'Redis DEL cleanup error must not produce worker publication error logs');
+      assert.equal(worker.unpublishedCount, 1);
+      assert.equal(released, false);
+      assert.equal(f.registry.holdsValidLease(id), false, 'local lease must be invalidated even when DEL fails');
+      assert.equal(f.consumer.isConsuming(id), false);
+      assert.equal(consoleErrors.length, 1);
+      assert.equal(String(consoleErrors[0]![1]).includes('simulated redis DEL outage'), true);
+
+      failDel = false;
+      worker.start();
+      const pass2 = await worker.runPass();
+      assert.equal(pass2.released, 1);
+      assert.equal(worker.unpublishedCount, 0);
+      assert.equal(released, true);
+    } finally {
+      console.error = origConsoleError;
+      claimRelease.resolve();
+      await worker.stop();
+      f.consumer.stop();
+      t.mock.timers.reset();
+    }
+  }
+});
+
+test('2593244c: cancellation before apply with shared generation preserves concurrent committed AuthorityCommitError identity and lease', async (t) => {
+  const id = 'notice-cancel-shared-unknown-commit';
+  const loadEntered = latch();
+  const loadRelease = latch();
+  let holdFirstLoad = true;
+  let loseNextAppendAck = false;
+  const f = realRegistryFixture(id, {
+    log: (base) => ({
+      exists: (g, s) => base.exists(g, s),
+      head: (g, s) => base.head(g, s),
+      heads: (ids, s) => base.heads(ids, s),
+      loadSince: (g, seq, s) => base.loadSince(g, seq, s),
+      load: async (g, s) => {
+        if (holdFirstLoad) {
+          holdFirstLoad = false;
+          loadEntered.resolve();
+          await loadRelease.promise;
+        }
+        return base.load(g, s);
+      },
+      append: async (g, seq, ev, s) => {
+        const res = await base.append(g, seq, ev, s);
+        if (loseNextAppendAck) {
+          loseNextAppendAck = false;
+          throw new Error('commit acknowledgement lost');
+        }
+        return res;
+      },
+    }),
+  });
+  t.after(() => f.consumer.stop());
+  await f.create();
+
+  const controller = new AbortController();
+  const notice = routeAdjudicationNotice(
+    f.router,
+    id,
+    ADJUDICATION_ACTOR,
+    { kind: 'adjudicationChanged' },
+    controller.signal,
+  );
+  await loadEntered.promise;
+  const ticket = f.registry.captureTicket(id);
+  assert.ok(ticket);
+
+  // Concurrent real move shares the generation and waits behind rehydration, then hits AuthorityCommitError.
+  loseNextAppendAck = true;
+  const move = f.router.route(id, 'alice', { kind: 'move', uci: 'e2e4' });
+  await yieldToLoop();
+
+  controller.abort();
+  loadRelease.resolve();
+
+  await assert.rejects(notice, (err: unknown) => err === controller.signal.reason);
+  await assert.rejects(move, (err: unknown) => {
+    assert.ok(err instanceof AuthorityCommitError);
+    assert.ok(err.requestId.startsWith('local-'));
+    return true;
+  });
+  assert.equal(f.registry.isTicketCurrent(ticket), true);
+  assert.equal(f.redis.current(), 'owner');
+  assert.equal((await f.baseLog.load(id)).length, 2, 'real committed move must remain in durable log');
 });

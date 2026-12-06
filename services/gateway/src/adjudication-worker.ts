@@ -24,7 +24,7 @@
 
 import { setImmediate as yieldToLoop } from 'node:timers/promises';
 import type { JobStepResult } from '@chess-platform/game';
-import { ADJUDICATION_ACTOR, CommandOutcomeUnknownError } from '@chess-platform/realtime-gateway';
+import { ADJUDICATION_ACTOR, AuthorityError, CommandOutcomeUnknownError } from '@chess-platform/realtime-gateway';
 import type { Counter, Logger } from '@chess-platform/api';
 import {
   AdjudicationClaimExpiredError,
@@ -729,6 +729,7 @@ export class AdjudicationWorker {
             const publishTask = Promise.resolve(this.options.publish(next, controller.signal)).then(() => true);
             publishTask.catch((error) => {
               if (!timedOut) return;
+              if (isExpectedPublishCancellation(error, controller.signal)) return;
               try {
                 this.#fail(
                   'Publication of an adjudication change failed after timeout; it is retried on a later pass',
@@ -756,7 +757,7 @@ export class AdjudicationWorker {
               const monoNow = this.#monotonic();
               queue.retryAtMono = monoNow + Math.min(this.#maxBackoffMs, this.#pollMs * 2 ** Math.min(retryCount, 20));
             }
-            if (hasError) {
+            if (hasError && !isExpectedPublishCancellation(publishError, controller.signal)) {
               this.#fail(
                 'Publication of an adjudication change failed; it is retried on a later pass',
                 publishError,
@@ -1191,6 +1192,16 @@ function positiveBounded(value: number, name: string, max: number): number {
 
 function describe(error: unknown): string {
   return error instanceof Error ? (error.stack ?? error.message) : String(error);
+}
+
+function isExpectedPublishCancellation(error: unknown, signal: AbortSignal): boolean {
+  if (!signal.aborted) return false;
+  if (error instanceof CommandOutcomeUnknownError) return false;
+  if (error === signal.reason) return true;
+  if (typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError') {
+    return true;
+  }
+  return error instanceof AuthorityError && error.code === 'command_expired';
 }
 
 function publishFailureContext(
