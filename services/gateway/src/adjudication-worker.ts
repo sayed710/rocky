@@ -46,7 +46,7 @@ export interface AdjudicationWorkStore {
   listReleasableStops(limit: number, minAgeMs: number, excludeGameIds: readonly string[]): Promise<Array<{ gameId: string; stopOperationId: string }>>;
   claimAdjudication(params: ClaimAdjudicationParams): Promise<AdjudicationClaimGrant>;
   renewAdjudication(params: RenewAdjudicationParams): Promise<AdjudicationClaimGrant>;
-  createProofJob(gameId: string, operationId: string): Promise<string>;
+  createProofJob(gameId: string, operationId: string, signal?: AbortSignal): Promise<string>;
   stepProofJob(operationId: string, totalWorkBudget: number, shouldYield?: () => boolean): JobStepResult;
   escalateProofJob(operationId: string): boolean;
   concludeUnresolvedProofJob(operationId: string): JobStepResult;
@@ -138,6 +138,16 @@ const DEFAULT_MAX_HELD_PROOFS = 8;
 /** Bounded extra wait after `stop()` aborts an active publication before detaching from an abort-ignoring publisher. */
 const PUBLISH_SHUTDOWN_GRACE_MS = 150;
 
+interface PendingJobLoad {
+  readonly controller: AbortController;
+  readonly cancelWait: () => void;
+  settled: boolean;
+}
+
+type LoadOutcome =
+  | { readonly ok: true; readonly createdId: string }
+  | { readonly ok: false; readonly error: unknown };
+
 interface InFlightJob {
   readonly gameId: string;
   readonly operationId: string;
@@ -147,6 +157,7 @@ interface InFlightJob {
   renewing?: Promise<AdjudicationClaimGrant>;
   renewalAttempts?: number;
   nextRenewalAtMono?: number;
+  load?: PendingJobLoad;
 }
 
 interface GameNoticeQueue {
@@ -184,6 +195,8 @@ export class AdjudicationWorker {
   #running: Promise<void> | undefined;
   readonly #activeRenewals = new Set<Promise<unknown>>();
   readonly #activePublishControllers = new Set<AbortController>();
+  readonly #pendingLoads = new Set<Promise<unknown>>();
+  readonly #detachedLoads = new Set<PendingJobLoad>();
   #consecutiveErrors = 0;
   readonly #releaseGraceMs: number;
   readonly #publishWaitMs: number;
@@ -277,12 +290,15 @@ export class AdjudicationWorker {
   #isCompletedStopped(): boolean {
     return this.#halting && this.#stopped && this.#inFlight.size === 0 &&
       !this.#running && !this.#runningPass && this.#activeRenewals.size === 0 &&
-      this.#activePublishControllers.size === 0;
+      this.#activePublishControllers.size === 0 && this.#pendingLoads.size === 0;
   }
 
   async #executeShutdown(): Promise<void> {
     try {
-      await Promise.allSettled([this.#running, this.#runningPass, ...this.#activeRenewals]);
+      for (const held of this.#inFlight.values()) {
+        held.load?.controller.abort();
+      }
+      await Promise.allSettled([this.#running, this.#runningPass, ...this.#activeRenewals, ...this.#pendingLoads]);
       for (const operationId of this.#inFlight.keys()) {
         this.#dropJob(operationId);
       }
@@ -349,7 +365,7 @@ export class AdjudicationWorker {
 
     failed += await this.#sweepHeld(tally);
     const capacityBound = Math.min(this.#maxHeldProofs, MAX_CONTROLLER_CAPACITY);
-    const freeCapacity = Math.max(0, capacityBound - this.#inFlight.size);
+    const freeCapacity = Math.max(0, capacityBound - this.#occupiedCapacity());
     const freshResult = await this.#admitFresh(freeCapacity, capacityBound, tally);
     failed += freshResult.failed;
 
@@ -400,7 +416,7 @@ export class AdjudicationWorker {
     let failed = 0;
     let reservedSlots = 0;
     await this.#eachBounded(fresh, async (op) => {
-      if (this.#inFlight.size + reservedSlots >= capacityBound) {
+      if (this.#occupiedCapacity() + reservedSlots >= capacityBound) {
         onOutcome('skipped');
         return;
       }
@@ -570,9 +586,20 @@ export class AdjudicationWorker {
     }
   }
 
+  #occupiedCapacity(): number {
+    return this.#inFlight.size + this.#detachedLoads.size;
+  }
+
   #cleanupHeldJob(held: InFlightJob): void {
     if (this.#inFlight.get(held.operationId) === held) {
       this.#inFlight.delete(held.operationId);
+      const pendingLoad = held.load;
+      if (pendingLoad && !pendingLoad.settled) {
+        this.#detachedLoads.add(pendingLoad);
+        pendingLoad.cancelWait();
+        pendingLoad.controller.abort();
+        return;
+      }
       this.#dropJob(held.operationId);
     }
   }
@@ -613,7 +640,9 @@ export class AdjudicationWorker {
       await this.#settleAndRelease(gameId, operationId, grant, retained);
       return 'settled';
     } catch (error) {
-      if (error instanceof AdjudicationConflictError) return 'skipped';
+      if (error instanceof AdjudicationConflictError || error instanceof AdjudicationClaimExpiredError) {
+        return 'skipped';
+      }
       throw error;
     } finally {
       if (!keep) {
@@ -635,8 +664,10 @@ export class AdjudicationWorker {
     let grant = heldJob.grant;
     const started = this.#monotonic();
     if (!heldJob.jobInitialized) {
-      await this.#store.createProofJob(gameId, operationId);
-      heldJob.jobInitialized = true;
+      const loaded = await this.#loadProofJob(gameId, operationId, heldJob);
+      if (!loaded) {
+        return null;
+      }
     }
     if (!this.#isHeldJobEligible(heldJob) || this.#isLeaseExpired(heldJob)) {
       return null;
@@ -681,6 +712,72 @@ export class AdjudicationWorker {
       throw new Error(`proof job ended ${step.status}, not ready`);
     }
     return { status: 'ready', grant };
+  }
+
+  async #loadProofJob(gameId: string, operationId: string, heldJob: InFlightJob): Promise<boolean> {
+    const controller = new AbortController();
+    let cancelWait!: () => void;
+    const cancelledPromise = new Promise<'cancelled'>((resolve) => {
+      cancelWait = () => resolve('cancelled');
+    });
+    const load: PendingJobLoad = {
+      controller,
+      cancelWait,
+      settled: false,
+    };
+    heldJob.load = load;
+
+    let rawPromise: Promise<string>;
+    try {
+      rawPromise = Promise.resolve(this.#store.createProofJob(gameId, operationId, controller.signal));
+    } catch (error) {
+      rawPromise = Promise.reject(error);
+    }
+
+    const trackedLoad = rawPromise.then<LoadOutcome, LoadOutcome>(
+      (createdId) => ({ ok: true, createdId }),
+      (error: unknown) => ({ ok: false, error }),
+    ).then((outcome) => {
+      load.settled = true;
+      if (heldJob.load === load) {
+        heldJob.load = undefined;
+      }
+      // If ownership was lost before the load settled, drop any late-installed
+      // job only when no newer InFlightJob owns this operationId.
+      if (this.#inFlight.get(operationId) !== heldJob && !this.#inFlight.has(operationId)) {
+        this.#dropJob(operationId);
+        if (
+          outcome.ok &&
+          typeof outcome.createdId === 'string' &&
+          outcome.createdId.length > 0 &&
+          outcome.createdId !== operationId &&
+          !this.#inFlight.has(outcome.createdId)
+        ) {
+          this.#dropJob(outcome.createdId);
+        }
+      }
+      return outcome;
+    }).finally(() => {
+      this.#pendingLoads.delete(trackedLoad);
+      this.#detachedLoads.delete(load);
+    });
+    this.#pendingLoads.add(trackedLoad);
+
+    const result = await Promise.race([trackedLoad, cancelledPromise]);
+    if (result === 'cancelled') {
+      return false;
+    }
+    if (!result.ok) {
+      if (controller.signal.aborted || !this.#isHeldJobEligible(heldJob)) {
+        return false;
+      }
+      throw result.error;
+    }
+    if (!this.#isHeldJobEligible(heldJob) || this.#isLeaseExpired(heldJob)) {
+      return false;
+    }
+    heldJob.jobInitialized = true;
+    return true;
   }
 
   #dropJob(operationId: string): void {
@@ -974,7 +1071,7 @@ export class AdjudicationWorker {
   }
 
   #handleRenewalFailure(held: InFlightJob, error: unknown): AdjudicationClaimGrant {
-    if (error instanceof AdjudicationConflictError) {
+    if (error instanceof AdjudicationConflictError || error instanceof AdjudicationClaimExpiredError) {
       this.#cleanupHeldJob(held);
       throw error;
     }
