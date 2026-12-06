@@ -1004,7 +1004,9 @@ export class GameAuthority {
       const lifecycleAtObserved =
         atObserved?.type === 'AdjudicationStarted' || atObserved?.type === 'AdjudicationResolved';
       const coveredByPrecedingResolved =
-        preceding?.type === 'AdjudicationResolved' && preceding.effects.length > 0;
+        atObserved?.type !== 'GameEnded' &&
+        preceding?.type === 'AdjudicationResolved' &&
+        preceding.effects.length > 0;
       if (!lifecycleAtObserved && !coveredByPrecedingResolved) {
         return { kind: 'none' };
       }
@@ -1013,7 +1015,7 @@ export class GameAuthority {
     if (state.adjudication === 'proving' || state.adjudication === 'stopped') {
       return { kind: 'route' };
     }
-    if (state.status.over) {
+    if (state.status.over && (observedRevision === undefined || state.stateRevision > observedRevision)) {
       return { kind: 'deliverState', state };
     }
     return { kind: 'none' };

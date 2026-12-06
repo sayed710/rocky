@@ -289,15 +289,31 @@ test('inspectWatchedResync preserves route for non-terminal adjudication and del
   await settleAndRelease(log, 2100, 2200);
   assert.deepEqual(await authority.inspectWatchedResync('g1', 0), { kind: 'route' });
 
-  // Append an ordinary terminal move/resign after release -> deliverState without lease routing.
-  const afterRelease = Game.fromEvents((await log.load('g1')).map((e) => e.event)).resign('b', 2300);
-  await log.append('g1', 4, afterRelease.events);
+  // Admit and settle a terminal resignation through the managed adjudication flow -> deliverState without lease routing.
+  clock.now = 2300;
+  await authority.apply('g1', 'b', { kind: 'resign' });
+  const logged = await log.load('g1');
+  const game = Game.fromEvents(logged.map((e) => e.event));
+  const pending = game.adjudication!;
+  const ctrl = new AdjudicationJobController();
+  ctrl.createJob(pending.prepared, game);
+  while (ctrl.getJob(pending.operationId)!.status === 'active') ctrl.stepJob(pending.operationId, 1000);
+  const settled = ctrl.settleJob(game, pending.operationId, 2400);
+  await log.append('g1', logged.length - 1, settled.batch);
+  const expectedRevision = logged.length - 1 + settled.batch.length;
+
   const terminalPlan = await authority.inspectWatchedResync('g1', 0);
   assert.equal(terminalPlan.kind, 'deliverState');
   if (terminalPlan.kind === 'deliverState') {
     assert.equal(terminalPlan.state.status.over, true);
-    assert.equal(terminalPlan.state.stateRevision, 5);
+    if (terminalPlan.state.status.over) {
+      assert.equal(terminalPlan.state.status.termination, 'resignation');
+      assert.equal(terminalPlan.state.status.result, '1-0');
+    }
+    assert.equal(terminalPlan.state.stateRevision, expectedRevision);
   }
+  assert.equal((await authority.inspectWatchedResync('g1', expectedRevision - 1)).kind, 'deliverState');
+  assert.deepEqual(await authority.inspectWatchedResync('g1', expectedRevision), { kind: 'none' });
 });
 
 test('clearStaleAdjudicatingResident enforces local lease, remote divergence, and CAS safety across concurrent reload', async () => {
