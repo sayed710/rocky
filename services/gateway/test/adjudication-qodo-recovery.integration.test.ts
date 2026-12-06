@@ -58,6 +58,8 @@ const FEN_MATE1 = '7k/4Q3/6K1/8/8/8/8/8 w - - 0 1';
 const FEN_CLOSED_DEAD = 'Bb2kb2/bKp1p1p1/1pP1P1P1/1P6/p5P1/P7/8/8 b - - 0 1';
 // Family C residual-search fixture from packages/chess-core/test/unwinnability.test.ts (Line 137).
 const FEN_FAMILY_C_LINE137 = '1k6/1P5p/BP3p2/1P6/8/8/5PKP/8 b - - 0 1';
+// Corpus Line 15 dead-root fixture from docs/adr/0168-general-unwinnability-analysis-prototype.md.
+const FEN_CORPUS_LINE15 = 'Bb1k1b2/bKp1p1p1/1pP1P1P1/1P6/p5P1/P7/8/8 w - - 0 1';
 
 class SimpleTokenVerifier implements TokenVerifier {
   verify(token: string): { readonly userId: string } | null {
@@ -2436,142 +2438,162 @@ stackTest('flag expiry on the closed-graph legacy position admits, settles one d
   });
 });
 
-stackTest('a legal move on the Family C Line 137 dead root admits, settles one dead_position without applying the move, and replays terminal', async () => {
-  await withTestDatabase(async ({ pool }) => {
-    const redis = new Redis(REDIS_URL!, { maxRetriesPerRequest: null });
-    const store = new PostgresEventStore(pool);
-    const adjudicationStore = new PgAdjudicationStore(pool);
-    const clock = { now: 2000 };
-    const nodeA = createNode(redis, store, adjudicationStore, clock);
-    const nodeB = createNode(redis, store, adjudicationStore, clock);
-    let worker: AdjudicationWorker | undefined;
+const DEAD_ROOT_LEGAL_MOVE_CASES = [
+  {
+    name: 'a legal move on the Family C Line 137 dead root admits, settles one dead_position without applying the move, and replays terminal',
+    label: 'Line 137',
+    fen: FEN_FAMILY_C_LINE137,
+    turn: 'b' as const,
+    uci: 'h7h6',
+  },
+  {
+    name: 'a legal futile pawn advance g4g5 on the corpus Line 15 dead root admits, settles one dead_position without applying the move, and replays terminal',
+    label: 'Line 15',
+    fen: FEN_CORPUS_LINE15,
+    turn: 'w' as const,
+    uci: 'g4g5',
+  },
+] as const;
 
-    try {
-      const { gameId, black } = await seedGame(pool, FEN_FAMILY_C_LINE137);
+for (const deadCase of DEAD_ROOT_LEGAL_MOVE_CASES) {
+  stackTest(deadCase.name, async () => {
+    await withTestDatabase(async ({ pool }) => {
+      const redis = new Redis(REDIS_URL!, { maxRetriesPerRequest: null });
+      const store = new PostgresEventStore(pool);
+      const adjudicationStore = new PgAdjudicationStore(pool);
+      const clock = { now: 2000 };
+      const nodeA = createNode(redis, store, adjudicationStore, clock);
+      const nodeB = createNode(redis, store, adjudicationStore, clock);
+      let worker: AdjudicationWorker | undefined;
 
-      // Owner A claims and loads the live Family C root; black is to move at ply 0.
-      assert.equal((await nodeA.registry.claim(gameId)).owned, true);
-      assert.equal(await nodeA.authority.ensureLoaded(gameId), true);
-      const root = nodeA.authority.getState(gameId);
-      assert.equal(root.turn, 'b');
-      assert.equal(root.ply, 0);
-      assert.equal(root.fen, FEN_FAMILY_C_LINE137);
-      assert.equal(root.adjudication, undefined);
-      assert.equal(root.status.over, false);
-
-      // Anonymous spectator joins the remote replica before admission.
-      const spectator = nodeB.connect();
-      spectator.deliver({ t: 'join', gameId });
-      await waitForCondition('spectator joined on node B', () => spectator.sent.some((m) => m.t === 'joined'));
-      assert.equal(nodeB.authority.has(gameId), true);
-      assert.equal(nodeB.registry.holdsValidLease(gameId), false);
-
-      // The real endpoint admits the legal h7h6 move as a durable proof obligation.
-      const admitted = await nodeA.router.route(gameId, black, { kind: 'move', uci: 'h7h6' });
-      assert.deepEqual(admitted.events.map((e) => e.type), ['AdjudicationStarted']);
-      assert.equal(nodeA.authority.getState(gameId).adjudication, 'proving');
-      assert.equal(nodeA.authority.getState(gameId).status.over, false);
-      // The proposed move is suspended behind the proof and must not be applied.
-      assert.equal(nodeA.authority.getState(gameId).ply, 0);
-      assert.equal(nodeA.authority.getState(gameId).fen, FEN_FAMILY_C_LINE137);
-      const admittedTypes = (await store.load(gameId)).map((entry) => entry.event.type);
-      assert.equal(admittedTypes.at(-1), 'AdjudicationStarted');
-      assert.equal(admittedTypes.includes('MovePlayed'), false, 'admission must not apply h7h6');
-      assert.equal(admittedTypes.includes('GameEnded'), false, 'admission must not end the game before proof settles');
-      await waitForCondition('spectator observed proving on node B', () =>
-        spectator.sent.some((m) => m.t === 'state' && m.state.adjudication === 'proving'),
-      );
-      assert.equal(spectator.sent.some((m) => m.t === 'ended'), false, 'no terminal frame before settlement');
-      assert.equal(spectator.sent.some((m) => m.t === 'move'), false, 'no move frame before settlement');
-
-      // The real worker proves the dead root through PgAdjudicationStore; owner A publishes the durable change.
-      worker = new AdjudicationWorker({
-        store: adjudicationStore,
-        executorId: randomUUID(),
-        sliceBudget: 5_000,
-        releaseGraceMs: 0,
-        now: () => clock.now,
-        publish: routedAdjudicationChange({
-          authority: nodeA.authority,
-          router: nodeA.router,
-          hasLocalSessions: () => true,
-        }),
-      });
-
-      clock.now = 2_500;
-      let settled = 0;
-      let released = 0;
-      for (let attempt = 0; attempt < 100 && settled === 0; attempt++) {
-        const pass = await worker.runPass();
-        settled += pass.settled;
-        released += pass.released;
-        assert.equal(pass.failed, 0);
-        if (settled === 0) await new Promise((resolve) => setTimeout(resolve, 20));
-      }
-      assert.equal(settled, 1, 'the Line 137 dead root must settle exactly one adjudication');
-      assert.equal(released, 0, 'a terminal dead_position settlement releases no clock');
-
-      // Durable log: one resolution, one draw ending, and no applied move or live stop.
-      const events = (await store.load(gameId)).map((entry) => entry.event);
-      assert.equal(events.filter((event) => event.type === 'AdjudicationResolved').length, 1);
-      assert.equal(events.filter((event) => event.type === 'MovePlayed').length, 0, 'h7h6 must never be applied');
-      assert.equal(
-        events.some((event) => event.type === 'AdjudicationClocksStarted'),
-        false,
-        'a terminal settlement starts no live clock',
-      );
-      const endings = events.filter((event) => event.type === 'GameEnded');
-      assert.equal(endings.length, 1);
-      const ended = endings[0]!;
-      assert.equal(ended.type, 'GameEnded');
-      if (ended.type === 'GameEnded') {
-        assert.equal(ended.result, '1/2-1/2');
-        assert.equal(ended.termination, 'dead_position');
-        assert.equal(ended.winner, null);
-      }
-
-      // Exactly one matching terminal frame reached the connected remote room, and no move frame.
-      await waitForCondition('spectator received terminal frame on node B', () => spectator.all('ended').length > 0);
-      const terminals = spectator.all('ended').filter((m) => m.gameId === gameId);
-      assert.equal(terminals.length, 1, 'the remote room must see exactly one terminal frame');
-      assert.equal(terminals[0]!.result, '1/2-1/2');
-      assert.equal(terminals[0]!.termination, 'dead_position');
-      assert.equal(terminals[0]!.winner, null);
-      assert.equal(
-        spectator.all('move').filter((m) => m.gameId === gameId).length,
-        0,
-        'h7h6 must never reach clients as a move',
-      );
-
-      // Durable replay reproduces the terminal state from the log alone.
-      const replay = Game.fromEvents(events);
-      assert.ok(replay.status.over, 'replay must reproduce a terminal status');
-      if (!replay.status.over) throw new Error('expected a terminal replay status');
-      assert.equal(replay.status.termination, 'dead_position');
-      assert.equal(replay.status.result, '1/2-1/2');
-      assert.equal(replay.status.winner, null);
-      assert.equal(replay.ply, 0);
-      assert.equal(replay.fen, FEN_FAMILY_C_LINE137);
-      assert.equal(replay.moves.length, 0, 'replay must hold no applied move');
-      assert.equal(replay.stoppedClock, null, 'a terminal settlement leaves no managed stop to release');
-
-      // A further pass after the terminal frame must neither settle nor release anything.
-      const quiet = await worker.runPass();
-      assert.equal(quiet.settled, 0, 'the settled adjudication must not settle a second time');
-      assert.equal(quiet.released, 0, 'the settled adjudication must not release a clock');
-      assert.equal(
-        spectator.all('ended').filter((m) => m.gameId === gameId).length,
-        1,
-        'the remote room must still hold exactly one terminal frame',
-      );
-    } finally {
       try {
-        await worker?.stop();
+        const { gameId, white, black } = await seedGame(pool, deadCase.fen);
+        const mover = deadCase.turn === 'w' ? white : black;
+
+        // Owner A claims and loads the live dead root at ply 0.
+        assert.equal((await nodeA.registry.claim(gameId)).owned, true);
+        assert.equal(await nodeA.authority.ensureLoaded(gameId), true);
+        const root = nodeA.authority.getState(gameId);
+        assert.equal(root.turn, deadCase.turn);
+        assert.equal(root.ply, 0);
+        assert.equal(root.fen, deadCase.fen);
+        assert.equal(root.adjudication, undefined);
+        assert.equal(root.status.over, false);
+
+        // Anonymous spectator joins the remote replica before admission.
+        const spectator = nodeB.connect();
+        spectator.deliver({ t: 'join', gameId });
+        await waitForCondition('spectator joined on node B', () => spectator.sent.some((m) => m.t === 'joined'));
+        assert.equal(nodeB.authority.has(gameId), true);
+        assert.equal(nodeB.registry.holdsValidLease(gameId), false);
+
+        // The real endpoint admits the legal move as a durable proof obligation.
+        const admitted = await nodeA.router.route(gameId, mover, { kind: 'move', uci: deadCase.uci });
+        assert.deepEqual(admitted.events.map((e) => e.type), ['AdjudicationStarted']);
+        assert.equal(nodeA.authority.getState(gameId).adjudication, 'proving');
+        assert.equal(nodeA.authority.getState(gameId).status.over, false);
+        // The proposed move is suspended behind the proof and must not be applied.
+        assert.equal(nodeA.authority.getState(gameId).ply, 0);
+        assert.equal(nodeA.authority.getState(gameId).fen, deadCase.fen);
+        const admittedTypes = (await store.load(gameId)).map((entry) => entry.event.type);
+        assert.equal(admittedTypes.at(-1), 'AdjudicationStarted');
+        assert.equal(admittedTypes.includes('MovePlayed'), false, `admission must not apply ${deadCase.uci}`);
+        assert.equal(admittedTypes.includes('GameEnded'), false, 'admission must not end the game before proof settles');
+        await waitForCondition('spectator observed proving on node B', () =>
+          spectator.sent.some((m) => m.t === 'state' && m.state.adjudication === 'proving'),
+        );
+        assert.equal(spectator.sent.some((m) => m.t === 'ended'), false, 'no terminal frame before settlement');
+        assert.equal(spectator.sent.some((m) => m.t === 'move'), false, 'no move frame before settlement');
+
+        // The real worker proves the dead root through PgAdjudicationStore; owner A publishes the durable change.
+        worker = new AdjudicationWorker({
+          store: adjudicationStore,
+          executorId: randomUUID(),
+          sliceBudget: 5_000,
+          releaseGraceMs: 0,
+          now: () => clock.now,
+          publish: routedAdjudicationChange({
+            authority: nodeA.authority,
+            router: nodeA.router,
+            hasLocalSessions: () => true,
+          }),
+        });
+
+        clock.now = 2_500;
+        let settled = 0;
+        let released = 0;
+        for (let attempt = 0; attempt < 100 && settled === 0; attempt++) {
+          const pass = await worker.runPass();
+          settled += pass.settled;
+          released += pass.released;
+          assert.equal(pass.failed, 0);
+          if (settled === 0) await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        assert.equal(settled, 1, `the ${deadCase.label} dead root must settle exactly one adjudication`);
+        assert.equal(released, 0, 'a terminal dead_position settlement releases no clock');
+
+        // Durable log: one resolution, one draw ending, and no applied move or live stop.
+        const events = (await store.load(gameId)).map((entry) => entry.event);
+        assert.equal(events.filter((event) => event.type === 'AdjudicationResolved').length, 1);
+        assert.equal(events.filter((event) => event.type === 'MovePlayed').length, 0, `${deadCase.uci} must never be applied`);
+        assert.equal(
+          events.some((event) => event.type === 'AdjudicationClocksStarted'),
+          false,
+          'a terminal settlement starts no live clock',
+        );
+        const endings = events.filter((event) => event.type === 'GameEnded');
+        assert.equal(endings.length, 1);
+        const ended = endings[0]!;
+        assert.equal(ended.type, 'GameEnded');
+        if (ended.type === 'GameEnded') {
+          assert.equal(ended.result, '1/2-1/2');
+          assert.equal(ended.termination, 'dead_position');
+          assert.equal(ended.winner, null);
+        }
+
+        // Exactly one matching terminal frame reached the connected remote room, and no move frame.
+        await waitForCondition('spectator received terminal frame on node B', () => spectator.all('ended').length > 0);
+        const terminals = spectator.all('ended').filter((m) => m.gameId === gameId);
+        assert.equal(terminals.length, 1, 'the remote room must see exactly one terminal frame');
+        assert.equal(terminals[0]!.result, '1/2-1/2');
+        assert.equal(terminals[0]!.termination, 'dead_position');
+        assert.equal(terminals[0]!.winner, null);
+        assert.equal(
+          spectator.all('move').filter((m) => m.gameId === gameId).length,
+          0,
+          `${deadCase.uci} must never reach clients as a move`,
+        );
+
+        // Durable replay reproduces the terminal state from the log alone.
+        const replay = Game.fromEvents(events);
+        assert.ok(replay.status.over, 'replay must reproduce a terminal status');
+        if (!replay.status.over) throw new Error('expected a terminal replay status');
+        assert.equal(replay.status.termination, 'dead_position');
+        assert.equal(replay.status.result, '1/2-1/2');
+        assert.equal(replay.status.winner, null);
+        assert.equal(replay.ply, 0);
+        assert.equal(replay.fen, deadCase.fen);
+        assert.equal(replay.moves.length, 0, 'replay must hold no applied move');
+        assert.equal(replay.stoppedClock, null, 'a terminal settlement leaves no managed stop to release');
+
+        // A further pass after the terminal frame must neither settle nor release anything.
+        const quiet = await worker.runPass();
+        assert.equal(quiet.settled, 0, 'the settled adjudication must not settle a second time');
+        assert.equal(quiet.released, 0, 'the settled adjudication must not release a clock');
+        assert.equal(
+          spectator.all('ended').filter((m) => m.gameId === gameId).length,
+          1,
+          'the remote room must still hold exactly one terminal frame',
+        );
       } finally {
-        await nodeA.close();
-        await nodeB.close();
-        await redis.quit().catch(() => undefined);
+        try {
+          await worker?.stop();
+        } finally {
+          await nodeA.close();
+          await nodeB.close();
+          await redis.quit().catch(() => undefined);
+        }
       }
-    }
+    });
   });
-});
+}
