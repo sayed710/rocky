@@ -77,6 +77,22 @@ const SAFE_PUBLISH_FAILURE_CAUSES: ReadonlySet<string> = new Set([
   'NR_CLOSED',
 ]);
 
+const SAFE_ERROR_CATEGORIES: ReadonlySet<string> = new Set([
+  'Error',
+  'TypeError',
+  'RangeError',
+  'ReferenceError',
+  'SyntaxError',
+  'URIError',
+  'EvalError',
+  'AggregateError',
+  'AbortError',
+  'SubscriptionCancelledError',
+  'AuthorityError',
+  'ReplyError',
+  'MaxRetriesPerRequestError',
+]);
+
 /**
  * Bounded, log-safe classification of a publish failure. Only an allow-listed
  * `code` is ever returned; the error object, message, stack, arbitrary
@@ -87,6 +103,24 @@ function classifyPublishFailure(err: unknown): string {
   try {
     const code: unknown = (err as { code?: unknown }).code;
     return typeof code === 'string' && SAFE_PUBLISH_FAILURE_CAUSES.has(code) ? code : 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
+/**
+ * Bounded, log-safe diagnostic category for subscriber and subscribe/unsubscribe errors.
+ * Returns only an allow-listed transport `code`, an allow-listed built-in/domain `name`,
+ * a primitive `typeof` label, or `'unknown'`. Never exposes raw messages, stacks, or payloads.
+ */
+function classifyFailureDiagnostic(err: unknown): string {
+  const safeCode = classifyPublishFailure(err);
+  if (safeCode !== 'unknown') return safeCode;
+  if (err === null) return 'null';
+  if (typeof err !== 'object') return typeof err;
+  try {
+    const name: unknown = (err as { name?: unknown }).name;
+    return typeof name === 'string' && SAFE_ERROR_CATEGORIES.has(name) ? name : 'unknown';
   } catch {
     return 'unknown';
   }
@@ -103,8 +137,8 @@ export class InMemoryPubSub implements PubSub {
     for (const handler of [...subs]) {
       try {
         handler(msg);
-      } catch {
-        console.error(`[InMemoryPubSub] Subscriber threw on channel: ${channel}`);
+      } catch (err: unknown) {
+        console.error(`[InMemoryPubSub] Subscriber threw on channel: ${channel} (cause: ${classifyFailureDiagnostic(err)})`);
       }
     }
   }
@@ -254,8 +288,8 @@ export class RedisPubSub implements PubSub {
       for (const handler of [...subs]) {
         try {
           handler(envelope.msg);
-        } catch {
-          console.error(`[RedisPubSub] Remote subscriber threw on channel: ${channel}`);
+        } catch (err: unknown) {
+          console.error(`[RedisPubSub] Remote subscriber threw on channel: ${channel} (cause: ${classifyFailureDiagnostic(err)})`);
         }
       }
     };
@@ -315,7 +349,14 @@ export class RedisPubSub implements PubSub {
     const entry = this.createPendingEntry(channel);
     const gen = entry.generation;
 
-    void Promise.resolve(this.sub.subscribe(channel))
+    let pending: Promise<void>;
+    try {
+      pending = Promise.resolve(this.sub.subscribe(channel));
+    } catch (err: unknown) {
+      pending = Promise.reject(err);
+    }
+
+    void pending
       .then(() => {
         const current = this.subscriptionEntries.get(channel);
         if (current && current.generation === gen) {
@@ -324,7 +365,7 @@ export class RedisPubSub implements PubSub {
         }
       })
       .catch((err: unknown) => {
-        console.error(`[RedisPubSub] Subscribe failed on channel: ${channel}`);
+        console.error(`[RedisPubSub] Subscribe failed on channel: ${channel} (cause: ${classifyFailureDiagnostic(err)})`);
         const current = this.subscriptionEntries.get(channel);
         if (current && current.generation === gen) {
           current.settled = 'failed';
@@ -348,8 +389,8 @@ export class RedisPubSub implements PubSub {
     for (const listener of [...this.reconnectListeners]) {
       try {
         listener();
-      } catch {
-        console.error('[RedisPubSub] onReconnect listener threw');
+      } catch (err: unknown) {
+        console.error(`[RedisPubSub] onReconnect listener threw (cause: ${classifyFailureDiagnostic(err)})`);
       }
     }
   }
@@ -407,8 +448,8 @@ export class RedisPubSub implements PubSub {
       for (const handler of [...subs]) {
         try {
           handler(msg);
-        } catch {
-          console.error(`[RedisPubSub] Local subscriber threw on channel: ${channel}`);
+        } catch (err: unknown) {
+          console.error(`[RedisPubSub] Local subscriber threw on channel: ${channel} (cause: ${classifyFailureDiagnostic(err)})`);
         }
       }
     }
@@ -428,8 +469,8 @@ export class RedisPubSub implements PubSub {
       for (const listener of [...this.publishFailedListeners]) {
         try {
           listener(channel);
-        } catch {
-          console.error(`[RedisPubSub] onPublishFailed listener threw on channel: ${channel}`);
+        } catch (err: unknown) {
+          console.error(`[RedisPubSub] onPublishFailed listener threw on channel: ${channel} (cause: ${classifyFailureDiagnostic(err)})`);
         }
       }
     });
@@ -464,8 +505,14 @@ export class RedisPubSub implements PubSub {
           oldEntry.reject(new SubscriptionCancelledError(`Subscription cancelled on channel ${channel}`));
         }
         this.subscriptionEntries.delete(channel);
-        void Promise.resolve(this.sub.unsubscribe(channel)).catch(() => {
-          console.error(`[RedisPubSub] Unsubscribe failed on channel: ${channel}`);
+        let unsubPending: Promise<void>;
+        try {
+          unsubPending = Promise.resolve(this.sub.unsubscribe(channel));
+        } catch (err: unknown) {
+          unsubPending = Promise.reject(err);
+        }
+        void unsubPending.catch((err: unknown) => {
+          console.error(`[RedisPubSub] Unsubscribe failed on channel: ${channel} (cause: ${classifyFailureDiagnostic(err)})`);
         });
       }
     };
