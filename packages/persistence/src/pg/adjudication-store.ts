@@ -49,6 +49,7 @@ import {
 import {
   AdjudicationCompletionSeam,
 } from './adjudication-completion-seam';
+import { borrowClient } from './abortable-client';
 import {
   acquireGameLockAndCheckIsolation,
   assertIdenticalSettlementRetry,
@@ -148,15 +149,23 @@ export class PgAdjudicationStore {
     this.#seam = new AdjudicationCompletionSeam();
   }
 
-  async createProofJob(gameId: string, operationId: string): Promise<string> {
-    const client = await this.pool.connect();
+  async createProofJob(gameId: string, operationId: string, signal?: AbortSignal): Promise<string> {
+    signal?.throwIfAborted();
+    const borrowed = signal ? await borrowClient(this.pool, signal) : undefined;
+    const client = borrowed ? borrowed.client : await this.pool.connect();
     let durableEvents: StoredEvent[];
     try {
+      signal?.throwIfAborted();
       durableEvents = await loadDurableEvents(client, gameId);
+    } catch (error) {
+      signal?.throwIfAborted();
+      throw error;
     } finally {
-      client.release();
+      if (borrowed) borrowed.release();
+      else client.release();
     }
 
+    signal?.throwIfAborted();
     if (durableEvents.length === 0) {
       throw new PersistenceError(`Game ${gameId} not found`);
     }
@@ -165,6 +174,7 @@ export class PgAdjudicationStore {
     if (!pending || pending.operationId !== operationId) {
       throw new AdjudicationConflictError('Durable game pending adjudication does not match proof job operation');
     }
+    signal?.throwIfAborted();
     return this.#seam.createProofJob(pending.prepared, durableGame);
   }
 

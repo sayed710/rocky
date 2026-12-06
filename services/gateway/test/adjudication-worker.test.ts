@@ -67,7 +67,7 @@ class FakeStore implements AdjudicationWorkStore {
     this.releaseQueries.push({ minAgeMs, exclude: [...exclude] });
     return this.stops.filter((s) => !exclude.includes(s.gameId));
   }
-  cancelProofJob(): void {
+  cancelProofJob(_operationId?: string): void {
     this.calls.push('cancel');
   }
   grant(leaseUntil: number, gameId = GAME, operationId = OP, generation = '1', leaseRemainingMs?: number): AdjudicationClaimGrant {
@@ -90,7 +90,7 @@ class FakeStore implements AdjudicationWorkStore {
     this.leaseUntil = this.clock.now + params.extensionMs;
     return this.grant(this.leaseUntil, params.grant.gameId, params.grant.operationId, String(Number(params.grant.generation) + 1));
   }
-  async createProofJob(_gameId: string, operationId = OP): Promise<string> {
+  async createProofJob(_gameId: string, operationId: string, _signal?: AbortSignal): Promise<string> {
     this.calls.push(operationId === OP ? 'create' : `create:${operationId}`);
     return operationId;
   }
@@ -128,7 +128,7 @@ class FakeStore implements AdjudicationWorkStore {
       resolvedEvent: { clockCompletion: this.completion === undefined ? undefined : { kind: this.completion } },
     } as unknown as AdjudicationSettlementReceipt;
   }
-  evictProofJob(): boolean {
+  evictProofJob(_operationId?: string): boolean {
     this.calls.push('evict');
     return true;
   }
@@ -4525,4 +4525,520 @@ test('the worker releases through releaseClocksForWorker when the store offers i
   assert.equal((await worker.runPass()).released, 1);
   assert.deepEqual(viaWorker, [stopReleaseRequestId(OP)]);
   assert.equal(store.releases.length, 0, 'strict releaseClocks is not used by the worker');
+});
+
+function createBoundedControllerTracker(maxJobs = 1) {
+  const jobs = new Map<string, { generation: number; status: 'active' | 'cancelled' }>();
+  const events: string[] = [];
+  return {
+    jobs,
+    events,
+    install(operationId: string, generation: number): void {
+      if (!jobs.has(operationId) && jobs.size >= maxJobs) {
+        throw new Error('Job controller at capacity');
+      }
+      if (!jobs.has(operationId)) {
+        jobs.set(operationId, { generation, status: 'active' });
+      }
+    },
+    cancel(operationId: string): void {
+      events.push(`cancel:${operationId}`);
+      const job = jobs.get(operationId);
+      if (job) job.status = 'cancelled';
+    },
+    evict(operationId: string): boolean {
+      events.push(`evict:${operationId}`);
+      const job = jobs.get(operationId);
+      if (!job) return false;
+      if (job.status === 'active') {
+        throw new Error('Cannot evict active adjudication job');
+      }
+      jobs.delete(operationId);
+      return true;
+    },
+  };
+}
+
+test('renewal loss wins during gated load without hanging pass, and stop awaits detached load', async () => {
+  for (const mode of ['conflict', 'expired-error'] as const) {
+    mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    const loadBarrier = createBarrier();
+    let worker: AdjudicationWorker | undefined;
+    let passPromise: Promise<unknown> | undefined;
+    let stopPromise: Promise<void> | undefined;
+    try {
+      const t0 = Date.now();
+      const clock = { get now() { return Date.now(); } };
+      const store = new FakeStore(clock);
+      store.claimable = [{ gameId: GAME, operationId: OP, generation: '0' }];
+
+      let loadEntered = false;
+      let capturedSignal: AbortSignal | undefined;
+      const origCreate = store.createProofJob.bind(store);
+      store.createProofJob = async (gameId: string, operationId: string, signal?: AbortSignal): Promise<string> => {
+        loadEntered = true;
+        capturedSignal = signal;
+        await loadBarrier.promise;
+        return origCreate(gameId, operationId);
+      };
+
+      store.renewAdjudication = async () => {
+        if (mode === 'conflict') {
+          throw new AdjudicationConflictError('claimed by another replica');
+        }
+        throw new AdjudicationClaimExpiredError('claim expired in DB');
+      };
+
+      let steps = 0;
+      store.stepProofJob = () => {
+        steps += 1;
+        return step('ready');
+      };
+
+      worker = new AdjudicationWorker({
+        store,
+        executorId: EXECUTOR,
+        leaseMs: 10_000,
+        proofSliceMs: 50,
+        publish: async () => {},
+        monotonic: () => Date.now() - t0,
+        now: () => Date.now(),
+      });
+
+      let passDone = false;
+      passPromise = worker.runPass().then((res) => {
+        passDone = true;
+        return res;
+      });
+      await pumpUntil(() => loadEntered);
+      assert.equal(loadEntered, true, `${mode}: entered createProofJob`);
+      assert.equal(capturedSignal?.aborted, false, `${mode}: signal starts active`);
+
+      // Trigger background renewal at half-lease while createProofJob is still gated.
+      mock.timers.tick(5_000);
+      const finishedWhileGated = await pumpUntil(() => passDone);
+      assert.equal(finishedWhileGated, true, `${mode}: renewal loss must win during gated load`);
+      assert.equal(capturedSignal?.aborted, true, `${mode}: pending load signal aborted on renewal loss`);
+
+      const pass = await passPromise;
+      assert.deepEqual(pass, { settled: 0, released: 0, skipped: 1, failed: 0, pending: 0, more: false });
+      assert.equal(steps, 0, `${mode}: proof never stepped after renewal loss`);
+      assert.equal(store.settles.length, 0, `${mode}: never settled after renewal loss`);
+
+      // stop() must wait for the detached pending load to settle before resolving.
+      let stopResolved = false;
+      stopPromise = worker.stop().then(() => {
+        stopResolved = true;
+      });
+      await pumpUntil(() => stopResolved, 5);
+      assert.equal(stopResolved, false, `${mode}: stop waits for detached createProofJob load`);
+
+      loadBarrier.resolve();
+      await stopPromise;
+      assert.equal(stopResolved, true, `${mode}: stop resolves after detached load settles`);
+    } finally {
+      try {
+        loadBarrier.resolve();
+        await Promise.allSettled([passPromise, stopPromise]);
+        if (worker) await worker.stop();
+      } finally {
+        mock.timers.reset();
+      }
+    }
+  }
+});
+
+test('late completion frees capacity across resolved, ambiguous-rejected, and signal-aborted gated loads', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown): void => { unhandled.push(reason); };
+  process.on('unhandledRejection', onUnhandled);
+
+  const barriers = [createBarrier(), createBarrier(), createBarrier()];
+  let worker: AdjudicationWorker | undefined;
+  let activePass: Promise<unknown> | undefined;
+  try {
+    const t0 = Date.now();
+    const clock = { get now() { return Date.now(); } };
+    const store = new FakeStore(clock);
+    const controller = createBoundedControllerTracker(1);
+
+    const OP1 = '018f2780-0000-7000-8000-000000000101';
+    const OP2 = '018f2780-0000-7000-8000-000000000102';
+    const OP3 = '018f2780-0000-7000-8000-000000000103';
+    const OP4 = '018f2780-0000-7000-8000-000000000104';
+    const OP5 = '018f2780-0000-7000-8000-000000000105';
+    const OP6 = '018f2780-0000-7000-8000-000000000106';
+
+    store.cancelProofJob = (op = OP): void => {
+      store.calls.push('cancel');
+      controller.cancel(op);
+    };
+    store.evictProofJob = (op = OP): boolean => {
+      store.calls.push('evict');
+      return controller.evict(op);
+    };
+    store.stepProofJob = (opId: string, budget: number): JobStepResult => {
+      assert.equal(controller.jobs.get(opId)?.status, 'active', `step requires active job for ${opId}`);
+      return step(budget === 0 ? 'active' : 'ready');
+    };
+
+    let gatedOp: string | undefined;
+    store.createProofJob = async (_gameId: string, op: string, signal?: AbortSignal): Promise<string> => {
+      store.calls.push(`create:${op}`);
+      if (op === OP1) {
+        gatedOp = op;
+        await barriers[0]!.promise;
+        // Simulate a store/boundary that already installed before observing abort.
+        controller.install(op, 1);
+        return op;
+      }
+      if (op === OP3) {
+        gatedOp = op;
+        await barriers[1]!.promise;
+        // Ambiguous failure: job was installed in controller, then async reply rejected.
+        controller.install(op, 1);
+        throw new Error('ambiguous failure after controller install');
+      }
+      if (op === OP5) {
+        gatedOp = op;
+        await barriers[2]!.promise;
+        signal?.throwIfAborted();
+        controller.install(op, 1);
+        return op;
+      }
+      controller.install(op, 1);
+      return op;
+    };
+
+    let renewMode: 'conflict' | 'transient' = 'conflict';
+    let renewAttempts = 0;
+    const origRenew = store.renewAdjudication.bind(store);
+    store.renewAdjudication = async (params) => {
+      if (params.grant.operationId === OP1 || params.grant.operationId === OP3 || params.grant.operationId === OP5) {
+        renewAttempts += 1;
+        if (renewMode === 'conflict') {
+          throw new AdjudicationConflictError('lease lost');
+        }
+        throw new Error('transient renewal outage');
+      }
+      return origRenew(params);
+    };
+
+    worker = new AdjudicationWorker({
+      store,
+      executorId: EXECUTOR,
+      leaseMs: 10_000,
+      proofSliceMs: 50,
+      publish: async () => {},
+      monotonic: () => Date.now() - t0,
+      now: () => Date.now(),
+    });
+
+    // Scenario A: OP1 loses renewal during gated load, then late resolve installs into capacity-1 controller and is freed.
+    store.claimable = [{ gameId: GAME, operationId: OP1, generation: '0' }];
+    activePass = worker.runPass();
+    await pumpUntil(() => gatedOp === OP1);
+    mock.timers.tick(5_000);
+    const pass1 = await activePass;
+    assert.deepEqual(pass1, { settled: 0, released: 0, skipped: 1, failed: 0, pending: 0, more: false });
+
+    barriers[0]!.resolve();
+    const op1Freed = await pumpUntil(() => controller.jobs.size === 0 && controller.events.includes(`evict:${OP1}`));
+    assert.equal(op1Freed, true, 'late resolved OP1 must be cancelled and evicted to free controller slot');
+
+    store.claimable = [{ gameId: GAME, operationId: OP2, generation: '0' }];
+    const pass2 = await worker.runPass();
+    assert.equal(pass2.settled, 1, 'OP2 uses freed capacity-1 controller slot');
+    assert.equal(controller.jobs.size, 0);
+
+    // Scenario B: OP3 expires during gated load, then late ambiguous rejection installs and still frees capacity.
+    renewMode = 'transient';
+    renewAttempts = 0;
+    let pass3Done = false;
+    store.claimable = [{ gameId: GAME, operationId: OP3, generation: '0' }];
+    activePass = worker.runPass().then((res) => {
+      pass3Done = true;
+      return res;
+    });
+    await pumpUntil(() => gatedOp === OP3);
+    mock.timers.tick(5_000);
+    await pumpUntil(() => renewAttempts >= 1);
+    for (let i = 0; i < 6 && !pass3Done; i += 1) {
+      mock.timers.tick(1_000);
+      await yieldToLoop();
+    }
+    const pass3 = await activePass;
+    assert.deepEqual(pass3, { settled: 0, released: 0, skipped: 1, failed: 0, pending: 0, more: false });
+
+    barriers[1]!.resolve();
+    const op3Freed = await pumpUntil(() => controller.jobs.size === 0 && controller.events.includes(`evict:${OP3}`));
+    assert.equal(op3Freed, true, 'late ambiguous rejection for OP3 must still cancel and evict slot');
+
+    store.claimable = [{ gameId: GAME, operationId: OP4, generation: '0' }];
+    const pass4 = await worker.runPass();
+    assert.equal(pass4.settled, 1, 'OP4 uses freed slot after OP3 ambiguous failure');
+    assert.equal(controller.jobs.size, 0);
+
+    // Scenario C: OP5 signal-aborted load rejects with AbortError cleanly without unhandled rejection or leaked slot.
+    renewMode = 'conflict';
+    store.claimable = [{ gameId: GAME, operationId: OP5, generation: '0' }];
+    activePass = worker.runPass();
+    await pumpUntil(() => gatedOp === OP5);
+    mock.timers.tick(5_000);
+    const pass5 = await activePass;
+    assert.deepEqual(pass5, { settled: 0, released: 0, skipped: 1, failed: 0, pending: 0, more: false });
+
+    barriers[2]!.resolve();
+    await yieldToLoop();
+    await yieldToLoop();
+    assert.equal(controller.jobs.size, 0);
+
+    store.claimable = [{ gameId: GAME, operationId: OP6, generation: '0' }];
+    const pass6 = await worker.runPass();
+    assert.equal(pass6.settled, 1, 'OP6 proceeds cleanly after aborted OP5 load');
+    assert.equal(unhandled.length, 0, 'no unhandled rejections from late or aborted loads');
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+    try {
+      for (const b of barriers) b.resolve();
+      await Promise.allSettled([activePass]);
+      if (worker) await worker.stop();
+    } finally {
+      mock.timers.reset();
+    }
+  }
+});
+
+test('preserve takeover identity: late load resolution or rejection from superseded generation never evicts newer job', async () => {
+  for (const staleOutcome of ['resolve', 'reject'] as const) {
+    mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => { unhandled.push(reason); };
+    process.on('unhandledRejection', onUnhandled);
+
+    const load1Barrier = createBarrier();
+    let worker: AdjudicationWorker | undefined;
+    let pass1Promise: Promise<unknown> | undefined;
+    try {
+      let mono = 0;
+      const t0 = Date.now();
+      const clock = { get now() { return Date.now(); } };
+      const store = new FakeStore(clock);
+      const controller = createBoundedControllerTracker(1);
+
+      let activeCreateNum = 0;
+      let load1Entered = false;
+      store.cancelProofJob = (op = OP): void => {
+        store.calls.push('cancel');
+        controller.cancel(op);
+      };
+      store.evictProofJob = (op = OP): boolean => {
+        store.calls.push('evict');
+        return controller.evict(op);
+      };
+      store.createProofJob = async (_gameId: string, op: string): Promise<string> => {
+        activeCreateNum += 1;
+        const loadNum = activeCreateNum;
+        store.calls.push(`create:${op}:${loadNum}`);
+        if (loadNum === 1) {
+          load1Entered = true;
+          await load1Barrier.promise;
+          if (staleOutcome === 'reject') {
+            throw new Error('late stale load1 failure');
+          }
+          controller.install(op, 1);
+          return op;
+        }
+        controller.install(op, 2);
+        return op;
+      };
+
+      store.renewAdjudication = async (params) => {
+        if (params.grant.generation === '1') {
+          throw new AdjudicationConflictError('gen 1 lost lease');
+        }
+        return store.grant(Date.now() + params.extensionMs, params.grant.gameId, params.grant.operationId, String(Number(params.grant.generation) + 1));
+      };
+
+      let stepMode: 'pending' | 'ready' = 'pending';
+      store.stepProofJob = (opId, budget) => {
+        assert.deepEqual(controller.jobs.get(opId), { generation: 2, status: 'active' }, `${staleOutcome}: gen 2 job must remain active`);
+        if (budget > 0) mono += 100;
+        return step(budget === 0 ? 'active' : stepMode === 'pending' ? 'active' : 'ready');
+      };
+
+      worker = new AdjudicationWorker({
+        store,
+        executorId: EXECUTOR,
+        leaseMs: 10_000,
+        proofSliceMs: 50,
+        publish: async () => {},
+        monotonic: () => mono + (Date.now() - t0),
+        now: () => Date.now(),
+      });
+
+      // Pass 1: gen 1 enters createProofJob and pauses on load1Barrier.
+      store.claimable = [{ gameId: GAME, operationId: OP, generation: '0' }];
+      pass1Promise = worker.runPass();
+      await pumpUntil(() => load1Entered);
+
+      // Renewal loss occurs while load1 is still gated -> pass 1 returns skipped.
+      mock.timers.tick(5_000);
+      const pass1 = await pass1Promise;
+      assert.deepEqual(pass1, { settled: 0, released: 0, skipped: 1, failed: 0, pending: 0, more: false });
+
+      // Pass 2: gen 2 takes over OP while load1 is STILL pending, installs gen 2 job, and stays pending.
+      store.claimable = [{ gameId: GAME, operationId: OP, generation: '1' }];
+      const pass2 = await worker.runPass();
+      assert.equal(pass2.pending, 1, `${staleOutcome}: gen 2 takeover job is held pending`);
+      assert.deepEqual(controller.jobs.get(OP), { generation: 2, status: 'active' });
+
+      const eventsBeforeStaleFinish = [...controller.events];
+
+      // Now stale load1 finishes late (either resolving without honoring AbortSignal, or rejecting).
+      load1Barrier.resolve();
+      await yieldToLoop();
+      await yieldToLoop();
+
+      assert.deepEqual(
+        controller.events,
+        eventsBeforeStaleFinish,
+        `${staleOutcome}: stale load1 completion must NOT cancel or evict newer gen 2 job`,
+      );
+      assert.deepEqual(
+        controller.jobs.get(OP),
+        { generation: 2, status: 'active' },
+        `${staleOutcome}: gen 2 job identity preserved across late stale load1 completion`,
+      );
+
+      // Pass 3: gen 2 finishes proof and settles at its own generation.
+      stepMode = 'ready';
+      const pass3 = await worker.runPass();
+      assert.equal(pass3.settled, 1, `${staleOutcome}: takeover gen 2 settled`);
+      assert.equal(pass3.pending, 0);
+      assert.equal(store.settles.length, 1);
+      assert.equal(store.settles[0]!.grant.generation, '2');
+      assert.equal(controller.jobs.size, 0, `${staleOutcome}: gen 2 cleaned up after settlement`);
+      assert.equal(unhandled.length, 0, `${staleOutcome}: no unhandled rejections`);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+      try {
+        load1Barrier.resolve();
+        await Promise.allSettled([pass1Promise]);
+        if (worker) await worker.stop();
+      } finally {
+        mock.timers.reset();
+      }
+    }
+  }
+});
+
+test('detached pending loads count against capacity bound and prevent unbounded replacement loads until settled', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const barriers = [createBarrier(), createBarrier()];
+  let worker: AdjudicationWorker | undefined;
+  let pass1Promise: Promise<unknown> | undefined;
+  let pass2Promise: Promise<unknown> | undefined;
+  try {
+    let monoOffset = 0;
+    const t0 = Date.now();
+    const clock = { get now() { return Date.now(); } };
+    const store = new FakeStore(clock);
+
+    const OP1 = '018f2780-0000-7000-8000-000000000201';
+    const OP2 = '018f2780-0000-7000-8000-000000000202';
+    const OP3 = '018f2780-0000-7000-8000-000000000203';
+
+    let enteredLoads = 0;
+    const origCreate = store.createProofJob.bind(store);
+    store.createProofJob = async (gameId: string, operationId: string, signal?: AbortSignal): Promise<string> => {
+      if (operationId === OP1 || operationId === OP2) {
+        const idx = enteredLoads;
+        enteredLoads += 1;
+        await barriers[idx]!.promise;
+        signal?.throwIfAborted();
+      }
+      return origCreate(gameId, operationId);
+    };
+
+    const origRenew = store.renewAdjudication.bind(store);
+    store.renewAdjudication = async (params) => {
+      if (params.grant.operationId === OP1 || params.grant.operationId === OP2) {
+        throw new AdjudicationConflictError('lost lease during load');
+      }
+      return origRenew(params);
+    };
+
+    let stepMode: 'pending' | 'ready' = 'pending';
+    store.stepProofJob = (_opId: string, budget: number): JobStepResult => {
+      if (budget > 0 && stepMode === 'pending') {
+        monoOffset += 100;
+      }
+      return step(budget === 0 ? 'active' : stepMode === 'pending' ? 'active' : 'ready');
+    };
+
+    worker = new AdjudicationWorker({
+      store,
+      executorId: EXECUTOR,
+      maxHeldProofs: 2,
+      leaseMs: 10_000,
+      proofSliceMs: 50,
+      publish: async () => {},
+      monotonic: () => monoOffset + (Date.now() - t0),
+      now: () => Date.now(),
+    });
+
+    // Pass 1: OP1 enters gated load, loses renewal, and detaches (occupies 1 of 2 capacity slots).
+    store.claimable = [{ gameId: GAME, operationId: OP1, generation: '0' }];
+    pass1Promise = worker.runPass();
+    await pumpUntil(() => enteredLoads === 1);
+    mock.timers.tick(5_000);
+    const pass1 = await pass1Promise;
+    assert.deepEqual(pass1, { settled: 0, released: 0, skipped: 1, failed: 0, pending: 0, more: false });
+
+    // Pass 2: OP2 enters gated load (occupying 2nd slot, claimLimit=1 matches full page), loses renewal, and detaches.
+    store.claimable = [{ gameId: GAME, operationId: OP2, generation: '0' }];
+    pass2Promise = worker.runPass();
+    await pumpUntil(() => enteredLoads === 2);
+    mock.timers.tick(5_000);
+    const pass2 = await pass2Promise;
+    assert.deepEqual(pass2, { settled: 0, released: 0, skipped: 1, failed: 0, pending: 0, more: true });
+
+    // Pass 3: While both detached loads remain pending, capacityBound=2 prevents admitting OP3.
+    const claimsBeforePass3 = store.claims.length;
+    store.claimable = [{ gameId: GAME, operationId: OP3, generation: '0' }];
+    const pass3 = await worker.runPass();
+    assert.deepEqual(pass3, { settled: 0, released: 0, skipped: 0, failed: 0, pending: 0, more: false });
+    assert.equal(store.claims.length, claimsBeforePass3, 'no new claim admitted while detached loads saturate maxHeldProofs');
+
+    // Releasing one detached load frees one capacity slot, allowing OP3 to claim, renew healthily, and settle.
+    barriers[0]!.resolve();
+    await yieldToLoop();
+    await yieldToLoop();
+
+    const pass4 = await worker.runPass();
+    assert.deepEqual(pass4, { settled: 0, released: 0, skipped: 0, failed: 0, pending: 1, more: true });
+    assert.equal(store.claims.length, claimsBeforePass3 + 1);
+
+    mock.timers.tick(5_000);
+    const op3Renewed = await pumpUntil(() => store.renewals.some((r) => r.grant.operationId === OP3));
+    assert.equal(op3Renewed, true, 'OP3 renews cleanly after predecessors were cancelled');
+
+    stepMode = 'ready';
+    const pass5 = await worker.runPass();
+    assert.equal(pass5.settled, 1, 'OP3 settled after healthy renewal');
+    assert.equal(pass5.pending, 0);
+    assert.equal(store.settles.length, 1);
+    assert.equal(store.settles[0]!.operationId, OP3);
+    assert.equal(store.settles[0]!.grant.generation, '2');
+  } finally {
+    try {
+      for (const b of barriers) b.resolve();
+      await Promise.allSettled([pass1Promise, pass2Promise]);
+      if (worker) await worker.stop();
+    } finally {
+      mock.timers.reset();
+    }
+  }
 });
