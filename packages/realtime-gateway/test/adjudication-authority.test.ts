@@ -236,3 +236,117 @@ test('the owner reads only the log suffix after its copy when the store supports
   assert.ok(loadSince, 'the in-memory log offers suffix reads');
   assert.deepEqual(reads, ['since:0']);
 });
+
+test('inspectWatchedResync classifies ordinary terminal endings as read-only deliverState while leaving active ordinary moves untouched', async () => {
+  const log = new InMemoryEventLog();
+  const created = Game.create({ gameId: 'g-ord', players: { white: 'w', black: 'b' }, timeControl: TC, rated: false, at: 1000 });
+  await log.append('g-ord', -1, created.events);
+  const authority = new GameAuthority(new InMemoryPubSub(), () => 2000, log);
+
+  // Ordinary move in progress after observedRevision 0 -> no resync needed.
+  const g1 = Game.fromEvents((await log.load('g-ord')).map((e) => e.event)).playMove('e2e4', 1100);
+  await log.append('g-ord', 0, g1.events);
+  assert.deepEqual(await authority.inspectWatchedResync('g-ord', 0), { kind: 'none' });
+  assert.equal(await authority.needsAdjudicationResync('g-ord', 0), false);
+  assert.deepEqual(await authority.inspectWatchedResync('g-ord', undefined), { kind: 'none' });
+
+  // Ordinary terminal resignation after observedRevision 0 or 1 -> read-only deliverState.
+  const g2 = g1.game.resign('b', 1200);
+  await log.append('g-ord', 1, g2.events);
+  const plan0 = await authority.inspectWatchedResync('g-ord', 0);
+  assert.equal(plan0.kind, 'deliverState');
+  if (plan0.kind === 'deliverState') {
+    assert.equal(plan0.state.status.over, true);
+    if (plan0.state.status.over) {
+      assert.equal(plan0.state.status.termination, 'resignation');
+      assert.equal(plan0.state.status.result, '1-0');
+    }
+    assert.equal(plan0.state.stateRevision, 2);
+  }
+  assert.equal((await authority.inspectWatchedResync('g-ord', 1)).kind, 'deliverState');
+  assert.equal((await authority.inspectWatchedResync('g-ord', undefined)).kind, 'deliverState');
+  assert.equal(await authority.needsAdjudicationResync('g-ord', 1), true);
+
+  // Once observedRevision reaches the terminal revision (2), no further repair is needed.
+  assert.deepEqual(await authority.inspectWatchedResync('g-ord', 2), { kind: 'none' });
+  assert.equal(await authority.needsAdjudicationResync('g-ord', 2), false);
+
+  // Absent game still rejects unknown_game when observedRevision is undefined.
+  await assert.rejects(
+    authority.inspectWatchedResync('g-missing', undefined),
+    (e: unknown) => e instanceof AuthorityError && e.code === 'unknown_game',
+  );
+});
+
+test('inspectWatchedResync preserves route for non-terminal adjudication and delivers terminal adjudicated state read-only', async () => {
+  const clock = { now: 2000 };
+  const { log, authority } = await setup(clock);
+  await authority.apply('g1', 'w', { kind: 'move', uci: 'e7e4' });
+  assert.deepEqual(await authority.inspectWatchedResync('g1', 0), { kind: 'route' });
+  assert.deepEqual(await authority.inspectWatchedResync('g1', undefined), { kind: 'route' });
+
+  // Settle non-terminal move + release -> still route (not terminal).
+  await settleAndRelease(log, 2100, 2200);
+  assert.deepEqual(await authority.inspectWatchedResync('g1', 0), { kind: 'route' });
+
+  // Append an ordinary terminal move/resign after release -> deliverState without lease routing.
+  const afterRelease = Game.fromEvents((await log.load('g1')).map((e) => e.event)).resign('b', 2300);
+  await log.append('g1', 4, afterRelease.events);
+  const terminalPlan = await authority.inspectWatchedResync('g1', 0);
+  assert.equal(terminalPlan.kind, 'deliverState');
+  if (terminalPlan.kind === 'deliverState') {
+    assert.equal(terminalPlan.state.status.over, true);
+    assert.equal(terminalPlan.state.stateRevision, 5);
+  }
+});
+
+test('clearStaleAdjudicatingResident enforces local lease, remote divergence, and CAS safety across concurrent reload', async () => {
+  const clock = { now: 2000 };
+  const { log, authority } = await setup(clock);
+  assert.equal(authority.captureResidentAdjudication('unloaded'), undefined);
+  assert.equal(authority.captureResidentAdjudication('g1'), undefined);
+
+  await authority.apply('g1', 'w', { kind: 'move', uci: 'e7e4' });
+  const provingState = authority.getState('g1');
+  const snap = authority.captureResidentAdjudication('g1');
+  assert.ok(snap !== undefined);
+
+  // Single-node / unknown lease with unchanged proving state must NOT evict.
+  assert.equal(authority.clearStaleAdjudicatingResident('g1', snap, provingState, undefined), false);
+  assert.deepEqual(authority.adjudicatingGames(), ['g1']);
+
+  // Local lease holder must NOT evict even if remoteState differs.
+  const releasedState = { ...provingState, stateRevision: provingState.stateRevision + 1, adjudication: undefined };
+  assert.equal(authority.clearStaleAdjudicatingResident('g1', snap, releasedState, true), false);
+  assert.deepEqual(authority.adjudicatingGames(), ['g1']);
+
+  // Concurrent reloadFromLog changes slot record version -> stale snapshot must NOT evict fresh local reload!
+  await settleAndRelease(log, 2100, 2200);
+  await authority.reloadFromLog('g1');
+  assert.equal(authority.clearStaleAdjudicatingResident('g1', snap, releasedState, false), false);
+  assert.equal(authority.has('g1'), true);
+
+  // Re-establish a proving copy on a non-owner replica (holdsLocalLease = false) -> evicts safely.
+  const log2 = new InMemoryEventLog();
+  const created2 = Game.create({ gameId: 'g2', players: { white: 'w', black: 'b' }, timeControl: TC, rated: false, at: 1000, initialFen: FEN_MATE1 });
+  await log2.append('g2', -1, created2.events);
+  const adm2 = new FakeAdmission(log2);
+  const replica2 = new GameAuthority(new InMemoryPubSub(), () => clock.now, log2, { adjudication: adm2 });
+  await replica2.ensureLoaded('g2');
+  await replica2.apply('g2', 'w', { kind: 'move', uci: 'e7e4' });
+  const snap2 = replica2.captureResidentAdjudication('g2')!;
+  const state2 = replica2.getState('g2');
+  assert.equal(replica2.clearStaleAdjudicatingResident('g2', snap2, state2, false), true);
+  assert.equal(replica2.has('g2'), false);
+  assert.deepEqual(replica2.adjudicatingGames(), []);
+
+  // Without ownership flag (holdsLocalLease = undefined), diverged remote state still evicts stale copy.
+  const replica3 = new GameAuthority(new InMemoryPubSub(), () => clock.now, log2, { adjudication: adm2 });
+  await replica3.ensureLoaded('g2');
+  const snap3 = replica3.captureResidentAdjudication('g2')!;
+  assert.equal(
+    replica3.clearStaleAdjudicatingResident('g2', snap3, { ...state2, stateRevision: state2.stateRevision + 1, adjudication: undefined }, undefined),
+    true,
+  );
+  assert.equal(replica3.has('g2'), false);
+});

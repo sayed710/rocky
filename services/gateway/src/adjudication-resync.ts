@@ -32,9 +32,21 @@
 import { ADJUDICATION_ACTOR, type CommandRouter, type GameAuthority, type StateView } from '@chess-platform/realtime-gateway';
 import type { Counter, Logger } from '@chess-platform/api';
 
+export interface ResyncOwnership {
+  holdsValidLease(gameId: string): boolean;
+}
+
 export interface AdjudicationResyncOptions {
-  readonly authority: Pick<GameAuthority, 'adjudicatingGames' | 'needsAdjudicationResync'>;
+  readonly authority: Pick<GameAuthority, 'adjudicatingGames' | 'needsAdjudicationResync'> &
+    Partial<
+      Pick<
+        GameAuthority,
+        'inspectWatchedResync' | 'captureResidentAdjudication' | 'clearStaleAdjudicatingResident'
+      >
+    >;
   readonly router: CommandRouter;
+  /** Optional multi-node lease check so stale non-owned proving copies are cleared safely. */
+  readonly ownership?: ResyncOwnership;
   /** Bounded source of locally watched games (e.g. RealtimeGateway). */
   readonly watched?: {
     /** Required fallback source of locally watched rooms and join buffers. */
@@ -326,16 +338,34 @@ export class AdjudicationResync {
       if (passEpoch !== this.#epoch) return true;
       if (isFallback) {
         const observedRevision = this.options.watched?.observedRevisionFor(gameId);
-        if (!(await this.options.authority.needsAdjudicationResync(gameId, observedRevision))) {
+        if (this.options.authority.inspectWatchedResync) {
+          const plan = await this.options.authority.inspectWatchedResync(gameId, observedRevision);
+          if (passEpoch !== this.#epoch) return true;
+          if (plan.kind === 'none') return true;
+          if (plan.kind === 'deliverState') {
+            this.options.watched?.sendStateToRoom(gameId, plan.state);
+            return true;
+          }
+        } else if (!(await this.options.authority.needsAdjudicationResync(gameId, observedRevision))) {
           return true;
         }
         if (passEpoch !== this.#epoch) return true;
       }
+      const residentSnapshot = this.options.authority.captureResidentAdjudication?.(gameId);
       const result = await this.options.router.route(gameId, ADJUDICATION_ACTOR, { kind: 'adjudicationChanged' });
       // Stop/restart epoch expiration only fences the supplemental local room update; it does not
       // cancel already-dispatched authority publication inside router.route().
       if (passEpoch === this.#epoch) {
         this.options.watched?.sendStateToRoom(gameId, result.state);
+        if (residentSnapshot !== undefined) {
+          const holdsLease = this.options.ownership?.holdsValidLease(gameId);
+          this.options.authority.clearStaleAdjudicatingResident?.(
+            gameId,
+            residentSnapshot,
+            result.state,
+            holdsLease,
+          );
+        }
       }
       return true;
     } catch (error) {
