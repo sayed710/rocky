@@ -276,24 +276,26 @@ export class SoakTeardownError extends Error {
   readonly errors: readonly unknown[];
 
   constructor(summary: SoakTeardownSummary) {
+    const unresolved = [...summary.unresolved];
+    const failures = [...summary.failures];
     const parts: string[] = [];
-    if (summary.unresolved.length > 0) {
+    if (unresolved.length > 0) {
       parts.push(
-        `unresolved=[${summary.unresolved.map((u) => `${u.kind}:${u.id} (${u.detail})`).join('; ')}]`,
+        `unresolved=[${unresolved.map((u) => `${u.kind}:${u.id} (${u.detail})`).join('; ')}]`,
       );
     }
-    if (summary.failures.length > 0) {
+    if (failures.length > 0) {
       parts.push(
-        `failures=[${summary.failures.map((f) => `${f.kind}:${f.id}: ${errorMessage(f.error)}`).join('; ')}]`,
+        `failures=[${failures.map((f) => `${f.kind}:${f.id}: ${errorMessage(f.error)}`).join('; ')}]`,
       );
     }
-    const errors = summary.failures.map((f) => f.error);
+    const errors = failures.map((f) => f.error);
     super(`Soak teardown incomplete: ${parts.join(', ')}`, {
       cause: errors.length === 1 ? errors[0] : errors.length > 1 ? new AggregateError(errors, 'Soak teardown failures') : undefined,
     });
     this.name = 'SoakTeardownError';
-    this.unresolved = summary.unresolved;
-    this.failures = summary.failures;
+    this.unresolved = unresolved;
+    this.failures = failures;
     this.errors = errors;
   }
 }
@@ -367,6 +369,11 @@ export interface CancellableTestPoolOptions {
   readonly statementTimeoutMs?: number;
   /** Native `pg-pool` `connectionTimeoutMillis` (ms), configured before any connection. */
   readonly connectTimeoutMs?: number;
+  /**
+   * Optional teardown failure sink for unexpected client `'error'` events emitted during
+   * lease/socket destroy. Routed as `'cleanup_error'` records for {@link finalizeSoakOutcome}.
+   */
+  readonly onTeardownError?: (failure: TeardownFailureRecord) => void;
 }
 
 interface RawPoolClient {
@@ -461,22 +468,57 @@ function configureAndVerifyNativePoolTimeouts(
   }
 }
 
-function isExpectedCancellationError(err: Error): boolean {
+function isExpectedCancellationError(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) return false;
   const code = (err as { code?: unknown }).code;
   if (code === '57014' || code === '57P01') return true;
+  const message = (err as { message?: unknown }).message;
+  if (typeof message !== 'string') return false;
   return (
-    err.message.includes('Connection terminated') ||
-    err.message.includes('Query read timeout') ||
-    err.message.includes('Client has encountered a connection error')
+    message.includes('Connection terminated') ||
+    message.includes('Query read timeout') ||
+    message.includes('Client has encountered a connection error')
   );
 }
 
-function attachTerminationAbsorber(client: RawPoolClient, absorbed: WeakSet<object>): void {
+function reportUnroutedCleanupError(clientId: string, err: unknown): void {
+  try {
+    const detail =
+      err instanceof Error
+        ? (err.stack ?? `${err.name}: ${err.message}`)
+        : `Unexpected client error (${clientId}): ${String(err)}`;
+    process.emitWarning(detail, {
+      type: 'SoakTeardownCleanupError',
+      detail: `Unexpected error emitted on destroyed test pool client "${clientId}"`,
+    });
+  } catch {
+    // Never allow reporting failure to escape an EventEmitter listener.
+  }
+}
+
+function attachTerminationAbsorber(
+  client: RawPoolClient,
+  absorbed: WeakSet<object>,
+  clientId: string,
+  onTeardownError?: (failure: TeardownFailureRecord) => void,
+): void {
   if (typeof client.on !== 'function' || absorbed.has(client)) return;
   absorbed.add(client);
-  client.on('error', (err: Error) => {
+  client.on('error', (err: unknown) => {
     if (isExpectedCancellationError(err)) return;
-    throw err;
+    if (onTeardownError) {
+      try {
+        onTeardownError({
+          kind: 'cleanup_error',
+          id: clientId,
+          error: err,
+        });
+        return;
+      } catch {
+        // Fall back to warning emission so a failing sink never throws from the listener.
+      }
+    }
+    reportUnroutedCleanupError(clientId, err);
   });
 }
 
@@ -489,11 +531,22 @@ export function createCancellableTestPool<P extends CancellablePoolInput>(
   pool: P,
   options: CancellableTestPoolOptions,
 ): P {
-  const { signal, statementTimeoutMs, connectTimeoutMs } = options;
+  const { signal, statementTimeoutMs, connectTimeoutMs, onTeardownError } = options;
   configureAndVerifyNativePoolTimeouts(pool, connectTimeoutMs, statementTimeoutMs);
 
   const absorberAttached = new WeakSet<object>();
   const activeLeases = new Set<ActiveLease>();
+  let clientSeq = 0;
+  const clientIds = new WeakMap<object, string>();
+  const getClientId = (rawClient: RawPoolClient): string => {
+    let id = clientIds.get(rawClient);
+    if (!id) {
+      clientSeq += 1;
+      id = `pool-client-${clientSeq}`;
+      clientIds.set(rawClient, id);
+    }
+    return id;
+  };
 
   const abortErr = () => abortErrorFromSignal(signal, 'Database operation aborted');
 
@@ -512,7 +565,7 @@ export function createCancellableTestPool<P extends CancellablePoolInput>(
   const origConnect = pool.connect;
 
   const safeDestroyRawClient = (rawClient: RawPoolClient) => {
-    attachTerminationAbsorber(rawClient, absorberAttached);
+    attachTerminationAbsorber(rawClient, absorberAttached, getClientId(rawClient), onTeardownError);
     try {
       rawClient.release(true);
     } catch {
@@ -610,7 +663,7 @@ export function createCancellableTestPool<P extends CancellablePoolInput>(
       lease.released = true;
       activeLeases.delete(lease);
       if (err === true) {
-        attachTerminationAbsorber(rawClient, absorberAttached);
+        attachTerminationAbsorber(rawClient, absorberAttached, getClientId(rawClient), onTeardownError);
       }
       try {
         origClientRelease(err);

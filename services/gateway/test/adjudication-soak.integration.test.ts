@@ -154,7 +154,16 @@ soakTest('adjudicated play under load survives worker death, lost replies and an
   try {
     await withTestDatabase(
       async ({ pool: rawPool }) => {
+        const failures: TeardownFailureRecord[] = [];
+        let finalized = false;
         const pool = createCancellableTestPool(rawPool, {
+          onTeardownError: (failure) => {
+            if (finalized) {
+              process.emitWarning(String(failure.error), { type: 'SoakTeardownCleanupError' });
+              return;
+            }
+            failures.push(failure);
+          },
           signal: runController.signal,
           statementTimeoutMs: budget.statementTimeoutMs,
           connectTimeoutMs: budget.connectTimeoutMs,
@@ -1499,7 +1508,6 @@ soakTest('adjudicated play under load survives worker death, lost replies and an
 
       const cleanup = createDeadlineTracker(budget.cleanupBudgetMs);
       const unresolved: UnresolvedResource[] = [];
-      const failures: TeardownFailureRecord[] = [];
 
       const joinWaitMs = cleanup.remainingMs(budget.joinBudgetMs);
       const gateAbortReason =
@@ -1557,6 +1565,9 @@ soakTest('adjudicated play under load survives worker death, lost replies and an
         runController.abort(new Error('Soak test completed; teardown finished'));
       }
 
+      // Let errors queued by abort-driven socket destruction reach the collector.
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      finalized = true;
       finalizeSoakOutcome(primaryFailure, { unresolved, failures });
     }
   },
