@@ -363,7 +363,27 @@ export interface CancellablePoolInput {
   Client?: CancellablePoolClientConstructor;
 }
 
+/** Tracks an outstanding checkout through any subsequent abort-driven socket close. */
+export class PoolCleanup {
+  private readonly pending = new Set<Promise<void>>();
+
+  track(work: Promise<unknown>): void {
+    const done = work.then(() => {}, () => {}).finally(() => this.pending.delete(done));
+    this.pending.add(done);
+  }
+
+  async drain(timeoutMs: number): Promise<boolean> {
+    const deadline = createDeadlineTracker(timeoutMs);
+    while (this.pending.size) {
+      const result = await awaitBounded(Promise.all(this.pending), deadline.remainingMs());
+      if (!result.settled || !result.ok) return false;
+    }
+    return true;
+  }
+}
+
 export interface CancellableTestPoolOptions {
+  readonly cleanup?: PoolCleanup;
   readonly signal: AbortSignal;
   /** Native PG startup `statement_timeout` (ms), configured before any connection. */
   readonly statementTimeoutMs?: number;
@@ -535,6 +555,13 @@ export function createCancellableTestPool<P extends CancellablePoolInput>(
   configureAndVerifyNativePoolTimeouts(pool, connectTimeoutMs, statementTimeoutMs);
 
   const absorberAttached = new WeakSet<object>();
+  const monitorDestroy = (client: RawPoolClient) => {
+    if (absorberAttached.has(client)) return;
+    attachTerminationAbsorber(client, absorberAttached, getClientId(client), onTeardownError);
+    if (options.cleanup && client.on) {
+      options.cleanup.track(new Promise<void>(resolve => client.on?.('end', () => resolve())));
+    }
+  };
   const activeLeases = new Set<ActiveLease>();
   let clientSeq = 0;
   const clientIds = new WeakMap<object, string>();
@@ -565,7 +592,7 @@ export function createCancellableTestPool<P extends CancellablePoolInput>(
   const origConnect = pool.connect;
 
   const safeDestroyRawClient = (rawClient: RawPoolClient) => {
-    attachTerminationAbsorber(rawClient, absorberAttached, getClientId(rawClient), onTeardownError);
+    monitorDestroy(rawClient);
     try {
       rawClient.release(true);
     } catch {
@@ -663,7 +690,7 @@ export function createCancellableTestPool<P extends CancellablePoolInput>(
       lease.released = true;
       activeLeases.delete(lease);
       if (err === true) {
-        attachTerminationAbsorber(rawClient, absorberAttached, getClientId(rawClient), onTeardownError);
+        monitorDestroy(rawClient);
       }
       try {
         origClientRelease(err);
@@ -711,7 +738,7 @@ export function createCancellableTestPool<P extends CancellablePoolInput>(
     }
     const connectPromise = origConnect.apply(pool, connectArgs) as Promise<RawPoolClient>;
     let settledByCaller = false;
-    return awaitWithAbort(connectPromise, signal).then(
+    const checkout = awaitWithAbort(connectPromise, signal).then(
       (rawClient) => {
         settledByCaller = true;
         if (signal.aborted) {
@@ -723,14 +750,17 @@ export function createCancellableTestPool<P extends CancellablePoolInput>(
       (err: unknown) => {
         if (!settledByCaller) {
           settledByCaller = true;
-          void connectPromise.then(
+          const late = connectPromise.then(
             (lateClient) => safeDestroyRawClient(lateClient),
             () => undefined,
           );
+          options.cleanup?.track(late);
         }
         throw err;
       },
     );
+    options.cleanup?.track(checkout);
+    return checkout;
   }
 }
 

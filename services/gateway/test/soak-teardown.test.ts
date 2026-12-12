@@ -7,6 +7,7 @@ import {
   awaitNamedTasksBounded,
   computeSoakBudget,
   createCancellableTestPool,
+  PoolCleanup,
   createDeadlineTracker,
   disposeReplicasBounded,
   finalizeSoakOutcome,
@@ -61,6 +62,34 @@ function createMockRawPool(clients: MockPgClient[]) {
     },
   };
 }
+
+test('a late checkout remains tracked until end and reports errors across event loop turns', async () => {
+  const controller = new AbortController();
+  const cleanup = new PoolCleanup();
+  const failures: TeardownFailureRecord[] = [];
+  const raw = createMockRawPool([]);
+  let connect!: (client: MockPgClient) => void;
+  raw.connect = () => new Promise(resolve => { connect = resolve; });
+  const pool = createCancellableTestPool(raw, {
+    signal: controller.signal, cleanup, onTeardownError: f => failures.push(f),
+  });
+  const result = assert.rejects(pool.connect());
+  controller.abort();
+  const draining = cleanup.drain(2000);
+  await result;
+  await new Promise<void>(resolve => setImmediate(resolve));
+  const client = createMockEmitterClient();
+  connect(client);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(client.releaseCalls, [true]);
+  assert.equal(await cleanup.drain(5), false);
+  const late = new Error('socket failed after release');
+  client.emit('error', late);
+  client.emit('end');
+  assert.equal(await draining, true);
+  assert.equal(failures[0]?.error, late);
+  assert.throws(() => finalizeSoakOutcome({ failed: false }, { unresolved: [], failures }), SoakTeardownError);
+});
 
 test('asynchronous unexpected PostgreSQL error during aborted lease destroy routes to teardown failure aggregation and preserves primary workload failure', async () => {
   const controller = new AbortController();

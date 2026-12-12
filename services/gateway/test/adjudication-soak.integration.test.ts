@@ -75,6 +75,7 @@ import {
   awaitWithAbort,
   computeSoakBudget,
   createCancellableTestPool,
+  PoolCleanup,
   createDeadlineTracker,
   disposeReplicasBounded,
   finalizeSoakOutcome,
@@ -155,8 +156,10 @@ soakTest('adjudicated play under load survives worker death, lost replies and an
     await withTestDatabase(
       async ({ pool: rawPool }) => {
         const failures: TeardownFailureRecord[] = [];
+        const poolCleanup = new PoolCleanup();
         let finalized = false;
         const pool = createCancellableTestPool(rawPool, {
+          cleanup: poolCleanup,
           onTeardownError: (failure) => {
             if (finalized) {
               process.emitWarning(String(failure.error), { type: 'SoakTeardownCleanupError' });
@@ -1565,8 +1568,9 @@ soakTest('adjudicated play under load survives worker death, lost replies and an
         runController.abort(new Error('Soak test completed; teardown finished'));
       }
 
-      // Let errors queued by abort-driven socket destruction reach the collector.
-      await new Promise<void>((resolve) => setImmediate(resolve));
+      if (!await poolCleanup.drain(cleanup.remainingMs())) {
+        unresolved.push({ kind: 'cleanup', id: 'postgres-clients', detail: 'pending checkout or client close' });
+      }
       finalized = true;
       finalizeSoakOutcome(primaryFailure, { unresolved, failures });
     }
