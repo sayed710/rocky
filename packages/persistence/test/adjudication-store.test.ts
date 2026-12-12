@@ -7,6 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inspect } from 'node:util';
 import { randomBytes } from 'node:crypto';
+import type { Pool, PoolClient } from 'pg';
 import {
   AdjudicationClaimGrant,
   AdjudicationClaimExpiredError,
@@ -719,4 +720,125 @@ test('assertIdenticalSettlementRetry checks credentials and exact batch content'
     () => assertIdenticalSettlementRetry(validRow, grant, alteredBatch),
     AdjudicationConflictError,
   );
+});
+
+test('PgAdjudicationStore.createProofJob honors AbortSignal across connect and event load without installing a controller job', async () => {
+  const mateFen = '4k3/4Q3/4K3/8/8/8/8/8 b - - 0 1';
+  const created = Game.create({
+    gameId: VALID_UUID_1,
+    players: { white: VALID_UUID_3, black: VALID_UUID_4 },
+    timeControl: { kind: 'unlimited', initialMs: 0, incrementMs: 0, delayMs: 0 },
+    initialFen: mateFen,
+    rated: false,
+    at: 1000,
+  });
+  const resignOp: PreparedOperation = {
+    operationId: VALID_UUID_2,
+    gameId: VALID_UUID_1,
+    baseRevision: 0,
+    baseFen: mateFen,
+    variant: 'standard',
+    rulesVersion: 'standard@1.0.0',
+    intent: { kind: 'resign', color: 'b' },
+    at: 1100,
+  };
+  const startedEvent: AdjudicationStartedEvent = {
+    type: 'AdjudicationStarted',
+    gameId: VALID_UUID_1,
+    operationId: VALID_UUID_2,
+    baseRevision: 0,
+    at: 1100,
+    rulesVersion: 'standard@1.0.0',
+    prepared: resignOp,
+  };
+  const eventRows = [...created.events, startedEvent].map((ev, seq) => ({
+    game_id: VALID_UUID_1,
+    seq,
+    type: ev.type,
+    event_version: 1,
+    payload: ev,
+    server_ts: new Date(1000 + seq * 100),
+  }));
+
+  // 1. Pre-aborted signal never calls pool.connect and never installs controller job.
+  {
+    let connectCalls = 0;
+    const pool = {
+      connect: async () => {
+        connectCalls += 1;
+        throw new Error('should not connect');
+      },
+    } as unknown as Pool;
+    const store = new PgAdjudicationStore(pool);
+    const controller = new AbortController();
+    controller.abort();
+    await assert.rejects(store.createProofJob(VALID_UUID_1, VALID_UUID_2, controller.signal), { name: 'AbortError' });
+    assert.equal(connectCalls, 0);
+    assert.equal(store.getProofJob(VALID_UUID_2), undefined);
+  }
+
+  // 2. Signal aborted during queued pool.connect rejects immediately, destroys eventual client, and installs no job.
+  {
+    let resolveConnect!: (client: PoolClient) => void;
+    const releases: boolean[] = [];
+    const client = {
+      release: (destroy = false) => { releases.push(destroy); },
+    } as unknown as PoolClient;
+    const pool = {
+      connect: () => new Promise<PoolClient>((resolve) => { resolveConnect = resolve; }),
+    } as unknown as Pool;
+    const store = new PgAdjudicationStore(pool);
+    const controller = new AbortController();
+    const pending = store.createProofJob(VALID_UUID_1, VALID_UUID_2, controller.signal);
+    controller.abort();
+    await assert.rejects(pending, { name: 'AbortError' });
+    resolveConnect(client);
+    await Promise.resolve();
+    assert.deepEqual(releases, [true]);
+    assert.equal(store.getProofJob(VALID_UUID_2), undefined);
+  }
+
+  // 3. Signal aborted while durable events query is in-flight prevents #seam.createProofJob even if query resolves.
+  {
+    let releaseQuery!: (res: { rows: typeof eventRows }) => void;
+    let queryEntered = false;
+    const releases: boolean[] = [];
+    const client = {
+      query: () => new Promise<{ rows: typeof eventRows }>((resolve) => {
+        queryEntered = true;
+        releaseQuery = resolve;
+      }),
+      release: (destroy = false) => { releases.push(destroy); },
+    } as unknown as PoolClient;
+    const pool = {
+      connect: async () => client,
+    } as unknown as Pool;
+    const store = new PgAdjudicationStore(pool);
+    const controller = new AbortController();
+    const pending = store.createProofJob(VALID_UUID_1, VALID_UUID_2, controller.signal);
+    while (!queryEntered) await Promise.resolve();
+    controller.abort();
+    releaseQuery({ rows: eventRows });
+    await assert.rejects(pending, { name: 'AbortError' });
+    assert.deepEqual(releases, [true]);
+    assert.equal(store.getProofJob(VALID_UUID_2), undefined);
+  }
+
+  // 4. Control: un-aborted signal loads events, releases client cleanly, and installs controller job.
+  {
+    const releases: boolean[] = [];
+    const client = {
+      query: async () => ({ rows: eventRows }),
+      release: (destroy = false) => { releases.push(destroy); },
+    } as unknown as PoolClient;
+    const pool = {
+      connect: async () => client,
+    } as unknown as Pool;
+    const store = new PgAdjudicationStore(pool);
+    const controller = new AbortController();
+    const jobId = await store.createProofJob(VALID_UUID_1, VALID_UUID_2, controller.signal);
+    assert.equal(jobId, VALID_UUID_2);
+    assert.deepEqual(releases, [false]);
+    assert.equal(store.getProofJob(VALID_UUID_2)?.operationId, VALID_UUID_2);
+  }
 });
