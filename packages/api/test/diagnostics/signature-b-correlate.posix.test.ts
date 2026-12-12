@@ -64,8 +64,9 @@ const isProcessDefinitelyGone = new Function(
 )() as (pid: number, ps: typeof spawnSync) => boolean;
 
 const isProcessExitedWithoutReaper = new Function(
+  'require',
   `${LIVENESS_PROBE_SOURCE}\nreturn isProcessExitedWithoutReaper;`,
-)() as (pid: number, ps: typeof spawnSync) => boolean;
+)(require) as (pid: number, ps: typeof spawnSync) => boolean;
 
 /** Runs the pass script and returns its result, isolated from this suite's own test context. */
 function runPass(args: string[], cwd?: string): ReturnType<typeof spawnSync> {
@@ -347,7 +348,7 @@ test('pass runner: POSIX group cleanup handles zombies and fails closed on EPERM
       'fs.readFileSync = (filePath, ...rest) => {\n' +
       "  if (process.platform === 'linux' && pgid !== null) {\n" +
       "    if (String(filePath) === '/proc/1/stat') return '1 (init) S 0 1 1 0 -1\\n';\n" +
-      `    if (${JSON.stringify(linuxMode)} === 'zombie' && String(filePath) === \`/proc/\${pgid}/stat\`) return \`\${pgid} (node (z)) Z 1 \${pgid} \${pgid} 0 -1\\n\`;\n` +
+      `    if (${JSON.stringify(linuxMode)} === 'zombie' && String(filePath) === \`/proc/\${pgid}/stat\`) return \`\${pgid} (node (z)) Z 1 \${pgid} \${pgid} 0 -1 0 0 0 0 0 0 0 0 0 0 0 1\\n\`;\n` +
       '  }\n' +
       '  return origReadFileSync(filePath, ...rest);\n' +
       '};\n' +
@@ -1960,6 +1961,9 @@ if (process.platform === 'linux') {
 
       // Confirm kill(-pgid, 0) still succeeds for the zombie-only group.
       assert.doesNotThrow(() => process.kill(-fixture.victimPid, 0));
+      assert.equal(isProcessExitedWithoutReaper(fixture.victimPid, () => {
+        throw new Error('ps unavailable');
+      }), true);
 
       // 3. Without ps on PATH, inspectPosixGroup and awaitPosixGroupExit verify the real zombie-only group.
       assert.deepEqual(inspectPosixGroup(fixture.victimPid), { status: 'zombies-only' });

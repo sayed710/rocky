@@ -3097,8 +3097,12 @@ test('posix group helper: Linux /proc inspection parses tricky comm, handles dis
     fs.mkdirSync(path.join(procRoot, 'self'), { recursive: true });
     fs.writeFileSync(path.join(procRoot, '1', 'stat'), '1 (init) S 0 1 1 0 -1\n');
     fs.writeFileSync(path.join(procRoot, '2', 'stat'), '2 (kthreadd) S 0 0 0 0 -1\n');
-    fs.writeFileSync(path.join(procRoot, '400', 'stat'), '400 (node (supervisor) )) Z 1 400 400 0 -1\n');
-    fs.writeFileSync(path.join(procRoot, '401', 'stat'), '401 (worker ) (1)\n) X 1 400 400 0 -1\n');
+    const mounts = path.join(procRoot, 'self', 'mounts');
+    fs.writeFileSync(mounts, 'proc /proc proc rw,nosuid 0 0\n');
+    const leader = path.join(procRoot, '400', 'stat');
+    const stat = '400 (node (supervisor) )) Z 1 400 400 0 -1 ' + '0 '.repeat(11);
+    fs.writeFileSync(leader, stat + '1\n');
+    fs.writeFileSync(path.join(procRoot, '401', 'stat'), '401 (worker ) (1)\n) X 1 400 400 0 -1 ' + '0 '.repeat(11) + '1\n');
 
     let psCalled = false;
     const forbidPs = () => {
@@ -3112,6 +3116,14 @@ test('posix group helper: Linux /proc inspection parses tricky comm, handles dis
       spawnSync: forbidPs,
     });
     assert.deepEqual(zOnly, { status: 'zombies-only' });
+    fs.writeFileSync(leader, stat + '2\n');
+    assert.equal(groupMod.inspectLinuxProcGroup(400, { procRoot }).status, 'unverified');
+    fs.writeFileSync(leader, stat + '1\n');
+    for (const hidden of ['2', 'invisible', 'ptraceable']) {
+      fs.writeFileSync(mounts, 'proc /proc proc rw,hidepid=' + hidden + ' 0 0\n');
+      assert.equal(groupMod.inspectLinuxProcGroup(400, { procRoot }).status, 'unverified');
+    }
+    fs.writeFileSync(mounts, 'proc /proc proc rw,hidepid=0 0 0\n');
     assert.equal(psCalled, false);
 
     // 3. Disappearing unrelated entry (ENOENT/ESRCH) is skipped safely; disappearing target group leaves unverified.

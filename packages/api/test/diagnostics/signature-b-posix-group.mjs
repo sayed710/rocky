@@ -83,6 +83,14 @@ function inspectLinuxProcGroup(pgid, options = {}) {
 
   let entries;
   try {
+    // A restricted procfs may silently omit live writers with a different uid.
+    const mounts = readFile(path.join(procRoot, 'self', 'mounts'), 'utf8')
+      .split('\n').map(line => line.split(/\s+/)).filter(fields => fields[1] === '/proc');
+    const options = mounts[0]?.[3];
+    if (mounts.length !== 1 || mounts[0][2] !== 'proc' || !options ||
+        options.split(',').some(opt => opt.startsWith('hidepid=') && !['hidepid=0', 'hidepid=off'].includes(opt))) {
+      return { status: 'unverified', detail: 'cannot verify unrestricted procfs visibility' };
+    }
     entries = readdir(procRoot);
   } catch (err) {
     return {
@@ -140,6 +148,13 @@ function inspectLinuxProcGroup(pgid, options = {}) {
     if (parsed.pgid !== pgid) continue;
     if (parsed.state !== 'Z' && parsed.state !== 'X') {
       return { status: 'active' };
+    }
+    // Field 20 counts the complete thread group, including a zombie leader.
+    // A leader can exit via pthread_exit while a sibling still writes artifacts.
+    const threads = statText.slice(statText.lastIndexOf(')') + 1).trim().split(/\s+/)[17];
+    if (threads !== '1') {
+      firstUnverified ??= 'cannot confirm single-threaded zombie at ' + statPath;
+      continue;
     }
     zombies += 1;
   }
