@@ -1455,6 +1455,46 @@ function realRegistryFixture(gameId: string, opts: { log?: (store: InMemoryEvent
   };
 }
 
+test('expired forwarded work cannot retain a cancelled notice lease while the consumer drains', async (t) => {
+  const id = 'expired-forward-during-notice';
+  const entered = latch();
+  const release = latch();
+  const f = realRegistryFixture(id);
+  t.after(() => f.consumer.stop());
+  await f.create();
+  const load = f.baseLog.load.bind(f.baseLog);
+  f.baseLog.load = async (...args) => {
+    entered.resolve();
+    await release.promise;
+    return load(...args);
+  };
+  const starting = latch();
+  const expire = latch();
+  const evaluate = f.redis.eval.bind(f.redis);
+  f.redis.eval = async (script, n, ...args) => {
+    if (n !== 3) return evaluate(script, n, ...args);
+    starting.resolve();
+    await expire.promise;
+    return 'expired';
+  };
+  const controller = new AbortController();
+  const notice = assert.rejects(routeAdjudicationNotice(f.router, id, ADJUDICATION_ACTOR,
+    { kind: 'adjudicationChanged' }, controller.signal), e => e === controller.signal.reason);
+  await entered.promise;
+  const forwarded = f.consume(JSON.stringify({ version: 2, requestId: randomUUID(), gameId: id,
+    userId: 'alice', cmd: { kind: 'resign' }, responseKey: 'expired-reply' }));
+  controller.abort();
+  release.resolve();
+  await starting.promise;
+  await notice;
+  assert.equal(f.redis.current(), 'owner', 'retain while START_REQUEST is in flight');
+  expire.resolve();
+  await forwarded;
+  assert.equal(f.registry.ownedCount, 0);
+  assert.equal(f.redis.current(), null);
+  assert.equal((await load(id)).length, 1);
+});
+
 test('2593244c: cancelled adjudicationChanged notice after claimOwnership releases newly acquired lease without leaking', async (t) => {
   // Part A: abort while claimOwnership is in-flight releases the newly acquired lease and stops consumer.
   {

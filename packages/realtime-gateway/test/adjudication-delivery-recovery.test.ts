@@ -1567,7 +1567,7 @@ test('pubsub logs sanitized error categories for local/remote subscriber crashes
   }
 });
 
-test('mixed legacy/no-revision and revisioned move replays deduplicate per ply across room and join buffer', async () => {
+test('stamped moves upgrade legacy room frames and take precedence during join', async () => {
   const store = new InMemoryEventLog();
   const pubsub = new InMemoryPubSub();
   const authority = new GameAuthority(pubsub, () => 1000, store);
@@ -1643,11 +1643,13 @@ test('mixed legacy/no-revision and revisioned move replays deduplicate per ply a
   pubsub.publish(gameChannel(gameId), revPly1);
   pubsub.publish(gameChannel(gameId), revPly2);
   pubsub.publish(gameChannel(gameId), legacyPly2);
+  pubsub.publish(gameChannel(gameId), revPly1);
+  pubsub.publish(gameChannel(gameId), legacyPly1);
 
   assert.deepEqual(
-    roomConn.all('move').map((m) => m.ply),
-    [1, 2],
-    'Room must deduplicate same ply across legacy/no-revision and revisioned move broadcasts',
+    roomConn.all('move').map((m) => [m.ply, m.stateRevision]),
+    [[1, undefined], [1, 1], [2, 2]],
+    'Live clients must receive one stamped upgrade even when legacy arrived first',
   );
 
   // 2. Join buffer: legacy move followed by revisioned replay during gated readRecovery
@@ -1704,6 +1706,7 @@ test('mixed legacy/no-revision and revisioned move replays deduplicate per ply a
 
     const joinerMoves = joiner.all('move').filter((m) => m.ply === 3);
     assert.equal(joinerMoves.length, 1, 'Join buffer flush must deduplicate same ply across legacy and revisioned forms');
+    assert.equal(joinerMoves[0]?.stateRevision, revPly3.stateRevision);
   } finally {
     authority.readRecovery = origReadRecovery;
     release();
