@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fork, spawn, spawnSync } from 'node:child_process';
+import { type ChildProcess, fork, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const DIAGNOSTICS_DIR = path.resolve(__dirname, '../../../test/diagnostics');
 
@@ -38,10 +40,31 @@ function isProcessDefinitelyGone(pid, spawnSync) {
   const state = String(probe.stdout ?? '').trim().charAt(0);
   return state === 'Z' || state === 'X';
 }
+
+function isProcessExitedWithoutReaper(pid, spawnSync) {
+  if (isProcessDefinitelyGone(pid, spawnSync)) return true;
+  if (process.platform === 'linux') {
+    try {
+      const stat = require('node:fs').readFileSync('/proc/' + String(pid) + '/stat', 'utf8');
+      const lastClose = stat.lastIndexOf(')');
+      if (lastClose > 0) {
+        const state = stat.slice(lastClose + 1).trim().charAt(0);
+        return state === 'Z' || state === 'X';
+      }
+    } catch (error) {
+      return Boolean(error && (error.code === 'ENOENT' || error.code === 'ESRCH'));
+    }
+  }
+  return false;
+}
 `;
 
 const isProcessDefinitelyGone = new Function(
   `${LIVENESS_PROBE_SOURCE}\nreturn isProcessDefinitelyGone;`,
+)() as (pid: number, ps: typeof spawnSync) => boolean;
+
+const isProcessExitedWithoutReaper = new Function(
+  `${LIVENESS_PROBE_SOURCE}\nreturn isProcessExitedWithoutReaper;`,
 )() as (pid: number, ps: typeof spawnSync) => boolean;
 
 /** Runs the pass script and returns its result, isolated from this suite's own test context. */
@@ -108,7 +131,7 @@ function reap(pid: number | null): void {
 async function waitForExit(pid: number, timeoutMs = 15_000): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    if (isProcessDefinitelyGone(pid, spawnSync)) return true;
+    if (isProcessExitedWithoutReaper(pid, spawnSync)) return true;
     if (Date.now() >= deadline) return false;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
@@ -122,11 +145,16 @@ function trivialTarget(dir: string): string {
 }
 
 /** Runs the pass script with a preload injected only into the pass process itself. */
-function runPassWithPreload(preloadPath: string, args: string[], cwd?: string): ReturnType<typeof spawnSync> {
+function runPassWithPreload(
+  preloadPath: string,
+  args: string[],
+  cwd?: string,
+  env?: NodeJS.ProcessEnv,
+): ReturnType<typeof spawnSync> {
   return spawnSync(process.execPath, ['--require', preloadPath, path.join(DIAGNOSTICS_DIR, 'run-signature-b-pass.mjs'), ...args], {
     cwd: cwd ?? path.resolve(DIAGNOSTICS_DIR, '../..'),
     encoding: 'utf8',
-    env: { ...process.env, NODE_TEST_CONTEXT: undefined },
+    env: env ?? { ...process.env, NODE_TEST_CONTEXT: undefined },
   });
 }
 
@@ -202,7 +230,7 @@ test('pass runner: normal close awaits delayed/stubborn descendant exit before d
         'function alive() {\n' +
         `  let p; try { p = Number(fs.readFileSync(pidFile, 'utf8').trim()); } catch { return false; }\n` +
         '  if (!Number.isInteger(p) || p <= 0) return false;\n' +
-        "  return !isProcessDefinitelyGone(p, require('node:child_process').spawnSync);\n" +
+        "  return !isProcessExitedWithoutReaper(p, require('node:child_process').spawnSync);\n" +
         '}\n' +
         'function record(op, dirName) {\n' +
         "  fs.appendFileSync(eventsFile, JSON.stringify({ op, dirName, descendantAlive: alive() }) + '\\n');\n" +
@@ -296,10 +324,11 @@ test('pass runner: POSIX group cleanup handles zombies and fails closed on EPERM
     );
 
     // 2. Positively identified zombie-only group (e.g. unreaped in a container) completes cleanly.
-    const psSpyScript = (psStdout: string): string =>
-      "const cp = require('node:child_process');\n" +
+    const groupInspectSpyScript = (psStdout: string, linuxMode: 'zombie' | 'empty'): string =>
+      "const cp = require('node:child_process'), fs = require('node:fs');\n" +
       "const { syncBuiltinESMExports } = require('node:module');\n" +
       'const origKill = process.kill.bind(process), origSpawnSync = cp.spawnSync;\n' +
+      'const origReaddirSync = fs.readdirSync.bind(fs), origReadFileSync = fs.readFileSync.bind(fs);\n' +
       'let pgid = null;\n' +
       'process.kill = (pid, sig) => {\n' +
       "  if (typeof pid === 'number' && pid < 0) {\n" +
@@ -309,19 +338,37 @@ test('pass runner: POSIX group cleanup handles zombies and fails closed on EPERM
       '  }\n' +
       '  return origKill(pid, sig);\n' +
       '};\n' +
+      'fs.readdirSync = (dirPath, ...rest) => {\n' +
+      "  if (process.platform === 'linux' && String(dirPath) === '/proc' && pgid !== null) {\n" +
+      `    return ${linuxMode === 'zombie' ? "['1', String(pgid)]" : "['1']"};\n` +
+      '  }\n' +
+      '  return origReaddirSync(dirPath, ...rest);\n' +
+      '};\n' +
+      'fs.readFileSync = (filePath, ...rest) => {\n' +
+      "  if (process.platform === 'linux' && pgid !== null) {\n" +
+      "    if (String(filePath) === '/proc/1/stat') return '1 (init) S 0 1 1 0 -1\\n';\n" +
+      `    if (${JSON.stringify(linuxMode)} === 'zombie' && String(filePath) === \`/proc/\${pgid}/stat\`) return \`\${pgid} (node (z)) Z 1 \${pgid} \${pgid} 0 -1\\n\`;\n` +
+      '  }\n' +
+      '  return origReadFileSync(filePath, ...rest);\n' +
+      '};\n' +
       'cp.spawnSync = function patchedSpawnSync(cmd, args, opts) {\n' +
+      "  if (cmd === 'ps' && process.platform === 'linux') throw new Error('ps must not be invoked on Linux');\n" +
       `  if (cmd === 'ps' && pgid !== null) { const out = (${psStdout})(pgid); return { pid: 0, output: [null, out, ''], stdout: out, stderr: '', status: 0, signal: null }; }\n` +
       '  return origSpawnSync.call(this, cmd, args, opts);\n' +
       '};\n' +
       'syncBuiltinESMExports();\n';
 
-    const zombieSpy = makeSpy('zombie-spy.cjs', psSpyScript('(pgid) => `${pgid} Z\\n`'));
-    const zombieRes = runPassWithPreload(zombieSpy, ['--runs', '1', '--max-minutes', '1', '--target', target, '--out', path.join(dir, 'z-out')], dir);
+    const zombieOut = path.join(dir, 'z-out');
+    const zombieSpy = makeSpy('zombie-spy.cjs', groupInspectSpyScript('(pgid) => `${pgid} Z\\n`', 'zombie'));
+    const zombieRes = runPassWithPreload(zombieSpy, ['--runs', '1', '--max-minutes', '1', '--target', target, '--out', zombieOut], dir);
     assert.equal(zombieRes.status, 0, `${zombieRes.stdout}${zombieRes.stderr}`);
+    assert.equal(fs.existsSync(path.join(zombieOut, 'reports-run1')), false);
+    assert.equal(fs.existsSync(path.join(zombieOut, 'cleanup-refused.json')), false);
+    assert.equal(fs.existsSync(path.join(zombieOut, 'run-ownership.lock')), false);
 
-    // 3. Unverified group (kill(-pgid, 0) succeeds but ps sees no entries) fails closed without retrying.
+    // 3. Unverified group (kill(-pgid, 0) succeeds but inspection sees no entries) fails closed without retrying.
     const unverifiedOut = path.join(dir, 'u-out');
-    const unverifiedSpy = makeSpy('unverified-spy.cjs', psSpyScript("() => ''"));
+    const unverifiedSpy = makeSpy('unverified-spy.cjs', groupInspectSpyScript("() => ''", 'empty'));
     const unverifiedRes = runPassWithPreload(unverifiedSpy, ['--runs', '2', '--max-minutes', '1', '--target', target, '--out', unverifiedOut], dir);
     assert.notEqual(unverifiedRes.status, 0);
     assert.doesNotMatch(String(unverifiedRes.stdout), /was not observed/);
@@ -330,6 +377,10 @@ test('pass runner: POSIX group cleanup handles zombies and fails closed on EPERM
     };
     assert.equal(unverifiedSummary.runs.length, 1);
     assert.match(String(unverifiedSummary.runs[0]?.collectionError), /did not exit within/);
+    assert.ok(fs.existsSync(path.join(unverifiedOut, 'reports-run1')));
+    assert.ok(fs.existsSync(path.join(unverifiedOut, 'cleanup-refused.json')));
+    assert.ok(fs.existsSync(path.join(unverifiedOut, 'run-ownership.lock')));
+    assert.equal(fs.existsSync(path.join(unverifiedOut, 'child-logs-run2')), false);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -412,7 +463,7 @@ test('pass runner: interrupt shares cleanup owner, signals once, awaits exit bef
         'function alive() {\n' +
         '  let p; try { p = Number(fs.readFileSync(pidFile, "utf8").trim()); } catch { return false; }\n' +
         '  if (!Number.isInteger(p) || p <= 0) return false;\n' +
-        "  return !isProcessDefinitelyGone(p, require('node:child_process').spawnSync);\n" +
+        "  return !isProcessExitedWithoutReaper(p, require('node:child_process').spawnSync);\n" +
         '}\n' +
         'process.kill = (pid, sig) => {\n' +
         "  if (typeof pid === 'number' && pid < 0 && sig !== 0 && sig !== '0') {\n" +
@@ -916,7 +967,7 @@ test('pass runner: permanent supervisor cleanup refusal fails closed, retains re
     workerPid = await readWorkerPid(pidFile, 1_000);
     assert.ok(workerPid !== null, 'worker recorded its pid');
     assert.equal(
-      isProcessDefinitelyGone(workerPid, spawnSync),
+      isProcessExitedWithoutReaper(workerPid, spawnSync),
       false,
       'controlled surviving worker must still be alive when outer consumer close fires',
     );
@@ -1023,7 +1074,7 @@ test('pass runner: SIGTERM during permanent supervisor cleanup refusal exits 143
     assert.equal(result.code, 143);
     assert.equal(result.signal, null);
     assert.equal(
-      isProcessDefinitelyGone(workerPid, spawnSync),
+      isProcessExitedWithoutReaper(workerPid, spawnSync),
       false,
       'surviving worker must still be alive when outer SIGTERM pass closes pipes',
     );
@@ -1113,7 +1164,7 @@ test('pass runner: reusing --out after permanent cleanup refusal rejects before 
 
     workerPid = await readWorkerPid(pidFile, 1_000);
     assert.ok(workerPid !== null, 'worker started');
-    assert.equal(isProcessDefinitelyGone(workerPid, spawnSync), false, 'worker still alive after pass1 closed');
+    assert.equal(isProcessExitedWithoutReaper(workerPid, spawnSync), false, 'worker still alive after pass1 closed');
 
     // Plant sentinel inside retained reports-run1 and verify child-logs-run1/summary.json stay untouched on retry.
     const reportDir = path.join(out1, 'reports-run1');
@@ -1360,7 +1411,7 @@ test('pass runner: SIGTERM with marker/summary ENOSPC preserves interrupt exit 1
     assert.equal(res.signal, null);
     assert.match(passStderr, /EPERM: Operation not permitted/, 'stderr must preserve original cleanup refusal');
     assert.match(passStderr, /ENOSPC/, 'stderr must preserve marker ENOSPC error');
-    assert.equal(isProcessDefinitelyGone(workerPid, spawnSync), false, 'worker must still be alive when outer pipes close');
+    assert.equal(isProcessExitedWithoutReaper(workerPid, spawnSync), false, 'worker must still be alive when outer pipes close');
     assert.ok(fs.existsSync(path.join(out, 'reports-run1')), 'reports-run1 must remain retained');
     assert.ok(fs.existsSync(path.join(out, 'run-ownership.lock')), 'ownership sentinel must remain retained');
     assert.equal(fs.existsSync(path.join(out, 'cleanup-refused.json')), false);
@@ -1565,6 +1616,364 @@ test('pass runner: Linux POSIX pass succeeds without ps on PATH while non-Linux 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+if (process.platform === 'linux') {
+  interface LatchServer {
+    readonly server: net.Server;
+    readonly sockets: Set<net.Socket>;
+    readonly ready: Promise<{ pid: number; socket: net.Socket }>;
+    close(): Promise<void>;
+  }
+
+  interface ZombieFixtureResources {
+    readonly dir: string;
+    readonly emptyBinDir: string;
+    readonly latch: LatchServer;
+    holder: ChildProcess | null;
+    holderVictimPid: number | null;
+    victimPid: number | null;
+    victimSocket: net.Socket | null;
+    cleanupPromise: Promise<void> | null;
+  }
+
+  interface LinuxUnreapedZombieFixture {
+    readonly emptyBinDir: string;
+    readonly victimPid: number;
+    releaseVictim(): void;
+    cleanup(): Promise<void>;
+  }
+
+  function createLatchServer(sockPath: string): LatchServer {
+    const sockets = new Set<net.Socket>();
+    const readyState: {
+      resolve: ((info: { pid: number; socket: net.Socket }) => void) | null;
+      reject: ((err: Error) => void) | null;
+    } = { resolve: null, reject: null };
+
+    const failOnce = (err: Error): void => {
+      if (readyState.reject !== null) {
+        const reject = readyState.reject;
+        readyState.resolve = null;
+        readyState.reject = null;
+        reject(err);
+      }
+    };
+
+    const server: net.Server = net.createServer((socket: net.Socket) => {
+      sockets.add(socket);
+      socket.once('close', () => {
+        sockets.delete(socket);
+      });
+      let buf = '';
+      socket.setEncoding('utf8');
+      socket.on('data', (chunk: Buffer | string) => {
+        buf += String(chunk);
+        const nl = buf.indexOf('\n');
+        if (nl === -1) return;
+        try {
+          const parsed = JSON.parse(buf.slice(0, nl)) as { pid?: unknown };
+          if (typeof parsed.pid !== 'number' || !Number.isInteger(parsed.pid) || parsed.pid <= 0) {
+            throw new Error(`invalid victim pid payload: ${buf.slice(0, nl)}`);
+          }
+          if (readyState.resolve !== null) {
+            const resolve = readyState.resolve;
+            readyState.resolve = null;
+            readyState.reject = null;
+            resolve({ pid: parsed.pid, socket });
+          }
+        } catch (err) {
+          failOnce(err instanceof Error ? err : new Error(String(err)));
+        }
+      });
+      socket.on('error', (err: Error) => {
+        failOnce(err);
+      });
+    });
+
+    server.on('error', (err: Error) => {
+      failOnce(err);
+    });
+
+    const ready = new Promise<{ pid: number; socket: net.Socket }>((resolve, reject) => {
+      readyState.resolve = resolve;
+      readyState.reject = reject;
+      server.listen(sockPath);
+    });
+
+    const close = async (): Promise<void> => {
+      for (const socket of sockets) {
+        try {
+          socket.destroy();
+        } catch {
+          /* ignore */
+        }
+      }
+      sockets.clear();
+      await new Promise<void>((resolve) => {
+        try {
+          server.close(() => resolve());
+        } catch {
+          resolve();
+        }
+      });
+    };
+
+    return { server, sockets, ready, close };
+  }
+
+  async function cleanupZombieFixture(resources: ZombieFixtureResources): Promise<void> {
+    if (resources.victimSocket !== null) {
+      try {
+        resources.victimSocket.destroy();
+      } catch {
+        /* ignore */
+      }
+      resources.victimSocket = null;
+    }
+
+    await resources.latch.close();
+
+    const targetVictimPid = resources.victimPid ?? resources.holderVictimPid;
+    reap(targetVictimPid);
+
+    if (resources.holder !== null) {
+      const activeHolder = resources.holder;
+      try {
+        activeHolder.stdin?.end();
+        activeHolder.stdin?.destroy();
+      } catch {
+        /* ignore */
+      }
+      try {
+        activeHolder.stdout?.destroy();
+      } catch {
+        /* ignore */
+      }
+      if (activeHolder.exitCode === null && activeHolder.signalCode === null) {
+        try {
+          activeHolder.kill('SIGKILL');
+        } catch {
+          /* already exited */
+        }
+        await new Promise<void>((resolve) => {
+          if (activeHolder.exitCode !== null || activeHolder.signalCode !== null) {
+            resolve();
+            return;
+          }
+          const onClose = (): void => {
+            clearTimeout(timer);
+            activeHolder.off('close', onClose);
+            resolve();
+          };
+          const timer = setTimeout(() => {
+            activeHolder.off('close', onClose);
+            resolve();
+          }, 5_000);
+          activeHolder.once('close', onClose);
+        });
+      }
+    }
+
+    if (targetVictimPid !== null) {
+      await waitForExit(targetVictimPid, 2_000);
+    }
+
+    fs.rmSync(resources.dir, { recursive: true, force: true });
+  }
+
+  async function createLinuxUnreapedZombieFixture(): Promise<LinuxUnreapedZombieFixture> {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sigb-real-proc-zombie-'));
+    const emptyBinDir = path.join(dir, 'empty-bin');
+    fs.mkdirSync(emptyBinDir, { recursive: true });
+    const sockPath = path.join(dir, 'latch.sock');
+    const latch = createLatchServer(sockPath);
+
+    const resources: ZombieFixtureResources = {
+      dir,
+      emptyBinDir,
+      latch,
+      holder: null,
+      holderVictimPid: null,
+      victimPid: null,
+      victimSocket: null,
+      cleanupPromise: null,
+    };
+
+    const cleanup = (): Promise<void> => {
+      if (resources.cleanupPromise === null) {
+        resources.cleanupPromise = cleanupZombieFixture(resources);
+      }
+      return resources.cleanupPromise;
+    };
+
+    try {
+      const trackedVictimReady = latch.ready.then((info) => {
+        resources.victimPid = info.pid;
+        resources.victimSocket = info.socket;
+        return info;
+      });
+
+      const victimScript = path.join(dir, 'victim.cjs');
+      fs.writeFileSync(
+        victimScript,
+        "const net = require('node:net');\n" +
+          "process.title = 'sigb (a b) )';\n" +
+          `const sock = net.createConnection(${JSON.stringify(sockPath)}, () => {\n` +
+          "  sock.write(JSON.stringify({ pid: process.pid }) + '\\n');\n" +
+          '});\n' +
+          "sock.on('end', () => process.exit(0));\n" +
+          "sock.on('error', () => process.exit(1));\n",
+      );
+
+      // Holder spawns victim in a detached process group (pgid = victim.pid), then blocks
+      // synchronously on stdin so libuv cannot reap victim until stdin closes.
+      const holderScript = path.join(dir, 'holder.cjs');
+      fs.writeFileSync(
+        holderScript,
+        "const { spawn } = require('node:child_process'), fs = require('node:fs');\n" +
+          `const victim = spawn(process.execPath, [${JSON.stringify(victimScript)}], { detached: true, stdio: 'ignore' });\n` +
+          'if (!victim.pid) process.exit(2);\n' +
+          'victim.unref();\n' +
+          "process.stdout.write('holding:' + String(victim.pid) + '\\n');\n" +
+          'const buf = Buffer.alloc(1);\n' +
+          'for (;;) {\n' +
+          '  try {\n' +
+          '    const n = fs.readSync(0, buf, 0, 1, null);\n' +
+          '    if (n === 0) break;\n' +
+          '  } catch (err) {\n' +
+          "    if (err && err.code === 'EINTR') continue;\n" +
+          '    throw err;\n' +
+          '  }\n' +
+          '}\n',
+      );
+
+      const activeHolder = spawn(process.execPath, [holderScript], {
+        cwd: dir,
+        stdio: ['pipe', 'pipe', 'inherit'],
+        env: { ...process.env, NODE_TEST_CONTEXT: undefined },
+      });
+      resources.holder = activeHolder;
+
+      const holderReady = new Promise<number>((resolve, reject) => {
+        let out = '';
+        let settled = false;
+        const onData = (chunk: Buffer | string): void => {
+          out += String(chunk);
+          const match = /holding:(\d+)\n/.exec(out);
+          if (match && !settled) {
+            settled = true;
+            const pid = Number(match[1]);
+            resources.holderVictimPid = pid;
+            activeHolder.stdout?.off('data', onData);
+            activeHolder.off('exit', onEarlyExit);
+            resolve(pid);
+          }
+        };
+        const onEarlyExit = (code: number | null, signal: NodeJS.Signals | null): void => {
+          if (settled) return;
+          settled = true;
+          activeHolder.stdout?.off('data', onData);
+          reject(new Error(`holder exited prematurely with code ${String(code)} signal ${String(signal)}`));
+        };
+        activeHolder.stdout?.setEncoding('utf8');
+        activeHolder.stdout?.on('data', onData);
+        activeHolder.on('error', (err: Error) => {
+          if (settled) return;
+          settled = true;
+          activeHolder.stdout?.off('data', onData);
+          activeHolder.off('exit', onEarlyExit);
+          reject(err);
+        });
+        activeHolder.once('exit', onEarlyExit);
+      });
+
+      const allReady = Promise.all([trackedVictimReady, holderReady]);
+      allReady.catch(() => {});
+
+      let setupTimer: NodeJS.Timeout | undefined;
+      const startupTimeout = new Promise<never>((_resolve, reject) => {
+        setupTimer = setTimeout(() => {
+          reject(new Error('timed out waiting for Linux unreaped zombie fixture readiness'));
+        }, 10_000);
+      });
+
+      const [victimInfo] = await Promise.race([allReady, startupTimeout]).finally(() => {
+        if (setupTimer !== undefined) clearTimeout(setupTimer);
+      });
+
+      return {
+        emptyBinDir,
+        victimPid: victimInfo.pid,
+        releaseVictim: () => {
+          if (resources.victimSocket !== null) {
+            resources.victimSocket.end();
+            resources.victimSocket = null;
+          }
+        },
+        cleanup,
+      };
+    } catch (err) {
+      await cleanup();
+      throw err;
+    }
+  }
+
+  test('inspectPosixGroup & awaitPosixGroupExit: real kernel /proc zombie-only group without ps on PATH (controlled latch, live fails closed)', async () => {
+    const fixture = await createLinuxUnreapedZombieFixture();
+    const origPath = process.env.PATH;
+
+    try {
+      const groupHelperUrl = pathToFileURL(path.join(DIAGNOSTICS_DIR, 'signature-b-posix-group.mjs')).href;
+      const { inspectPosixGroup, awaitPosixGroupExit } = (await import(groupHelperUrl)) as {
+        inspectPosixGroup: (pgid: number) => { status: 'active' | 'zombies-only' | 'unverified'; detail?: string };
+        awaitPosixGroupExit: (child: { pid?: number }, options?: { timeoutMs?: number }) => Promise<string | null>;
+      };
+
+      process.env.PATH = fixture.emptyBinDir;
+      const psCheck = spawnSync('ps', ['-p', String(fixture.victimPid), '-o', 'stat='], { encoding: 'utf8' });
+      assert.equal((psCheck.error as NodeJS.ErrnoException | undefined)?.code, 'ENOENT');
+
+      // 1. While victim is live on the socket latch, live group must report active and fail closed.
+      assert.deepEqual(inspectPosixGroup(fixture.victimPid), { status: 'active' });
+      const liveErr = await awaitPosixGroupExit({ pid: fixture.victimPid }, { timeoutMs: 80 });
+      assert.match(String(liveErr), /did not exit within 80ms \(active process still in group\)/);
+
+      // 2. Release victim so it exits into a real kernel zombie in /proc while holder remains blocked.
+      fixture.releaseVictim();
+
+      const zombieDeadline = Date.now() + 5_000;
+      let observedZombie = false;
+      while (Date.now() < zombieDeadline) {
+        try {
+          const stat = fs.readFileSync(`/proc/${fixture.victimPid}/stat`, 'utf8');
+          const lastClose = stat.lastIndexOf(')');
+          if (lastClose > 0 && stat.slice(lastClose + 1).trim().charAt(0) === 'Z') {
+            observedZombie = true;
+            break;
+          }
+        } catch {
+          /* retry until deadline */
+        }
+        await new Promise((r) => setTimeout(r, 15));
+      }
+      assert.equal(observedZombie, true, 'victim must transition into a real Linux kernel zombie');
+
+      // Confirm kill(-pgid, 0) still succeeds for the zombie-only group.
+      assert.doesNotThrow(() => process.kill(-fixture.victimPid, 0));
+
+      // 3. Without ps on PATH, inspectPosixGroup and awaitPosixGroupExit verify the real zombie-only group.
+      assert.deepEqual(inspectPosixGroup(fixture.victimPid), { status: 'zombies-only' });
+      assert.equal(await awaitPosixGroupExit({ pid: fixture.victimPid }, { timeoutMs: 500 }), null);
+    } finally {
+      if (origPath === undefined) {
+        delete process.env.PATH;
+      } else {
+        process.env.PATH = origPath;
+      }
+      await fixture.cleanup();
+    }
+  });
+}
 
 async function runForkedSupervisorExpectingRefusal(
   supervisorPath: string,

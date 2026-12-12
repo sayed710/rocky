@@ -416,6 +416,20 @@ function reap(pid: number | null): void {
  * false there leaves the caller polling, which terminates on ESRCH one tick later at worst.
  */
 function isExitedInProcessTable(pid: number): boolean {
+  if (process.platform === 'linux') {
+    try {
+      const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+      const lastClose = stat.lastIndexOf(')');
+      if (lastClose > 0) {
+        const state = stat.slice(lastClose + 1).trim().charAt(0);
+        if (state === 'Z' || state === 'X') return true;
+        if (state.length > 0) return false;
+      }
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT' || code === 'ESRCH') return true;
+    }
+  }
   const ps = spawnSync('ps', ['-p', String(pid), '-o', 'stat='], {
     encoding: 'utf8',
     timeout: 2_000,
@@ -3004,6 +3018,223 @@ test('supervisor: Linux /proc/self/stat parser handles complex process names and
   assert.equal(parseLinuxProcStat('4242 (node) R 1 4242\n', 4242).ok, false);
   assert.equal(parseLinuxProcStat('4242 (node) R 1 bad 4242\n', 4242).ok, false);
   assert.equal(parseLinuxProcStat('', 4242).ok, false);
+});
+
+test('posix group helper: Linux /proc inspection parses tricky comm, handles disappearing/unreadable entries, bounds scans, and preserves ps portability', async () => {
+  const groupHelperUrl = pathToFileURL(path.join(DIAGNOSTICS_DIR, 'signature-b-posix-group.mjs')).href;
+  type GroupInspectResult = { status: 'active' | 'zombies-only' | 'unverified'; detail?: string };
+  type ParseEntryResult =
+    | { ok: true; pid: number; state: string; pgid: number }
+    | { ok: false; error: string };
+  const groupMod = (await import(groupHelperUrl)) as {
+    parseLinuxProcGroupEntry: (statText: string, expectedPid: number) => ParseEntryResult;
+    inspectLinuxProcGroup: (
+      pgid: number,
+      options?: {
+        procRoot?: string;
+        timeoutMs?: number;
+        maxEntries?: number;
+        readdirSync?: (p: string) => string[];
+        readFileSync?: (p: string, encoding: BufferEncoding) => string;
+        now?: () => number;
+      },
+    ) => GroupInspectResult;
+    inspectPosixGroup: (
+      pgid: number,
+      options?: {
+        platform?: NodeJS.Platform;
+        procRoot?: string;
+        timeoutMs?: number;
+        maxEntries?: number;
+        readdirSync?: (p: string) => string[];
+        readFileSync?: (p: string, encoding: BufferEncoding) => string;
+        now?: () => number;
+        spawnSync?: (...args: unknown[]) => { error?: Error; status: number | null; stdout: string };
+      },
+    ) => GroupInspectResult;
+    awaitPosixGroupExit: (
+      child: { pid?: number },
+      options?: {
+        timeoutMs?: number;
+        isCleanupExhausted?: () => boolean;
+        kill?: (pid: number, signal?: string | number) => boolean;
+        inspectGroup?: (pgid: number) => GroupInspectResult;
+      },
+    ) => Promise<string | null>;
+  };
+
+  // 1. Parser handles spaces, nested/unbalanced parentheses, newlines, empty comm, and kernel thread pgid=0.
+  const tricky = groupMod.parseLinuxProcGroupEntry(
+    '512 (node (v24) ) [w]\n) Z 1 512 512 0 -1 4194304\n',
+    512,
+  );
+  assert.deepEqual(tricky, { ok: true, pid: 512, state: 'Z', pgid: 512 });
+  assert.deepEqual(groupMod.parseLinuxProcGroupEntry('512 () X 1 512 512\n', 512), {
+    ok: true,
+    pid: 512,
+    state: 'X',
+    pgid: 512,
+  });
+  assert.deepEqual(groupMod.parseLinuxProcGroupEntry('2 (kthreadd) S 0 0 0 0 -1\n', 2), {
+    ok: true,
+    pid: 2,
+    state: 'S',
+    pgid: 0,
+  });
+  assert.equal(groupMod.parseLinuxProcGroupEntry('999 (node) Z 1 512\n', 512).ok, false);
+  assert.equal(groupMod.parseLinuxProcGroupEntry('512 node Z 1 512\n', 512).ok, false);
+  assert.equal(groupMod.parseLinuxProcGroupEntry('512 (node) Z 1\n', 512).ok, false);
+  assert.equal(groupMod.parseLinuxProcGroupEntry('', 512).ok, false);
+
+  // 2. Real temp fake-/proc directory: zombie-only group (with tricky comm + disappearing PID + kernel thread) succeeds without ps.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sigb-linux-proc-unit-'));
+  try {
+    const procRoot = path.join(dir, 'proc');
+    fs.mkdirSync(path.join(procRoot, '1'), { recursive: true });
+    fs.mkdirSync(path.join(procRoot, '2'), { recursive: true });
+    fs.mkdirSync(path.join(procRoot, '400'), { recursive: true });
+    fs.mkdirSync(path.join(procRoot, '401'), { recursive: true });
+    fs.mkdirSync(path.join(procRoot, 'self'), { recursive: true });
+    fs.writeFileSync(path.join(procRoot, '1', 'stat'), '1 (init) S 0 1 1 0 -1\n');
+    fs.writeFileSync(path.join(procRoot, '2', 'stat'), '2 (kthreadd) S 0 0 0 0 -1\n');
+    fs.writeFileSync(path.join(procRoot, '400', 'stat'), '400 (node (supervisor) )) Z 1 400 400 0 -1\n');
+    fs.writeFileSync(path.join(procRoot, '401', 'stat'), '401 (worker ) (1)\n) X 1 400 400 0 -1\n');
+
+    let psCalled = false;
+    const forbidPs = () => {
+      psCalled = true;
+      throw new Error('ps must not be called on Linux');
+    };
+
+    const zOnly = groupMod.inspectPosixGroup(400, {
+      platform: 'linux',
+      procRoot,
+      spawnSync: forbidPs,
+    });
+    assert.deepEqual(zOnly, { status: 'zombies-only' });
+    assert.equal(psCalled, false);
+
+    // 3. Disappearing unrelated entry (ENOENT/ESRCH) is skipped safely; disappearing target group leaves unverified.
+    const disappearingRead: (p: string, enc: BufferEncoding) => string = (filePath, enc) => {
+      const base = path.basename(path.dirname(filePath));
+      if (base === '999') {
+        throw Object.assign(new Error('ESRCH'), { code: 'ESRCH' });
+      }
+      if (base === '998') {
+        throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+      }
+      return fs.readFileSync(filePath, enc);
+    };
+    assert.deepEqual(
+      groupMod.inspectLinuxProcGroup(400, {
+        procRoot,
+        readdirSync: () => ['1', '998', '999', '400', '401', 'cpuinfo'],
+        readFileSync: disappearingRead,
+      }),
+      { status: 'zombies-only' },
+    );
+
+    const vanishedGroup = groupMod.inspectLinuxProcGroup(400, {
+      procRoot,
+      readdirSync: () => ['1', '400'],
+      readFileSync: (filePath, enc) => {
+        if (path.basename(path.dirname(filePath)) === '400') {
+          throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+        }
+        return fs.readFileSync(filePath, enc);
+      },
+    });
+    assert.equal(vanishedGroup.status, 'unverified');
+
+    // 4. Unreadable (EACCES/EPERM) or malformed stat entry fails closed even when another group member is Z.
+    const unreadable = groupMod.inspectLinuxProcGroup(400, {
+      procRoot,
+      readdirSync: () => ['1', '400', '402'],
+      readFileSync: (filePath, enc) => {
+        if (path.basename(path.dirname(filePath)) === '402') {
+          throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
+        }
+        return fs.readFileSync(filePath, enc);
+      },
+    });
+    assert.equal(unreadable.status, 'unverified');
+    assert.match(String(unreadable.detail), /EACCES/);
+
+    const malformed = groupMod.inspectLinuxProcGroup(400, {
+      procRoot,
+      readdirSync: () => ['400', '402'],
+      readFileSync: (filePath, enc) => {
+        if (path.basename(path.dirname(filePath)) === '402') {
+          return '402 (broken\n';
+        }
+        return fs.readFileSync(filePath, enc);
+      },
+    });
+    assert.equal(malformed.status, 'unverified');
+
+    // 5. Live process in group still reports active even if another entry is Z or unreadable.
+    fs.mkdirSync(path.join(procRoot, '403'), { recursive: true });
+    fs.writeFileSync(path.join(procRoot, '403', 'stat'), '403 (node (live) )) S 1 400 400 0 -1\n');
+    assert.deepEqual(groupMod.inspectLinuxProcGroup(400, { procRoot }), { status: 'active' });
+
+    // 6. Bounded scan: timeout or maxEntries exceedance fails closed even after observing a zombie.
+    let tick = 0;
+    const timedOut = groupMod.inspectLinuxProcGroup(400, {
+      procRoot,
+      readdirSync: () => ['400', '401'],
+      timeoutMs: 10,
+      now: () => {
+        tick += 100;
+        return tick;
+      },
+    });
+    assert.equal(timedOut.status, 'unverified');
+    assert.match(String(timedOut.detail), /timed out/);
+
+    const capped = groupMod.inspectLinuxProcGroup(400, {
+      procRoot,
+      readdirSync: () => ['1', '2', '400'],
+      maxEntries: 2,
+    });
+    assert.equal(capped.status, 'unverified');
+    assert.match(String(capped.detail), /exceeded bound/);
+
+    // 7. Non-Linux POSIX keeps ps inspection.
+    let sawDarwinPs = false;
+    const darwinRes = groupMod.inspectPosixGroup(400, {
+      platform: 'darwin',
+      spawnSync: () => {
+        sawDarwinPs = true;
+        return { status: 0, stdout: '  400 Z+\n' };
+      },
+    });
+    assert.equal(sawDarwinPs, true);
+    assert.deepEqual(darwinRes, { status: 'zombies-only' });
+
+    // 8. awaitPosixGroupExit accepts zombie-only on Linux without ps and fails closed for live group.
+    const liveErr = await groupMod.awaitPosixGroupExit(
+      { pid: 400 },
+      {
+        timeoutMs: 20,
+        kill: () => true,
+        inspectGroup: (pgid) => groupMod.inspectPosixGroup(pgid, { platform: 'linux', procRoot, spawnSync: forbidPs }),
+      },
+    );
+    assert.match(String(liveErr), /did not exit within/);
+
+    fs.rmSync(path.join(procRoot, '403'), { recursive: true, force: true });
+    const zombieOk = await groupMod.awaitPosixGroupExit(
+      { pid: 400 },
+      {
+        timeoutMs: 100,
+        kill: () => true,
+        inspectGroup: (pgid) => groupMod.inspectPosixGroup(pgid, { platform: 'linux', procRoot, spawnSync: forbidPs }),
+      },
+    );
+    assert.equal(zombieOk, null);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 if (process.platform === 'win32') {

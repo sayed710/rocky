@@ -45,6 +45,7 @@ import { freemem, tmpdir, totalmem } from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { awaitPosixGroupExit } from './signature-b-posix-group.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const API_DIR = path.resolve(HERE, '../..');
@@ -53,6 +54,8 @@ const { correlate, fatalMarkersIn, parseTapFailures, readChildLogs } =
 
 /** Every option this script accepts, so one cannot be consumed as another's value. */
 const KNOWN_FLAGS = new Set(['runs', 'max-minutes', 'out', 'package', 'target']);
+const REFUSAL_MARKER_FILENAME = 'cleanup-refused.json';
+const OWNERSHIP_SENTINEL_FILENAME = 'run-ownership.lock';
 
 /** Refuse before anything is created or spawned; a usage error must not leave artifacts behind. */
 function usageError(message) {
@@ -105,8 +108,132 @@ function positiveNumber(name, raw, fallback, { integer = false } = {}) {
   return value;
 }
 
-// `--runs 1.5` would otherwise run twice, exceeding the ceiling the pass just declared. Minutes are
-// a duration and are legitimately fractional, so the integer rule belongs to the count alone.
+/**
+ * Make the artifact directory owner-only, or refuse to write into it.
+ *
+ * `mkdirSync`'s `mode` applies only when the directory is created, so a `--out` that already exists
+ * keeps whatever permissions it had — and a captured `run<N>.tap` holds raw suite output. Where
+ * POSIX permission bits are meaningful this narrows an existing directory to `0700` and verifies it
+ * took, refusing if it did not. **On Windows this guarantee is not offered**: `chmod` there sets
+ * only the read-only bit, ACLs are what actually govern access, and claiming a POSIX mode was
+ * enforced would be a false statement about the filesystem.
+ *
+ * @param {string} dir
+ */
+function ensurePrivateDirectory(dir) {
+  const existed = fs.existsSync(dir);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (process.platform === 'win32') {
+    if (existed) console.log('note: on Windows the artifact directory inherits its ACLs; POSIX modes are not enforced here.');
+    return;
+  }
+  if (!existed) return;
+  const before = fs.statSync(dir).mode & 0o777;
+  if ((before & 0o077) === 0) return;
+  fs.chmodSync(dir, 0o700);
+  const after = fs.statSync(dir).mode & 0o777;
+  if ((after & 0o077) !== 0) {
+    usageError(`--out ${dir} is group/world accessible (mode ${after.toString(8)}) and could not be secured`);
+  }
+  console.log(`note: narrowed ${dir} from mode ${before.toString(8)} to 700 before writing artifacts.`);
+}
+
+/**
+ * Terminate a Windows run's reachable process tree via `taskkill /F /T`.
+ *
+ * `taskkill /F /T` can only walk a tree while `child` is still alive; once `child` has already
+ * exited, Windows offers no process-group handle and probing `child.pid` would risk touching a
+ * reused PID. Once a `/T` kill is attempted, any non-zero exit must fail closed even if the root
+ * PID itself is absent, because descendants with redirected or detached stdio may still survive.
+ *
+ * @param {import('node:child_process').ChildProcess} child
+ * @returns {string | null} Error message if signaling failed, or `null` if signaled or already gone.
+ */
+function killTree(child) {
+  const pid = child.pid;
+  if (pid === undefined || process.platform !== 'win32') return null;
+  if (child.exitCode !== null || child.signalCode !== null) return null;
+  const res = spawnSync('taskkill', ['/F', '/T', '/PID', String(pid)], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'ignore', 'pipe'],
+    timeout: 10_000,
+  });
+  if (res.error) return `taskkill failed for PID ${pid}: ${res.error.code ?? res.error.message}`;
+  if (res.status !== 0) {
+    const stderrText = (res.stderr ?? '').trim();
+    return `taskkill exited ${res.status} for PID ${pid}${stderrText ? `: ${stderrText}` : ''}`;
+  }
+  return null;
+}
+
+/**
+ * Release the parent's references to a child process and its stdio pipes on cleanup failure so
+ * a surviving descendant holding inherited file descriptors cannot keep the pass runner alive.
+ *
+ * @param {import('node:child_process').ChildProcess} child
+ */
+function releaseChildHandles(child) {
+  if (child.connected) {
+    try {
+      child.disconnect();
+    } catch {
+      /* ignore disconnect race */
+    }
+  }
+  const streams = new Set([child.stdin, child.stdout, child.stderr, ...(child.stdio ?? [])]);
+  for (const stream of streams) {
+    if (
+      stream &&
+      stream !== process.stdin &&
+      stream !== process.stdout &&
+      stream !== process.stderr
+    ) {
+      if (typeof stream.unpipe === 'function') {
+        try {
+          stream.unpipe();
+        } catch {
+          /* ignore unpipe errors */
+        }
+      }
+      if (typeof stream.removeAllListeners === 'function') {
+        try {
+          stream.removeAllListeners('data');
+        } catch {
+          /* ignore listener removal errors */
+        }
+      }
+      if (typeof stream.on === 'function') {
+        try {
+          stream.on('error', () => {});
+        } catch {
+          /* ignore error listener attachment errors */
+        }
+      }
+      if (typeof stream.destroy === 'function') {
+        try {
+          stream.destroy();
+        } catch {
+          /* ignore stream teardown errors */
+        }
+      }
+      if (typeof stream.unref === 'function') {
+        try {
+          stream.unref();
+        } catch {
+          /* ignore unref errors */
+        }
+      }
+    }
+  }
+  if (typeof child.unref === 'function') {
+    try {
+      child.unref();
+    } catch {
+      /* ignore unref errors */
+    }
+  }
+}
+
 const maxRuns = positiveNumber('runs', flag('runs', 20), 20, { integer: true });
 const maxMs = positiveNumber('max-minutes', flag('max-minutes', 45), 45) * 60_000;
 const rawOut = flag('out', null);
@@ -139,39 +266,6 @@ if (!process.allowedNodeEnvironmentFlags.has('--report-exclude-env')) {
 // with `--package ../persistence` would have the child write its report into the other package and
 // this process look for it here — a pass that cannot read its own run.
 const outDir = path.resolve(rawOut ?? fs.mkdtempSync(path.join(tmpdir(), 'sigb-pass-')));
-
-/**
- * Make the artifact directory owner-only, or refuse to write into it.
- *
- * `mkdirSync`'s `mode` applies only when the directory is created, so a `--out` that already exists
- * keeps whatever permissions it had — and a captured `run<N>.tap` holds raw suite output. Where
- * POSIX permission bits are meaningful this narrows an existing directory to `0700` and verifies it
- * took, refusing if it did not. **On Windows this guarantee is not offered**: `chmod` there sets
- * only the read-only bit, ACLs are what actually govern access, and claiming a POSIX mode was
- * enforced would be a false statement about the filesystem.
- *
- * @param {string} dir
- */
-function ensurePrivateDirectory(dir) {
-  const existed = fs.existsSync(dir);
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  if (process.platform === 'win32') {
-    if (existed) console.log('note: on Windows the artifact directory inherits its ACLs; POSIX modes are not enforced here.');
-    return;
-  }
-  if (!existed) return;
-  const before = fs.statSync(dir).mode & 0o777;
-  if ((before & 0o077) === 0) return;
-  fs.chmodSync(dir, 0o700);
-  const after = fs.statSync(dir).mode & 0o777;
-  if ((after & 0o077) !== 0) {
-    usageError(`--out ${dir} is group/world accessible (mode ${after.toString(8)}) and could not be secured`);
-  }
-  console.log(`note: narrowed ${dir} from mode ${before.toString(8)} to 700 before writing artifacts.`);
-}
-
-const REFUSAL_MARKER_FILENAME = 'cleanup-refused.json';
-const OWNERSHIP_SENTINEL_FILENAME = 'run-ownership.lock';
 const refusalMarkerPath = path.join(outDir, REFUSAL_MARKER_FILENAME);
 const ownershipSentinelPath = path.join(outDir, OWNERSHIP_SENTINEL_FILENAME);
 
@@ -256,80 +350,6 @@ function acquireOwnershipSentinel() {
   }
 }
 
-acquireOwnershipSentinel();
-// Recheck protected artifacts while holding the newly acquired exclusive lock so a second pass
-// that paused before acquiring the lock cannot delete an earlier pass's capture or refusal files.
-if (fs.existsSync(path.join(outDir, 'capture.json'))) {
-  releaseOwnershipSentinel();
-  usageError(`--out ${outDir} already holds a capture from an earlier pass; move it aside or choose another directory`);
-}
-if (fs.existsSync(refusalMarkerPath)) {
-  releaseOwnershipSentinel();
-  usageError(
-    `--out ${outDir} holds a cleanup-refusal marker (${REFUSAL_MARKER_FILENAME}) from an earlier pass whose process tree failed cleanup; move it aside or choose another directory`,
-  );
-}
-console.log(`Signature B bounded pass — ceiling ${maxRuns} runs or ${maxMs / 60_000} minutes, stopping at first capture.`);
-console.log(`Artifacts: ${outDir}\n`);
-
-/**
- * Inspect POSIX process group members via `ps -axo pgid=,stat=` to separate active writers from
- * unreaped zombies (e.g. in containers without an init reaper). Returns `'zombies-only'` only
- * when `ps` succeeds, positively observes at least one member of `pgid`, and every observed member
- * is in `Z`/`X` state; tool errors or missing entries return `'unverified'` so cleanup fails closed.
- *
- * @param {number} pgid
- * @returns {{ status: 'active' | 'zombies-only' | 'unverified', detail?: string }}
- */
-function inspectPosixGroup(pgid) {
-  const res = spawnSync('ps', ['-axo', 'pgid=,stat='], {
-    encoding: 'utf8',
-    timeout: 2_000,
-    stdio: ['ignore', 'pipe', 'ignore'],
-  });
-  if (res.error || res.status !== 0) {
-    return { status: 'unverified', detail: res.error?.code ?? res.error?.message ?? `ps exited ${res.status}` };
-  }
-  let zombies = 0;
-  for (const rawLine of String(res.stdout).split(/\r?\n/)) {
-    const match = /^\s*(\d+)\s+(\S+)/.exec(rawLine);
-    if (!match || Number(match[1]) !== pgid) continue;
-    if (!match[2].startsWith('Z') && !match[2].startsWith('X')) return { status: 'active' };
-    zombies += 1;
-  }
-  return zombies > 0
-    ? { status: 'zombies-only' }
-    : { status: 'unverified', detail: `no ps entry for pgid ${pgid}` };
-}
-
-/**
- * Terminate a Windows run's reachable process tree via `taskkill /F /T`.
- *
- * `taskkill /F /T` can only walk a tree while `child` is still alive; once `child` has already
- * exited, Windows offers no process-group handle and probing `child.pid` would risk touching a
- * reused PID. Once a `/T` kill is attempted, any non-zero exit must fail closed even if the root
- * PID itself is absent, because descendants with redirected or detached stdio may still survive.
- *
- * @param {import('node:child_process').ChildProcess} child
- * @returns {string | null} Error message if signaling failed, or `null` if signaled or already gone.
- */
-function killTree(child) {
-  const pid = child.pid;
-  if (pid === undefined || process.platform !== 'win32') return null;
-  if (child.exitCode !== null || child.signalCode !== null) return null;
-  const res = spawnSync('taskkill', ['/F', '/T', '/PID', String(pid)], {
-    encoding: 'utf8',
-    stdio: ['ignore', 'ignore', 'pipe'],
-    timeout: 10_000,
-  });
-  if (res.error) return `taskkill failed for PID ${pid}: ${res.error.code ?? res.error.message}`;
-  if (res.status !== 0) {
-    const stderrText = (res.stderr ?? '').trim();
-    return `taskkill exited ${res.status} for PID ${pid}${stderrText ? `: ${stderrText}` : ''}`;
-  }
-  return null;
-}
-
 let activeRunNumber = null;
 let retainOwnershipSentinel = false;
 
@@ -406,126 +426,21 @@ function writeRefusalMarker(reason) {
   }
 }
 
-/**
- * Release the parent's references to a child process and its stdio pipes on cleanup failure so
- * a surviving descendant holding inherited file descriptors cannot keep the pass runner alive.
- *
- * @param {import('node:child_process').ChildProcess} child
- */
-function releaseChildHandles(child) {
-  if (child.connected) {
-    try {
-      child.disconnect();
-    } catch {
-      /* ignore disconnect race */
-    }
-  }
-  const streams = new Set([child.stdin, child.stdout, child.stderr, ...(child.stdio ?? [])]);
-  for (const stream of streams) {
-    if (
-      stream &&
-      stream !== process.stdin &&
-      stream !== process.stdout &&
-      stream !== process.stderr
-    ) {
-      if (typeof stream.unpipe === 'function') {
-        try {
-          stream.unpipe();
-        } catch {
-          /* ignore unpipe errors */
-        }
-      }
-      if (typeof stream.removeAllListeners === 'function') {
-        try {
-          stream.removeAllListeners('data');
-        } catch {
-          /* ignore listener removal errors */
-        }
-      }
-      if (typeof stream.on === 'function') {
-        try {
-          stream.on('error', () => {});
-        } catch {
-          /* ignore error listener attachment errors */
-        }
-      }
-      if (typeof stream.destroy === 'function') {
-        try {
-          stream.destroy();
-        } catch {
-          /* ignore stream teardown errors */
-        }
-      }
-      if (typeof stream.unref === 'function') {
-        try {
-          stream.unref();
-        } catch {
-          /* ignore unref errors */
-        }
-      }
-    }
-  }
-  if (typeof child.unref === 'function') {
-    try {
-      child.unref();
-    } catch {
-      /* ignore unref errors */
-    }
-  }
+acquireOwnershipSentinel();
+// Recheck protected artifacts while holding the newly acquired exclusive lock so a second pass
+// that paused before acquiring the lock cannot delete an earlier pass's capture or refusal files.
+if (fs.existsSync(path.join(outDir, 'capture.json'))) {
+  releaseOwnershipSentinel();
+  usageError(`--out ${outDir} already holds a capture from an earlier pass; move it aside or choose another directory`);
 }
-
-/**
- * Bounded POSIX read-only process-group exit poll before handing control to directory operations
- * or a retry.
- *
- * Verifies that `-pid` has exited (`ESRCH`) or consists solely of positively identified zombies
- * before returning. Fails closed on timeout, exhausted supervisor cleanup, or inspection errors
- * without sending signals from the parent.
- *
- * @param {import('node:child_process').ChildProcess} child
- * @param {{ timeoutMs?: number, isCleanupExhausted?: () => boolean, waitForExhausted?: (cb: () => void) => () => void }} [options]
- * @returns {Promise<string | null>}
- */
-async function awaitPosixGroupExit(child, { timeoutMs = 10_000, isCleanupExhausted, waitForExhausted } = {}) {
-  const pid = child.pid;
-  if (pid === undefined) return null;
-
-  const deadline = Date.now() + timeoutMs;
-  let lastDetail = 'still active';
-  for (;;) {
-    try {
-      process.kill(-pid, 0);
-    } catch (error) {
-      if (error && error.code === 'ESRCH') return null;
-      return `failed to probe process group -${pid}: ${error?.code ?? error?.message ?? String(error)}`;
-    }
-    const check = inspectPosixGroup(pid);
-    if (check.status === 'zombies-only') return null;
-    lastDetail = check.status === 'active' ? 'active process still in group' : (check.detail ?? 'unverified');
-    if (typeof isCleanupExhausted === 'function' && isCleanupExhausted()) {
-      return `process group -${pid} remained active after bounded supervisor cleanup (${lastDetail})`;
-    }
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) {
-      return `process group -${pid} did not exit within ${timeoutMs}ms (${lastDetail})`;
-    }
-    await new Promise((resolve) => {
-      let settled = false;
-      let cancelWait = null;
-      const done = () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        if (typeof cancelWait === 'function') cancelWait();
-        resolve();
-      };
-      const timer = setTimeout(done, Math.min(25, remaining));
-      if (typeof waitForExhausted === 'function') {
-        cancelWait = waitForExhausted(done);
-      }
-    });
-  }
+if (fs.existsSync(refusalMarkerPath)) {
+  releaseOwnershipSentinel();
+  usageError(
+    `--out ${outDir} holds a cleanup-refusal marker (${REFUSAL_MARKER_FILENAME}) from an earlier pass whose process tree failed cleanup; move it aside or choose another directory`,
+  );
 }
+console.log(`Signature B bounded pass — ceiling ${maxRuns} runs or ${maxMs / 60_000} minutes, stopping at first capture.`);
+console.log(`Artifacts: ${outDir}\n`);
 
 /**
  * Shared cleanup owner for the run currently in flight, so normal close, deadline timeout, and
