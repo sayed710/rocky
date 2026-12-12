@@ -141,13 +141,13 @@ function isStateMessage(msg: unknown): msg is StateMessage {
 
 /**
  * Per-message deduplication key for non-`state` room broadcasts (`move`, `ready`, `ended`).
- * Moves retain their monotonic per-game `ply` identity across both revisioned and legacy
- * (no-revision) forms, while `ready` and `ended` include `stateRevision` when present and
+ * A stamped move upgrades a legacy move at the same ply. Revision-aware clients
+ * ignore the legacy frame. `ready` and `ended` include `stateRevision` when present and
  * keep distinct ready seat states and terminal outcomes separate.
  */
 function broadcastDedupKey(msg: ServerMessage): string | null {
   if (msg.t === 'move') {
-    return `move:${msg.ply}`;
+    return revisionOf(msg) === undefined ? `legacy-move:${msg.ply}` : `move:${msg.ply}`;
   }
   const rev = revisionOf(msg);
   const revTag = rev !== undefined ? String(rev) : 'legacy';
@@ -390,6 +390,7 @@ export class RealtimeGateway {
         const key = broadcastDedupKey(msg);
         if (key !== null) {
           if (seenKeys.has(key)) return;
+          if (msg.t === 'move' && revisionOf(msg) !== undefined) seenKeys.add(`legacy-move:${msg.ply}`);
           seenKeys.add(key);
         }
       }
@@ -594,7 +595,13 @@ export class RealtimeGateway {
     const seenKeys = new Set<string>();
     let lastFlushedStateRevision: number | undefined;
     let maxFlushedRevision = state.stateRevision;
+    const stampedPlies = new Set(pending.flatMap(msg =>
+      msg.t === 'move' && revisionOf(msg) !== undefined ? [msg.ply] : []));
     for (const msg of pending) {
+      if (msg.t === 'move' && revisionOf(msg) === undefined && stampedPlies.has(msg.ply)) continue;
+      if (msg.t === 'move' && revisionOf(msg) !== undefined) {
+        memberFilter.flushedKeys.add(`legacy-move:${msg.ply}`);
+      }
       if (!isNewerThanSnapshot(msg, state.stateRevision)) {
         // A non-state frame buffered for this joiner is already covered by `joined`;
         // track it per-member only so an immediate post-join takeover does not re-send it
@@ -829,6 +836,9 @@ export class RealtimeGateway {
           if (roomEntry.seenBroadcastKeys?.has(key)) return;
           if (room.size > 0) {
             (roomEntry.seenBroadcastKeys ??= new Set<string>()).add(key);
+            if (msg.t === 'move' && revisionOf(msg) !== undefined) {
+              roomEntry.seenBroadcastKeys.add(`legacy-move:${msg.ply}`);
+            }
           }
         }
       }
