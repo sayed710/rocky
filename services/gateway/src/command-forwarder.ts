@@ -164,6 +164,7 @@ class DuplicateForwardedRequest extends Error {}
 class UnownedForwardedRequest extends Error {}
 
 interface OwnershipAdmission {
+  readonly onAdmitted?: () => void;
   readonly lifecycleGeneration: number;
   readonly ownership: OwnershipTicket | undefined;
   readonly check: (requireFresh?: boolean) => void;
@@ -364,12 +365,13 @@ export class RedisCommandRouter implements CommandRouter {
     this.installHooks();
     this.consumer.setOwnershipAdmission(async gameId => {
       const admission = this.captureAdmission(gameId);
-      if (admission.ownership) this.markTicketShared(admission.ownership);
       // This is outside apply's slot. START_REQUEST remains the atomic forwarded
       // admission; the original ticket is checked after it and before mutation.
       await this.rehydrateIfStale(gameId);
-      return admission;
-    });
+      return { ...admission, onAdmitted: () => {
+        if (admission.ownership) this.markTicketShared(admission.ownership);
+      } };
+    }, gameId => this.revisitCancelledNotice(gameId));
   }
 
   /**
@@ -586,12 +588,19 @@ export class RedisCommandRouter implements CommandRouter {
       return;
     }
     this.activeLocalWork.delete(gameId);
+    await this.revisitCancelledNotice(gameId);
+  }
+
+  private async revisitCancelledNotice(gameId: string): Promise<void> {
+    // A forwarded request may still expire before START_REQUEST. Keep a parked
+    // lease until the last consumer and local route have both drained.
+    if (this.activeLocalWork.has(gameId) || this.consumer.hasActiveWork(gameId)) return;
     const parked = this.parkedCancelledNoticeTickets.get(gameId);
     this.parkedCancelledNoticeTickets.delete(gameId);
     const sharedGen = this.sharedGenerationByGame.get(gameId);
     this.sharedGenerationByGame.delete(gameId);
     if (!parked || sharedGen === parked.claimGeneration) return;
-    if (this.consumer.hasActiveWork(gameId) || this.registry.hasPendingClaims(gameId)) return;
+    if (this.registry.hasPendingClaims(gameId)) return;
     try {
       await this.registry.releaseIfCurrent(parked);
     } catch (releaseErr) {
@@ -942,9 +951,13 @@ export class OwnerCommandConsumer {
   private nodeId = '';
   private ownershipAdmission: ((gameId: string) => Promise<OwnershipAdmission>) | undefined;
 
+  private onIdle?: (gameId: string) => Promise<void>;
+
   /** Router-owned reload debt is prepared outside the slot, never reentrantly. */
-  setOwnershipAdmission(prepare: (gameId: string) => Promise<OwnershipAdmission>): void {
+  setOwnershipAdmission(prepare: (gameId: string) => Promise<OwnershipAdmission>,
+    onIdle?: (gameId: string) => Promise<void>): void {
     this.ownershipAdmission = prepare;
+    this.onIdle = onIdle;
   }
 
   /** Installed by the router, before its claim hook can launch a consumer. */
@@ -1059,8 +1072,10 @@ export class OwnerCommandConsumer {
       await this.processDecodedCommand(raw, envelope, instance);
     } finally {
       const remaining = (this.activeCommands.get(gameId) ?? 1) - 1;
-      if (remaining <= 0) this.activeCommands.delete(gameId);
-      else this.activeCommands.set(gameId, remaining);
+      if (remaining <= 0) {
+        this.activeCommands.delete(gameId);
+        await this.onIdle?.(gameId);
+      } else this.activeCommands.set(gameId, remaining);
     }
   }
 
@@ -1134,6 +1149,7 @@ export class OwnerCommandConsumer {
             if (status !== 'admitted') throw new CommandOutcomeUnknownError(envelope.requestId);
             admitted = true;
             ownershipAdmission?.check();
+            ownershipAdmission?.onAdmitted?.();
           },
           requestId: envelope.requestId,
           ...(ownershipAdmission ? { lifecycleGeneration: ownershipAdmission.lifecycleGeneration,
