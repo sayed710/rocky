@@ -689,7 +689,9 @@ export function createCancellableTestPool<P extends CancellablePoolInput>(
       if (lease.released) return;
       lease.released = true;
       activeLeases.delete(lease);
-      if (err === true) {
+      // pg-pool destroys the socket on any truthy release argument, including
+      // the original query error. Subscribe before release can emit events.
+      if (err) {
         monitorDestroy(rawClient);
       }
       try {

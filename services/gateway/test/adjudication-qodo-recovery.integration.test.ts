@@ -2446,6 +2446,13 @@ stackTest('flag expiry on the closed-graph legacy position admits, settles one d
 
 const DEAD_ROOT_LEGAL_MOVE_CASES = [
   {
+    name: 'Line 26 e8d8 settles the dead root before a legal move and replays one terminal result',
+    label: 'Line 26',
+    fen: FEN_CLOSED_DEAD,
+    turn: 'b' as const,
+    uci: 'e8d8',
+  },
+  {
     name: 'a legal move on the Family C Line 137 dead root admits, settles one dead_position without applying the move, and replays terminal',
     label: 'Line 137',
     fen: FEN_FAMILY_C_LINE137,

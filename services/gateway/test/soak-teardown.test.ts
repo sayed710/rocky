@@ -63,6 +63,30 @@ function createMockRawPool(clients: MockPgClient[]) {
   };
 }
 
+test('failed pool.query tracks release(error) through socket end without replacing the query error', async () => {
+  const controller = new AbortController();
+  const cleanup = new PoolCleanup();
+  const failures: TeardownFailureRecord[] = [];
+  const queryError = new Error('statement failed');
+  const closeError = new Error('socket failed while closing');
+  const client = createMockEmitterClient();
+  client.query = async () => { throw queryError; };
+  const pool = createCancellableTestPool(createMockRawPool([client]), {
+    signal: controller.signal, cleanup, onTeardownError: f => failures.push(f),
+  });
+  await assert.rejects(pool.query(), err => err === queryError);
+  assert.deepEqual(client.releaseCalls, [queryError]);
+  assert.equal(await cleanup.drain(5), false);
+  controller.abort();
+  client.emit('error', closeError);
+  client.emit('end');
+  assert.equal(await cleanup.drain(1000), true);
+  assert.equal(failures.length, 1);
+  assert.equal(failures[0]?.error, closeError);
+  assert.throws(() => finalizeSoakOutcome({ failed: true, error: queryError },
+    { unresolved: [], failures }), err => err === queryError && queryError.cause instanceof SoakTeardownError);
+});
+
 test('a late checkout remains tracked until end and reports errors across event loop turns', async () => {
   const controller = new AbortController();
   const cleanup = new PoolCleanup();
