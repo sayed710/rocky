@@ -1353,6 +1353,9 @@ class LeaseTransportRedis {
   compare: (() => Promise<void>) | undefined;
   consumerDisconnects = 0;
   readonly forward = new ForwardRedis();
+  async llen(key: string): Promise<number> {
+    return this.forward.lists.get(key)?.length ?? 0;
+  }
   readonly client = this as unknown as Redis;
 
   current(): string | null {
@@ -1455,7 +1458,8 @@ function realRegistryFixture(gameId: string, opts: { log?: (store: InMemoryEvent
   };
 }
 
-test('expired forwarded work cannot retain a cancelled notice lease while the consumer drains', async (t) => {
+for (const queuedPlayer of [false, true]) {
+test(`expired forward with cancelled notice retains the lease only for a queued player: ${queuedPlayer}`, async (t) => {
   const id = 'expired-forward-during-notice';
   const entered = latch();
   const release = latch();
@@ -1488,12 +1492,28 @@ test('expired forwarded work cannot retain a cancelled notice lease while the co
   await starting.promise;
   await notice;
   assert.equal(f.redis.current(), 'owner', 'retain while START_REQUEST is in flight');
+  const queue = `game:cmd:v2:${id}`;
+  const playerId = randomUUID();
+  const player = JSON.stringify({ version: 2, requestId: playerId, gameId: id,
+    userId: 'alice', cmd: { kind: 'move', uci: 'e2e4' }, responseKey: 'player-reply' });
+  if (queuedPlayer) await evaluate(ENQUEUE_REQUEST, 2, requestKey(playerId), queue, player, 5000, 30000);
   expire.resolve();
   await forwarded;
+  if (queuedPlayer) {
+    assert.equal(f.redis.current(), 'owner');
+    assert.equal(f.consumer.isConsuming(id), true);
+    f.redis.eval = evaluate;
+    assert.equal(f.redis.forward.lists.get(queue)?.shift(), player);
+    await f.consume(player);
+    assert.equal(f.authority.getState(id).ply, 1);
+    assert.equal(f.registry.holdsValidLease(id), true);
+    return;
+  }
   assert.equal(f.registry.ownedCount, 0);
   assert.equal(f.redis.current(), null);
   assert.equal((await load(id)).length, 1);
 });
+}
 
 test('2593244c: cancelled adjudicationChanged notice after claimOwnership releases newly acquired lease without leaking', async (t) => {
   // Part A: abort while claimOwnership is in-flight releases the newly acquired lease and stops consumer.

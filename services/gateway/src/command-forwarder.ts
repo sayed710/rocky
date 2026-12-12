@@ -596,11 +596,33 @@ export class RedisCommandRouter implements CommandRouter {
     // lease until the last consumer and local route have both drained.
     if (this.activeLocalWork.has(gameId) || this.consumer.hasActiveWork(gameId)) return;
     const parked = this.parkedCancelledNoticeTickets.get(gameId);
-    this.parkedCancelledNoticeTickets.delete(gameId);
     const sharedGen = this.sharedGenerationByGame.get(gameId);
     this.sharedGenerationByGame.delete(gameId);
-    if (!parked || sharedGen === parked.claimGeneration) return;
+    if (!parked) return;
+    if (sharedGen === parked.claimGeneration) {
+      this.parkedCancelledNoticeTickets.delete(gameId);
+      return;
+    }
+    // Between handlers the consumer is idle even if BLPOP would return immediately.
+    // Keep the ticket parked until queued work is admitted, expires or is withdrawn.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const queued = await Promise.race([
+        this.redis.llen(`${CMD_PREFIX}:${gameId}`),
+        new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), this.ownershipCheckTimeoutMs); }),
+      ]);
+      if (queued !== 0) return;
+    } catch {
+      // Unknown queue state: retry on the next consumer idle notification.
+      return;
+    } finally {
+      clearTimeout(timer);
+    }
+    // A new claim or an admission during LLEN supersedes this cleanup.
+    if (this.parkedCancelledNoticeTickets.get(gameId) !== parked ||
+        this.activeLocalWork.has(gameId) || this.consumer.hasActiveWork(gameId)) return;
     if (this.registry.hasPendingClaims(gameId)) return;
+    this.parkedCancelledNoticeTickets.delete(gameId);
     try {
       await this.registry.releaseIfCurrent(parked);
     } catch (releaseErr) {
@@ -1041,7 +1063,11 @@ export class OwnerCommandConsumer {
     while (this.running && this.isCurrentInstance(instance)) {
       try {
         const raw = await conn.blpop(cmdKey, this.blpopTimeoutSec);
-        if (!raw) continue; // timeout, loop back
+        if (!raw) {
+          // The sender can withdraw a queued envelope without invoking a handler.
+          if (this.isCurrentInstance(instance)) await this.onIdle?.(gameId);
+          continue;
+        }
 
         const payload = Array.isArray(raw) ? raw[1] : raw;
         // A popped request still uses the existing admission/settlement protocol;
