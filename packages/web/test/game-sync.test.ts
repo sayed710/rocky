@@ -1850,6 +1850,24 @@ test('direct non-wire ordinary legacy snapshots with invalid phase are ignored, 
   assert.equal(fresh.sync.submitMove('e2e4'), null, 'cannot command on unconnected sync');
 });
 
+test('a valid slow join wins after the retry prompt without a second request', () => {
+  const factory = new FakeSocketFactory();
+  const scheduler = new ManualScheduler();
+  const client = new WsClient({ url: 'wss://example.test/ws', factory: factory.factory, scheduler, heartbeatMs: 0 });
+  const sync = new GameSync(client, { gameId: 'g1', scheduler });
+  sync.start();
+  factory.last.open();
+  scheduler.runNext();
+  assert.equal(sync.getState().recoveryAvailable, true);
+  assert.equal(sync.getState().connected, false);
+  factory.last.emit({ t: 'joined', gameId: 'g1', role: 'spectator', state: stateView(0, 'w') });
+  assert.equal(sync.getState().connected, true);
+  assert.equal(sync.getState().recoveryAvailable, false);
+  assert.equal(factory.last.sent.length, 1);
+  assert.equal(scheduler.pending, 0);
+  sync.stop();
+});
+
 test('a malformed join on a healthy socket exposes retry and a valid join cancels its deadline', () => {
   const factory = new FakeSocketFactory();
   const scheduler = new ManualScheduler();

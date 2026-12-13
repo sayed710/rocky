@@ -330,6 +330,13 @@ export class GameSync {
   /** Explicit manual retry initiated by user action (e.g. clicking reconnect/retry button). */
   retryRecovery(): void {
     if (!this.unsubscribe || this.suspended || this.terminalJoinFailure) return;
+    if (this.awaitingJoin) {
+      // Only a manual retry supersedes a slow handshake. Keep accepting a
+      // valid late response until then, even after showing the retry button.
+      if (!this.state.recoveryAvailable) return;
+      this.invalidateJoin();
+      this.joiningAccessToken = undefined;
+    }
     const socket = this.client.generation;
     const joinEpoch = this.joinEpoch;
     const isManualRecovery = this.client.state === 'open' && this.state.connected && this.hasIncompleteRecovery();
@@ -547,8 +554,7 @@ export class GameSync {
       this.clearAuthRetry();
       const timer = this.scheduler.setTimeout(() => {
         if (this.retryHandle !== timer || !active() || !this.awaitingJoin) return;
-        this.invalidateJoin();
-        this.joiningAccessToken = undefined;
+        this.retryHandle = null;
         this.patch({ recoveryAvailable: true });
       }, JOIN_RESPONSE_TIMEOUT_MS);
       this.retryHandle = timer;
