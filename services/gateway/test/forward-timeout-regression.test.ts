@@ -1353,9 +1353,6 @@ class LeaseTransportRedis {
   compare: (() => Promise<void>) | undefined;
   consumerDisconnects = 0;
   readonly forward = new ForwardRedis();
-  async llen(key: string): Promise<number> {
-    return this.forward.lists.get(key)?.length ?? 0;
-  }
   readonly client = this as unknown as Redis;
 
   current(): string | null {
@@ -1378,6 +1375,7 @@ class LeaseTransportRedis {
     if (script.includes("'DEL'")) {
       const node = String(input[n]);
       if (this.current() !== node) return 0;
+      if (n === 2 && script.includes("'LLEN'") && this.forward.lists.get(String(input[1]))?.length) return -1;
       this.owner = null;
       return 1;
     }
@@ -1496,7 +1494,16 @@ test(`expired forward with cancelled notice retains the lease only for a queued 
   const playerId = randomUUID();
   const player = JSON.stringify({ version: 2, requestId: playerId, gameId: id,
     userId: 'alice', cmd: { kind: 'move', uci: 'e2e4' }, responseKey: 'player-reply' });
-  if (queuedPlayer) await evaluate(ENQUEUE_REQUEST, 2, requestKey(playerId), queue, player, 5000, 30000);
+  if (queuedPlayer) {
+    const previous = f.redis.eval.bind(f.redis);
+    f.redis.eval = async (script, n, ...args) => {
+      if (script.includes("'DEL'")) {
+        // The player arrives after the last handler drains, just before the release script runs.
+        await evaluate(ENQUEUE_REQUEST, 2, requestKey(playerId), queue, player, 5000, 30000);
+      }
+      return previous(script, n, ...args);
+    };
+  }
   expire.resolve();
   await forwarded;
   if (queuedPlayer) {

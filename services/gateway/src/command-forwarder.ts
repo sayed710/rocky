@@ -603,28 +603,11 @@ export class RedisCommandRouter implements CommandRouter {
       this.parkedCancelledNoticeTickets.delete(gameId);
       return;
     }
-    // Between handlers the consumer is idle even if BLPOP would return immediately.
-    // Keep the ticket parked until queued work is admitted, expires or is withdrawn.
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      const queued = await Promise.race([
-        this.redis.llen(`${CMD_PREFIX}:${gameId}`),
-        new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), this.ownershipCheckTimeoutMs); }),
-      ]);
-      if (queued !== 0) return;
-    } catch {
-      // Unknown queue state: retry on the next consumer idle notification.
-      return;
-    } finally {
-      clearTimeout(timer);
-    }
-    // A new claim or an admission during LLEN supersedes this cleanup.
-    if (this.parkedCancelledNoticeTickets.get(gameId) !== parked ||
-        this.activeLocalWork.has(gameId) || this.consumer.hasActiveWork(gameId)) return;
     if (this.registry.hasPendingClaims(gameId)) return;
-    this.parkedCancelledNoticeTickets.delete(gameId);
     try {
-      await this.registry.releaseIfCurrent(parked);
+      // Redis checks the queue and deletes the owner in one script. If a player
+      // is waiting, leave the ticket parked for admission or the next idle pass.
+      await this.registry.releaseIfCurrent(parked, `${CMD_PREFIX}:${gameId}`);
     } catch (releaseErr) {
       const detail = (releaseErr instanceof Error ? releaseErr.message : String(releaseErr))
         .replace(/\s+/g, ' ')

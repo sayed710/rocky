@@ -83,6 +83,7 @@ export function ownerKey(gameId: string): string {
 /** Compare-and-delete: DEL only if the value equals this node. */
 const RELEASE_LUA = `
 if redis.call('GET', KEYS[1]) == ARGV[1] then
+  if KEYS[2] and redis.call('LLEN', KEYS[2]) > 0 then return -1 end
   return redis.call('DEL', KEYS[1])
 end
 return 0
@@ -342,6 +343,7 @@ export class OwnershipRegistry {
    * turns false automatically as the lease ages out — closing the fast path and failing closed.
    */
   holdsValidLease(gameId: string): boolean {
+    if (this.checkingRelease.has(gameId)) return false;
     if (!this.ownedGames.has(gameId)) return false;
     const expiresAt = this.leaseExpiryMs.get(gameId);
     if (expiresAt === undefined) return false;
@@ -414,6 +416,8 @@ export class OwnershipRegistry {
     return lane !== undefined && lane.pendingClaims > 0;
   }
 
+  private readonly checkingRelease = new Set<string>();
+
   private matchesActiveClaim(ticket: OwnershipTicket): boolean {
     return ticket.nodeId === this.nodeId &&
       this.ownedGames.has(ticket.gameId) &&
@@ -424,11 +428,32 @@ export class OwnershipRegistry {
    * Release ownership only if `ticket` is still the active local claim identity and
    * no concurrent claim is queued or in-flight for the same game.
    */
-  async releaseIfCurrent(ticket: OwnershipTicket): Promise<boolean> {
+  async releaseIfCurrent(ticket: OwnershipTicket, queueKey?: string): Promise<boolean> {
     const lane = this.operationLanes.get(ticket.gameId);
     if (lane && lane.pendingClaims > 0) return false;
     if (!this.matchesActiveClaim(ticket)) return false;
     const targetLane = this.operationLane(ticket.gameId);
+    if (queueKey !== undefined) {
+      const { gameId } = ticket;
+      if (this.checkingRelease.has(gameId)) return false;
+      // Fence local fast paths while Redis decides. A claim arriving meanwhile
+      // waits behind this operation and sees either the retained or a fresh lease.
+      this.checkingRelease.add(gameId);
+      return this.enqueueOperation(gameId, targetLane, async () => {
+        try {
+          if (!this.matchesActiveClaim(ticket)) return false;
+          const result = await this.redis.eval(RELEASE_LUA, 2, ownerKey(gameId), queueKey, this.nodeId);
+          if (Number(result) === -1) return false;
+          if (this.matchesActiveClaim(ticket)) this.forgetClaim(gameId);
+          return true;
+        } catch (error) {
+          if (this.matchesActiveClaim(ticket)) this.forgetClaim(gameId);
+          throw error;
+        } finally {
+          this.checkingRelease.delete(gameId);
+        }
+      });
+    }
     targetLane.epoch = ++this.operationSequence;
     this.forgetClaim(ticket.gameId);
     await this.enqueueOperation(ticket.gameId, targetLane, async () => {
