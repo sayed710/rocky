@@ -27,6 +27,7 @@ import { Client } from 'pg';
 import type { Pool } from 'pg';
 import {
   DatabaseTeardownTimeoutError,
+  UNATTACHABLE_TEARDOWN_WARNING,
   withTestDatabase,
   type LingeringBackend,
 } from '../src/test-support/database';
@@ -231,6 +232,89 @@ test('test database: when both the callback and teardown fail, the callback erro
     if (held) await held.end().catch(() => undefined);
   }
 
+  assert.equal(await databaseExists(name), false, 'and the database still went away');
+});
+
+test('test database: when callback error already carries a cause (e.g. soak cleanup AggregateError) and teardown fails, both remain reachable', { skip }, async () => {
+  const origCause = new Error('original workload cause');
+  const soakCleanupCause = new Error('soak cleanup incomplete');
+  const priorAggregate = new AggregateError([origCause, soakCleanupCause], 'prior causes');
+  const thrown = new Error('primary workload assertion failed', { cause: priorAggregate });
+  let held: Client | undefined;
+  let name = '';
+
+  try {
+    await assert.rejects(
+      withTestDatabase(
+        async ({ pool, connectionString, database }) => {
+          name = database;
+          await pool.query('SELECT 1');
+          held = new Client({ connectionString, application_name: 'held-with-prior-cause' });
+          await held.connect();
+          held.on('error', () => {
+            // Expected: emergency cleanup terminates this one.
+          });
+          throw thrown;
+        },
+        { teardownTimeoutMs: 300, pollIntervalMs: 25 },
+      ),
+      (error: unknown) => {
+        assert.equal(error, thrown, 'strict primary error identity is preserved');
+        const cause = (error as Error).cause;
+        assert.ok(cause instanceof AggregateError, 'cause becomes a structured AggregateError');
+        assert.equal(cause.errors.length, 2);
+        assert.equal(cause.errors[0], priorAggregate, 'prior cause object is preserved intact');
+        assert.equal((cause.errors[0] as AggregateError).errors[0], origCause);
+        assert.equal((cause.errors[0] as AggregateError).errors[1], soakCleanupCause);
+        assert.ok(cause.errors[1] instanceof DatabaseTeardownTimeoutError, 'actual fixture teardown error is appended');
+        return true;
+      },
+    );
+  } finally {
+    if (held) await held.end().catch(() => undefined);
+  }
+
+  assert.equal(await databaseExists(name), false, 'and the database still went away');
+});
+
+test('test database: frozen callback error still surfaces on teardown failure and warns instead of masking', { skip }, async () => {
+  const thrown = Object.freeze(new Error('frozen primary failure', { cause: new Error('prior cause') }));
+  let held: Client | undefined;
+  let name = '';
+  const warnings: Error[] = [];
+  const collect = (warning: Error): void => {
+    warnings.push(warning);
+  };
+  process.on('warning', collect);
+
+  try {
+    await assert.rejects(
+      withTestDatabase(
+        async ({ pool, connectionString, database }) => {
+          name = database;
+          await pool.query('SELECT 1');
+          held = new Client({ connectionString, application_name: 'held-with-frozen-error' });
+          await held.connect();
+          held.on('error', () => {
+            // Expected: emergency cleanup terminates this one.
+          });
+          throw thrown;
+        },
+        { teardownTimeoutMs: 300, pollIntervalMs: 25 },
+      ),
+      (error: unknown) => {
+        assert.equal(error, thrown, 'frozen primary error survives teardown untouched');
+        return true;
+      },
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+  } finally {
+    process.off('warning', collect);
+    if (held) await held.end().catch(() => undefined);
+  }
+
+  const emitted = warnings.filter((w) => w.name === UNATTACHABLE_TEARDOWN_WARNING);
+  assert.equal(emitted.length, 1, 'unattachable fixture teardown failure emits process warning');
   assert.equal(await databaseExists(name), false, 'and the database still went away');
 });
 
