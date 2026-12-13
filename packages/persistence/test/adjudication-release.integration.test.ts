@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Pool, PoolClient } from 'pg';
-import { Game } from '@chess-platform/game';
+import { Game, GameError } from '@chess-platform/game';
 import { AdjudicationConflictError } from '../src/errors';
 import { migrate } from '../src/pg/migrate';
 import { PgAdjudicationStore } from '../src/pg/adjudication-store';
@@ -190,6 +190,50 @@ test('release is idempotent by request id, survives a lost COMMIT reply, and can
   });
 });
 
+test('expectedStopOperationId: a matching replay returns the old receipt after a newer stop; stale expectations never release the newer stop', async () => {
+  await withTestDatabase(async ({ pool }) => {
+    await setup(pool);
+    const store = new PgAdjudicationStore(pool);
+    const gameId = await createGame(pool);
+    const first = await adjudicate(store, gameId, { kind: 'move', uci: 'e7e4' }, 'w', 1100);
+    const oldReceipt = await store.releaseClocks({
+      gameId, releaseRequestId: 'stop-old', at: 1500, expectedStopOperationId: first.operationId,
+    });
+    assert.equal(oldReceipt.stopOperationId, first.operationId);
+
+    const second = await adjudicate(store, gameId, { kind: 'offerDraw' }, 'b', 2000);
+    const currentStop = async (): Promise<number> =>
+      (await pool.query('SELECT count(*)::int AS n FROM game_adjudications WHERE game_id = $1 AND is_current_stop AND operation_id = $2', [gameId, second.operationId])).rows[0].n;
+    assert.equal(await currentStop(), 1);
+
+    // Matching replay (even with a later instant and a newer current stop) returns the exact old receipt.
+    const replayed = await store.releaseClocks({
+      gameId, releaseRequestId: 'stop-old', at: 9999, expectedStopOperationId: first.operationId,
+    });
+    assert.deepEqual(replayed, oldReceipt);
+    // A replay naming a different stop than the receipt's is a definitive conflict.
+    await assert.rejects(
+      store.releaseClocks({ gameId, releaseRequestId: 'stop-old', at: 9999, expectedStopOperationId: second.operationId }),
+      AdjudicationConflictError,
+    );
+    // A new request that expects the stale stop must not release the newer one, and writes nothing.
+    const eventsBefore = (await pool.query('SELECT count(*)::int AS n FROM game_events WHERE game_id = $1', [gameId])).rows[0].n;
+    await assert.rejects(
+      store.releaseClocks({ gameId, releaseRequestId: 'stop-stale', at: 3000, expectedStopOperationId: first.operationId }),
+      AdjudicationConflictError,
+    );
+    assert.equal((await pool.query('SELECT count(*)::int AS n FROM game_events WHERE game_id = $1', [gameId])).rows[0].n, eventsBefore);
+    assert.equal(await currentStop(), 1, 'the newer stop stays current');
+
+    // The newer stop is still released by its own valid request.
+    const newer = await store.releaseClocks({
+      gameId, releaseRequestId: 'stop-new', at: 3000, expectedStopOperationId: second.operationId,
+    });
+    assert.equal(newer.stopOperationId, second.operationId);
+    assert.equal(await currentStop(), 0);
+  });
+});
+
 test('racing releases with different request ids: exactly one commits', async () => {
   await withTestDatabase(async ({ pool }) => {
     await setup(pool);
@@ -286,5 +330,76 @@ test('forged, misplaced and tampered releases are refused immediately or at COMM
     await assert.rejects(pool.query(`UPDATE game_adjudication_releases SET consumed = false WHERE game_id = $1`, [gameId]), hasCode('PMA44'));
     await assert.rejects(pool.query(`DELETE FROM game_adjudication_releases WHERE game_id = $1`, [gameId]), hasCode('PMA30'));
     await assert.rejects(pool.query('TRUNCATE game_adjudication_releases'), hasCode('PMA30'));
+  });
+});
+
+test('worker release path clamps skewed valid wall to domain floor with PG permit while explicit releaseClocks stays strict', async () => {
+  await withTestDatabase(async ({ pool }) => {
+    await setup(pool);
+    const store = new PgAdjudicationStore(pool);
+    const gameId = await createGame(pool);
+    const settled = await adjudicate(store, gameId, { kind: 'move', uci: 'e7e4' }, 'w', 1100);
+
+    // Explicit caller releaseClocks still rejects early time (< stoppedAt 1200).
+    await assert.rejects(
+      store.releaseClocks({
+        gameId,
+        releaseRequestId: 'explicit-early',
+        at: 1150,
+        expectedStopOperationId: settled.operationId,
+      }),
+      GameError,
+    );
+
+    // Worker-only path fences wrong expectedStopOperationId before any permit is written.
+    await assert.rejects(
+      store.releaseClocksForWorker({
+        gameId,
+        releaseRequestId: `stop:${settled.operationId}`,
+        at: 1150,
+        expectedStopOperationId: uuid(),
+      }),
+      AdjudicationConflictError,
+    );
+    // Worker-only path clamps valid skewed wall (1150) to exact domain floor (1200) and commits PG permit.
+    const receipt = await store.releaseClocksForWorker({
+      gameId,
+      releaseRequestId: `stop:${settled.operationId}`,
+      at: 1150,
+      expectedStopOperationId: settled.operationId,
+    });
+    assert.equal(receipt.at, 1200);
+    assert.equal(receipt.stopOperationId, settled.operationId);
+    const replayed = await replay(pool, gameId);
+    assert.equal(replayed.stoppedClock, null);
+    assert.equal(replayed.releasedClock?.releasedAt, 1200);
+
+    // Invalid observed wall values are refused before clamping and write nothing.
+    for (const badAt of [-1, Number.NaN, 1.5, Number.MAX_SAFE_INTEGER]) {
+      await assert.rejects(
+        store.releaseClocksForWorker({ gameId, releaseRequestId: `bad-${String(badAt)}`, at: badAt, expectedStopOperationId: settled.operationId }),
+        GameError,
+      );
+    }
+
+    // Retrying the same request with a backward wall is idempotent: same receipt, one permit.
+    const again = await store.releaseClocksForWorker({
+      gameId,
+      releaseRequestId: `stop:${settled.operationId}`,
+      at: 100,
+      expectedStopOperationId: settled.operationId,
+    });
+    assert.deepEqual(again, receipt);
+    await assert.rejects(
+      store.releaseClocksForWorker({
+        gameId,
+        releaseRequestId: `stop:${settled.operationId}`,
+        at: 100,
+        expectedStopOperationId: uuid(),
+      }),
+      AdjudicationConflictError,
+    );
+    const permits = await pool.query('SELECT 1 FROM game_adjudication_releases WHERE game_id = $1', [gameId]);
+    assert.equal(permits.rowCount, 1);
   });
 });
