@@ -1206,6 +1206,27 @@ test('a stopped phase arriving at the revision of its move (equal-revision snaps
   sync.stop();
 });
 
+test('a dead position ending clears the proof phase even before the next snapshot', () => {
+  const { factory, sync, controller, statuses, actions } = setup();
+  controller.start();
+  sync.start();
+  factory.last.open();
+  const state = { ...stateView(0, 'w', 'startpos'), ready: null, stateRevision: 2, adjudication: 'proving' as const };
+  factory.last.emit({ t: 'joined', gameId: 'g1', role: 'white', state });
+  assert.equal(actions.at(-1)?.proving, true);
+  const end = { result: '1/2-1/2', termination: 'dead_position', winner: null } as const;
+  factory.last.emit({ t: 'ended', gameId: 'g1', ...end, stateRevision: 3, serverTs: 5 });
+  assert.equal(sync.getState().adjudication, null);
+  assert.equal(actions.at(-1)?.proving, false);
+  assert.equal(statuses.at(-1), 'Draw — dead position (1/2-1/2)');
+  factory.last.emit({ t: 'state', gameId: 'g1', state: {
+    ...state, stateRevision: 3, status: { over: true, ...end },
+  } });
+  assert.equal(sync.getState().adjudication, null);
+  controller.stop();
+  sync.stop();
+});
+
 test('while proving every action is refused, and the actions return once the phase clears', () => {
   const { factory, sync, controller, actions } = setup();
   controller.start();

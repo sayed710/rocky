@@ -892,7 +892,7 @@ export class GameSync {
       // A snapshot from a gateway older than ADR-0148 has no field at all: keep what is known rather
       // than reopening the board. An explicit `null` means the game has no readiness.
       ready,
-      adjudication: view.adjudication ?? null,
+      adjudication: view.status.over ? null : view.adjudication ?? null,
       legalMoves: view.legalMoves,
       // Reconcile the displayed position and release the optimistic input gate.
       // An unchanged snapshot cannot prove cancellation: retain the uncertainty
@@ -961,7 +961,7 @@ export class GameSync {
       drawOffer: view.drawOffer,
       fenHash: view.fenHash,
       ready,
-      adjudication: view.adjudication ?? null,
+      adjudication: view.status.over ? null : view.adjudication ?? null,
       legalMoves: view.legalMoves,
       pending: null,
       pendingAction: null,
@@ -1051,6 +1051,7 @@ export class GameSync {
     this.rejectDuringUncertainty = false;
     this.patch({
       status: { over: true, result: msg.result, termination: msg.termination, winner: msg.winner },
+      adjudication: null,
       legalMoves: {},
       pendingAction: null,
       lastReject: null,
