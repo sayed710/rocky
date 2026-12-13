@@ -24,8 +24,14 @@ for i = 1, 128 do
   end
   redis.call('LPOP', KEYS[2])
 end
-redis.call('RPUSH', KEYS[2], ARGV[1])
+-- BLPOP can hand the last entry directly to a blocked client. Track the
+-- unstarted request through that gap, even if its client dies before START.
+local pending = KEYS[2] .. ':pending'
+redis.call('ZREMRANGEBYSCORE', pending, '-inf', deadline - tonumber(ARGV[2]))
+redis.call('ZADD', pending, deadline, KEYS[1])
 local retention = tonumber(ARGV[2]) + tonumber(ARGV[3])
+if redis.call('PTTL', pending) < retention then redis.call('PEXPIRE', pending, retention) end
+redis.call('RPUSH', KEYS[2], ARGV[1])
 if redis.call('PTTL', KEYS[2]) < retention then redis.call('PEXPIRE', KEYS[2], retention) end
 return 1`;
 
@@ -47,6 +53,7 @@ if redis.call('GET', KEYS[2]) ~= ARGV[2] then
   if redis.call('PTTL', KEYS[3]) < retention then redis.call('PEXPIRE', KEYS[3], retention) end
   return 'not_owner'
 end
+redis.call('ZREM', KEYS[3] .. ':pending', KEYS[1])
 redis.call('HSET', KEYS[1], 'status', 'started', 'executor', ARGV[3])
 redis.call('PEXPIRE', KEYS[1], ARGV[4])
 return 'admitted'`;
@@ -65,6 +72,7 @@ local status = redis.call('HGET', KEYS[1], 'status')
 if status == 'done' then return redis.call('HGET', KEYS[1], 'result') end
 if status == 'queued' then
   redis.call('HSET', KEYS[1], 'status', 'expired')
+  redis.call('ZREM', KEYS[2] .. ':pending', KEYS[1])
   redis.call('LREM', KEYS[2], 0, ARGV[1])
   return 'expired'
 end

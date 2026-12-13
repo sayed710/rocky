@@ -83,7 +83,12 @@ export function ownerKey(gameId: string): string {
 /** Compare-and-delete: DEL only if the value equals this node. */
 const RELEASE_LUA = `
 if redis.call('GET', KEYS[1]) == ARGV[1] then
-  if KEYS[2] and redis.call('LLEN', KEYS[2]) > 0 then return -1 end
+  if KEYS[2] then
+    if redis.call('LLEN', KEYS[2]) > 0 then return -1 end
+    local now = redis.call('TIME')
+    local time = now[1] * 1000 + math.floor(now[2] / 1000)
+    if redis.call('ZCOUNT', KEYS[2] .. ':pending', '(' .. time, '+inf') > 0 then return -1 end
+  end
   return redis.call('DEL', KEYS[1])
 end
 return 0
@@ -121,7 +126,7 @@ export class OwnershipRegistry {
   private operationSequence = 0;
   private readonly operationLanes = new Map<string, OwnershipLane>();
   private renewalTimer: ReturnType<typeof setInterval> | undefined;
-  private onClaimed: ((gameId: string) => void) | undefined;
+  private onClaimed: ((gameId: string, restored?: boolean) => void) | undefined;
   private onReleased: ((gameId: string) => void) | undefined;
 
   constructor(opts: OwnershipRegistryOptions) {
@@ -189,7 +194,7 @@ export class OwnershipRegistry {
    * Used by the command router to start/stop the owner consumer loop.
    */
   setHooks(hooks: {
-    onClaimed?: (gameId: string) => void;
+    onClaimed?: (gameId: string, restored?: boolean) => void;
     onReleased?: (gameId: string) => void;
   }): void {
     this.onClaimed = hooks.onClaimed;
@@ -315,7 +320,7 @@ export class OwnershipRegistry {
    * new identity even if the game never left `ownedGames`, so onClaimed records reload debt.
    * Only a continuously valid renewal preserves identity; this is not durable fencing.
    */
-  private markClaimed(gameId: string, { newClaim = false, startedAt }: { newClaim?: boolean; startedAt: number }): boolean {
+  private markClaimed(gameId: string, { newClaim = false, startedAt, restored = false }: { newClaim?: boolean; startedAt: number; restored?: boolean }): boolean {
     this.uncertainRelease.delete(gameId);
     const wasNew = newClaim || !this.ownedGames.has(gameId) || !this.claimGeneration.has(gameId);
     this.ownedGames.add(gameId);
@@ -327,7 +332,7 @@ export class OwnershipRegistry {
       this.claimGeneration.set(gameId, ++this.claimSequence);
       this.claimsCounter?.inc();
       this.ownedGamesGauge?.set(this.ownedGames.size);
-      this.onClaimed?.(gameId);
+      this.onClaimed?.(gameId, restored);
     }
     return wasNew;
   }
@@ -433,7 +438,7 @@ export class OwnershipRegistry {
       const startedAt = this.monotonicNow();
       const ours = await this.renewLease(gameId);
       if (current.epoch !== epoch || !this.uncertainRelease.has(gameId)) return;
-      if (ours) this.markClaimed(gameId, { startedAt, newClaim: true });
+      if (ours) this.markClaimed(gameId, { startedAt, newClaim: true, restored: true });
       else this.forgetClaim(gameId);
     });
   }

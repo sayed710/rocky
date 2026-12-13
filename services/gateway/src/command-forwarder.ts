@@ -385,7 +385,7 @@ export class RedisCommandRouter implements CommandRouter {
     if (this.hooksInstalled) return;
     this.hooksInstalled = true;
     this.registry.setHooks({
-      onClaimed: (gameId) => {
+      onClaimed: (gameId, restored) => {
         // Taking ownership means this node may hold a stale aggregate: while another node
         // owned the game, its moves arrived here as pub/sub BROADCASTS, which fan out to
         // rooms and never touch the local authority. Applying a command against that copy
@@ -399,7 +399,11 @@ export class RedisCommandRouter implements CommandRouter {
         this.claimGeneration.set(gameId, ++this.claimSequence);
         this.staleAfterClaim.add(gameId);
         this.sharedGenerationByGame.delete(gameId);
-        this.parkedCancelledNoticeTickets.delete(gameId);
+        // Restoring ownership before START is not proof that the move ran.
+        const replacement = restored && this.parkedCancelledNoticeTickets.has(gameId)
+          ? this.registry.captureTicket(gameId) : undefined;
+        if (replacement) this.parkedCancelledNoticeTickets.set(gameId, replacement);
+        else this.parkedCancelledNoticeTickets.delete(gameId);
         this.consumer.startConsumer(gameId);
       },
       onReleased: (gameId) => {
