@@ -235,6 +235,7 @@ function invokeSafely<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 interface CommitContext {
+  readonly recheckAdmission?: () => void;
   rejectCaller(err: unknown): void;
 }
 
@@ -1198,7 +1199,7 @@ export class GameAuthority {
     const waiter: Waiter = { started: false, cancelled: false, reject: rejectCaller };
     slot.waiters.add(waiter);
 
-    const ctx: CommitContext = { rejectCaller };
+    const ctx: CommitContext = { rejectCaller, recheckAdmission: options.recheckAdmission };
 
     const run = this.enqueue(gameId, slot, async () => {
       try {
@@ -1346,7 +1347,9 @@ export class GameAuthority {
     // have been committed on another replica whose clock runs slightly ahead of this one.
     at = Math.max(at, this.now(), causalFloor(rec.game));
     const operationId = randomUUID();
-    const meta = { operationId, at, rulesVersion: admission.rulesVersion, clockPolicy: admission.clockPolicy };
+    const established = rec.events.find(e => e.type === 'AdjudicationStarted');
+    const rulesVersion = established?.rulesVersion ?? admission.rulesVersion;
+    const meta = { operationId, at, rulesVersion, clockPolicy: admission.clockPolicy };
     let request: Parameters<AdjudicationAdmission['start']>[0];
     try {
       request = this.adjudicationRequest(gameId, rec, userId, cmd, meta);
@@ -1441,6 +1444,7 @@ export class GameAuthority {
     const head = rec.persistedSeq;
     const generation = this.games.get(gameId)?.generation;
     const checkCurrent = () => {
+      ctx?.recheckAdmission?.();
       const slot = this.games.get(gameId);
       if (slot?.record !== rec || slot.generation !== generation || slot.dispose ||
           rec.stale || rec.game !== game || rec.persistedSeq !== head) {

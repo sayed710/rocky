@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import type { GameEvent, TimeControl } from '@chess-platform/game';
 import { AuthorityError, FLAG_ACTOR, GameAuthority, NO_SHOW_ACTOR, type Command } from '../src/authority';
 import { InMemoryEventLog } from '../src/event-log';
-import { InMemoryPubSub } from '../src/pubsub';
+import { gameChannel, InMemoryPubSub } from '../src/pubsub';
 
 const TC: TimeControl = { initialMs: 60_000, incrementMs: 0, delayMs: 0, kind: 'sudden_death' };
 const T0 = 1_000_000;
@@ -60,6 +60,29 @@ async function started(store = new InMemoryEventLog()) {
 async function tail(store: InMemoryEventLog): Promise<GameEvent[]> {
   return (await store.load('g')).map((e) => e.event).slice(2);
 }
+
+test('losing the ownership ticket during proof cannot settle a resident game', async () => {
+  const store = new InMemoryEventLog();
+  const bus = new InMemoryPubSub();
+  let now = MOVED;
+  const authority = new GameAuthority(bus, () => now, store);
+  await authority.createGame({ gameId: 'g', players: { white: 'a', black: 'b' },
+    initialFen: 'Bb2kb2/bKp1p1p1/1pP1P1P1/1P6/p5P1/P7/8/8 b - - 0 1', timeControl: TC, at: MOVED });
+  await authority.apply('g', 'b', { kind: 'move', uci: 'e8d8' });
+  now = DEADLINE;
+  let current = true;
+  let published = false;
+  bus.subscribe(gameChannel('g'), () => { published = true; });
+  const flag = authority.apply('g', FLAG_ACTOR, { kind: 'expireFlag' }, {
+    recheckAdmission: () => { if (!current) throw new AuthorityError('command_expired', 'ticket lost'); },
+  });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  current = false;
+  await refused(flag, 'command_expired');
+  assert.deepEqual(await tail(store), []);
+  assert.equal(published, false);
+  assert.equal(authority.getState('g').status.over, false);
+});
 
 async function refused(promise: Promise<unknown>, code: string): Promise<void> {
   await assert.rejects(promise, (err: unknown) => err instanceof AuthorityError && err.code === code);

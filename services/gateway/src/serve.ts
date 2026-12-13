@@ -66,7 +66,7 @@
  *   adjudication (ADR-0176): every command is accepted as an adjudication obligation, settled by the
  *   adjudication worker on every replica, and published by the game's owner. Off by default; enabling
  *   it requires migrations 0053/0054 and the owner's rollout approval.
- * - `ADJUDICATION_RULES_VERSION` (default `rocky-adjudication@2`) — the rules lineage recorded on
+ * - `ADJUDICATION_RULES_VERSION` (default `rocky-adjudication@1`) — the rules lineage recorded on
  *   every adjudication; changing it mid-game is refused by the domain.
  *
  * Durable event log: ADR-0007 (M14 inc 2).
@@ -319,7 +319,7 @@ async function main(): Promise<void> {
     adjudicationStore = new PgAdjudicationStore(pgPool);
     logger.info('Durable adjudication is enabled');
   }
-  const adjudicationRulesVersion = process.env['ADJUDICATION_RULES_VERSION'] ?? 'rocky-adjudication@2';
+  const adjudicationRulesVersion = process.env['ADJUDICATION_RULES_VERSION'] ?? 'rocky-adjudication@1';
 
   const authority = new GameAuthority(pubsub, () => Date.now(), store, {
     ...(adjudicationStore

@@ -17,7 +17,7 @@ import {
 } from '../src';
 import { AdjudicationJobController } from '../src/adjudication-controller';
 import { verifyUciWitnessReplay } from '../src/adjudication-lifecycle';
-import { Position } from '@chess-platform/core';
+import { CooperativeSearchSession, Position } from '@chess-platform/core';
 
 const PLAYERS = { white: 'alice', black: 'bob' };
 const TC = { kind: 'increment', initialMs: 60_000, incrementMs: 0, delayMs: 0 } as const;
@@ -33,7 +33,7 @@ function startedFor(game: Game, op: PreparedOperation): AdjudicationStartedEvent
 const QUICK_TIERS = [{ count: 1, maxPlies: 1 }, { count: 1, maxPlies: 1 }];
 
 for (const rulesVersion of ['rocky-adjudication@1', 'rocky-adjudication@2']) {
-  test(`unresolved boxed flag replay uses the recorded rule ${rulesVersion}`, () => {
+  test(`replay preserves recorded boxed flag evidence without graph work for ${rulesVersion}`, t => {
     const created = Game.create({ gameId: 'boxed', players: PLAYERS, timeControl: TC, at: 1000,
       initialFen: 'Bb2kb2/bKp1p1p1/1pP1P1P1/1P6/p5P1/P7/8/8 b - - 0 1' });
     const moved = created.game.move('e8d8', 2000);
@@ -45,18 +45,22 @@ for (const rulesVersion of ['rocky-adjudication@1', 'rocky-adjudication@2']) {
     ctrl.createJob(op, moved.game);
     proveOrConclude(ctrl, op.operationId);
     const proving = moved.game.withEvents([started]);
-    const { resolved } = ctrl.settleJob(proving, op.operationId, at + 5);
+    const { resolved, batch } = ctrl.settleJob(proving, op.operationId, at + 5);
+    const search = t.mock.method(CooperativeSearchSession.prototype, 'resumeWork');
+    const settled = Game.fromEvents([...created.events, ...moved.events, started, ...batch]).status;
+    assert.ok(settled.over);
+    assert.equal(settled.result, '1/2-1/2');
     const outcome = { status: 'unresolved', reason: 'resource_limit' } as const;
     const loss = { type: 'GameEnded', result: '0-1', termination: 'timeout', winner: 'b', at: at + 5 } as const;
     const draw = { type: 'GameEnded', result: '1/2-1/2', termination: 'insufficient_material', winner: null, at: at + 5 } as const;
-    const legacy = rulesVersion === 'rocky-adjudication@1';
     const replay = (effect: typeof draw | typeof loss) => Game.fromEvents([
       ...created.events, ...moved.events, started,
       { ...resolved, effects: [effect], evidence: { base: outcome, timeout: { winner: 'b', outcome } } },
       effect,
     ]);
-    assert.equal(replay(legacy ? loss : draw).status.over, true);
-    assert.throws(() => replay(legacy ? draw : loss), GameError);
+    assert.equal(replay(loss).status.over, true);
+    assert.throws(() => replay(draw), GameError);
+    assert.equal(search.mock.callCount(), 0);
   });
 }
 

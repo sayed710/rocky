@@ -33,7 +33,7 @@ function startedFor(op: PreparedOperation): AdjudicationStartedEvent {
 
 /** Appends Started as the store does; records what it was asked. */
 class FakeAdmission implements AdjudicationAdmission {
-  readonly rulesVersion = 'rocky-adjudication@1';
+  rulesVersion = 'rocky-adjudication@1';
   readonly clockPolicy = 'observed-release-v1' as const;
   readonly requests: Array<Parameters<AdjudicationAdmission['start']>[0]> = [];
   failWith: Error | undefined;
@@ -82,6 +82,20 @@ async function settleAndRelease(log: InMemoryEventLog, at: number, releaseAt: nu
   const released = settled.game.prepareClockRelease({ releaseRequestId: `stop:${pending.operationId}`, at: releaseAt });
   await log.append('g1', logged.length - 1 + settled.batch.length, [released.event]);
 }
+
+test('a changed replica default does not switch the rules on an active game', async () => {
+  const clock = { now: 2000 };
+  const { log, admission, authority } = await setup(clock);
+  await authority.apply('g1', 'w', { kind: 'move', uci: 'e7e4' });
+  await settleAndRelease(log, 2100, 2200);
+  admission.rulesVersion = 'rocky-adjudication@2';
+  clock.now = 200_000;
+  await authority.apply('g1', FLAG_ACTOR, { kind: 'expireFlag' });
+  const last = (await log.load('g1')).at(-1)!.event;
+  assert.ok(last.type === 'AdjudicationStarted');
+  assert.equal(last.prepared.intent.kind, 'expireFlag');
+  assert.equal(last.rulesVersion, 'rocky-adjudication@1');
+});
 
 test('a player command is admitted, not applied; the room sees the game proving', async () => {
   const clock = { now: 2000 };

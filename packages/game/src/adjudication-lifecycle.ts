@@ -35,7 +35,7 @@ import type {
 } from './events';
 import { charge, resumeClockSameTurn, validateDeadline, validateTimestamp, type ClockState, type TimeControl } from './clock';
 import { GameError } from './clock';
-import { canMate, canMateV1, type Game, type RepetitionHistory } from './game';
+import { canMateV1, type Game, type RepetitionHistory } from './game';
 import { resolveLegalMove, type PreparedIntent, type PreparedOperation } from './prepared-command';
 import {
   getRegisteredEvidence,
@@ -387,10 +387,9 @@ function deriveTimeoutOutcomeEnding(
   at: number,
 ): GameEndedEvent {
   // Approved scope exception for unresolved timeouts (FIDE 6.9 flag-rule fallback) per ADR0174 §7 (https://github.com/sayed710/rocky/pull/151#issuecomment-6655724172).
-  // Only the new recorded lineage opts in. Historical and custom versions
-  // must reproduce their original effects independently of current config.
-  const fallback = prepared.rulesVersion === 'rocky-adjudication@2' ? canMate : canMateV1;
-  const unresolvedDraw = timeout.outcome.status === 'unresolved' && !fallback(prepared.baseFen, timeout.winner, prepared.variant);
+  // The worker records graph closure or static impossibility before exhaustion.
+  // Replaying an unresolved operation must never launch another graph search.
+  const unresolvedDraw = timeout.outcome.status === 'unresolved' && !canMateV1(prepared.baseFen, timeout.winner, prepared.variant);
   if (timeout.outcome.status === 'impossible' || unresolvedDraw) {
     return { type: 'GameEnded', result: '1/2-1/2', termination: 'insufficient_material', winner: null, at };
   }

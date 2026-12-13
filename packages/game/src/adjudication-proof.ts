@@ -1466,7 +1466,15 @@ export class AdjudicationJobController {
       }
       const timeout = job.requiredRoles.find(r => r.role === 'timeout');
       if (!timeout || job.timeoutHandle) throw new GameError('Exhausted job has no unresolved question');
-      job.timeoutHandle = mintHandle(job.prepared, timeout.question, unresolved);
+      // The sliced exact lane has a larger capacity than the default flag
+      // search. An exhausted graph may still have a one-sided static proof
+      // even though the two-sided base check was inconclusive.
+      const question = timeout.question;
+      if (question.kind !== 'directional_reachability') throw new GameError('Missing timeout direction');
+      const state = Position.fromFen(job.prepared.baseFen, job.prepared.variant).snapshot();
+      job.timeoutHandle = mintHandle(job.prepared, question, isStaticallyUnwinnable(state, question.winner)
+        ? { kind: 'impossible', winner: question.winner, provenance: 'static_certificate' }
+        : unresolved);
     }
     job.status = 'active';
     this.#checkReadiness(job);
