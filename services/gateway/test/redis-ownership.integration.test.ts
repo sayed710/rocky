@@ -398,6 +398,34 @@ describeOrSkip('real Redis: graceful release allows immediate re-claim', async (
   });
 });
 
+describeOrSkip('real Redis: conditional notice release keeps queued commands and deletes only an idle lease', async () => {
+  await withRedis(async redis => {
+    const gameId = `g-${randomUUID()}`;
+    const queue = `game:cmd:v2:${gameId}`;
+    const nodeId = `node-${randomUUID()}`;
+    const conn = redis.duplicate();
+    await conn.connect().catch(() => undefined);
+    const node = makeNode({ redis: conn, nodeId, store: new InMemoryEventLog(), leaseTtlSec: 10 });
+    try {
+      const claim = await node.registry.claim(gameId);
+      assert.ok(claim.owned && claim.ticket);
+      node.consumer.stopConsumer(gameId);
+      await redis.rpush(queue, 'player');
+      assert.equal(await node.registry.releaseIfCurrent(claim.ticket, queue), false);
+      assert.equal(node.registry.isTicketCurrent(claim.ticket), true);
+      assert.equal(await redis.get(ownerKey(gameId)), nodeId);
+      assert.equal(await redis.lpop(queue), 'player');
+      assert.equal(await node.registry.releaseIfCurrent(claim.ticket, queue), true);
+      assert.equal(node.registry.holdsValidLease(gameId), false);
+      assert.equal(await redis.get(ownerKey(gameId)), null);
+    } finally {
+      await shutdown(node);
+      await conn.quit().catch(() => undefined);
+      await redis.del(ownerKey(gameId), queue);
+    }
+  });
+});
+
 describeOrSkip('real Redis: fast path local lease tracking and safety margin', async () => {
   await withRedis(async (redis) => {
     const gameId = `g-${randomUUID()}`;
