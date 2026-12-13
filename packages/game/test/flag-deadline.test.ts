@@ -6,6 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Variant } from '@chess-platform/core';
+import { canMate, canMateV1 } from '../src/game';
 import { Game, flagDeadline, hasFlagged, initClock, type GameEvent, type TimeControl } from '../src';
 
 const T0 = 1_700_000_000_000;
@@ -112,6 +113,40 @@ test('a move one millisecond before the deadline is played; at the deadline the 
   assert.equal(early.game.status.over, false);
   const late = game.playMove('e7e5', deadline);
   assert.deepEqual(late.events, [{ type: 'GameEnded', result: '1-0', termination: 'timeout', winner: 'w', at: deadline }]);
+});
+
+for (const [name, fen, first, reply, winner] of [
+  ['locked bishops', '2b1k3/8/8/1p1p1p1p/1P1P1P1P/8/8/2B1K3 w - - 0 1', 'e1d1', 'c8b7', null],
+  ['closed graph despite g5', 'Bb2kb2/bKp1p1p1/1pP1P1P1/1P6/p5P1/P7/8/8 b - - 0 1', 'e8d8', 'g4g5', null],
+  ['boxed king with only pawn pushes', '1k6/1P5p/BP3p2/1P6/8/8/5P1P/6K1 w - - 0 1', 'g1g2', 'f6f5', null],
+  ['boxed king with colors reversed', '6k1/5p1p/8/8/1p6/bp3P2/1p5P/1K6 b - - 0 1', 'g8g7', 'f3f4', null],
+  ['futile a-pawn', '8/1p1k1p1p/pPp1pPpP/P1P1P1P1/5K2/8/P7/8 w - - 1 2', 'f4e4', 'd7d8', null],
+  ['h-pawn can break through', '8/1p1k1p1p/pPp1pPpP/P1P1P1P1/5K2/8/7P/8 w - - 1 2', 'f4e4', 'd7d8', 'w'],
+  ['two knights can mate with help', '4k3/8/8/8/8/8/8/1N2K1N1 w - - 0 1', 'b1c3', 'e8d8', 'w'],
+] as const) {
+  test(`FIDE flag boundary: ${name}`, () => {
+    const game = play(create(SUDDEN, { fen }), first, T0 + 200);
+    const at = T0 + 60_200;
+    assert.equal(game.flagDeadline, at);
+    assert.equal(game.timeoutDue(at - 1), false);
+    assert.equal(game.playMove(reply, at - 1).events[0]!.type, 'MovePlayed');
+    assert.equal(game.timeoutDue(at), true);
+    const expected = [{
+      type: 'GameEnded', at, winner, result: winner ? '1-0' : '1/2-1/2',
+      termination: winner ? 'timeout' : 'dead_position',
+    }];
+    assert.deepEqual(game.claimFlag(at).events, expected);
+    assert.deepEqual(game.playMove(reply, at).events, expected);
+    assert.deepEqual(game.playMove(reply, at + 1).events, [{ ...expected[0], at: at + 1 }]);
+  });
+}
+
+test('observed-release-v1 keeps its historical unresolved fallback for either side', () => {
+  const fen = 'Bb1k1b2/bKp1p1p1/1pP1P1P1/1P6/p5P1/P7/8/8 w - - 1 2';
+  for (const color of ['w', 'b'] as const) {
+    assert.equal(canMateV1(fen, color, 'standard'), true);
+    assert.equal(canMate(fen, color), false);
+  }
 });
 
 test('timeout on insufficient mating material is a draw, exactly as claimFlag records it, in every variant', () => {

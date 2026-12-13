@@ -6,7 +6,7 @@
 > to read **only this file** and continue immediately. Updated after every
 > milestone and every significant architectural step.
 
-_Last updated: 2026-11-09 — Issue #124 forward integration: combines accepted web adjudication recovery hardening (PR #154 head 4aa8039c23e97b84804cce5f3e0682e2768071db) with the corrected soak metrics harness; scaled verification is pending on HOLD under ADR 0174 §7 scope exceptions and off-by-default feature flags._
+_Last updated: 2026-12-13 — Default standard chess flag decisions in blocked endgames. Managed adjudication rollout remains on HOLD._
 
 Prior: _Last updated: 2026-11-09 — Issue #124 typed moves ledger, persistent per-ply observation dedup & candidate-targeted failure isolation in services/gateway/test: 1) State broadcast and cold-restart recovery pass canonical typed snapshot moves ledger (`msg.state.moves` and `recovery.state.moves`) to `onStateBroadcast` and `onRecoveryResponse`, completely eliminating unknown ledger parsing; 2) Known pending UCIs strictly require matching durable ledger entries; empty/missing ledgers never match or fabricate samples; 3) Persistent central dedup (`#observedPlys`) and key-based iteration in `#onStateObserved` prevent double-counting and sibling resync issues; 4) Per-candidate failure isolation in `onMoveFailed(gameId, basePly, outcome, uci)` marks/deletes only the targeted candidate without deleting earlier ambiguous candidates at the same ply; 5) Post-run verification checks exact durable identities (ply and UCI) per game against `MovePlayed` events; 6) 4 new deterministic unit regressions in `soak-metrics.test.ts` (ambiguous A then definite failure B then A durable; two candidates one ledger observation; duplicate after re-registration suppressed; missing/empty ledger never fabricates known move); all new gates UNRUN by author per gate-ownership transfer._
 
@@ -6696,6 +6696,12 @@ Addresses four blocking review findings identified by ChatGPT independent review
   - Code hygiene: all functions parameters <= 4, cyclomatic decisions <= 10, nesting <= 5, zero `as any`.
 - **HOLD & Remaining Scope**:
   - Author gate execution disabled per owner instructions (EDITS+TEST AUTHORING ONLY); all verification gates, compiles, and benchmarks remain UNRUN BY AUTHOR for root ownership. Production rollout, flag activation, and remote changes remain on HOLD.
+
+## 2026-12-13 — FIDE draw checks at flag fall
+
+The default standard chess timeout path now checks for an impossibility proof in king, bishop and pawn endings after the historical fallback would award a win. Locked pawns qualify for up to 512 steps and retained states per side. Turns with only quiet pawn pushes qualify for 4,096 per side to cover the 3,343-state trapped-king example. These screens only select work. A pending result for the prospective winner preserves the existing timeout policy.
+
+The game records a dead position when both proofs succeed. The extra search runs at flag adjudication, so it does not guarantee immediate detection on the preceding move. The observed-release-v1 unresolved fallback stays fixed for replay. No feature flag or deployment changes.
 
 ### Development Slice: Issue #124 Deterministic Mock Clock Fixture & Capacity-2 Deduplication Test (2026-11-08)
 

@@ -13,6 +13,7 @@ import {
   CHESS960_POSITIONS,
   IllegalMoveError,
   Position,
+  analyzeWinnability,
   chess960Fen,
   isFrozenDeadPosition,
   opposite,
@@ -822,12 +823,13 @@ export class Game {
     const dead = this.deadPositionEnding(at);
     if (dead) return dead;
     const winner = opposite(flagged);
-    const drawByInsufficient = !canMate(this.state.position.fen(), winner, this.state.variant);
+    const termination = timeoutTermination(this.state.position.fen(), winner, this.state.variant);
+    const draw = termination !== 'timeout';
     const ending: GameEndedEvent = {
       type: 'GameEnded',
-      result: drawByInsufficient ? '1/2-1/2' : winner === 'w' ? '1-0' : '0-1',
-      termination: drawByInsufficient ? 'insufficient_material' : 'timeout',
-      winner: drawByInsufficient ? null : winner,
+      result: draw ? '1/2-1/2' : winner === 'w' ? '1-0' : '0-1',
+      termination,
+      winner: draw ? null : winner,
       at,
     };
     return { game: this.withEvent(ending), events: [ending] };
@@ -1975,6 +1977,36 @@ function reduceAdjudicationResolved(state: GameState, event: AdjudicationResolve
 }
 
 export function canMate(fen: string, color: Color, variant: Variant = 'standard'): boolean {
+  return timeoutTermination(fen, color, variant) === 'timeout';
+}
+
+function timeoutTermination(fen: string, winner: Color, variant: Variant) {
+  if (!canMateV1(fen, winner, variant)) return 'insufficient_material';
+
+  // Screen only for cost. A locked pawn pair alone proves nothing, even if
+  // the only pieces left are bishops. Never run graph search on every move.
+  if (variant !== 'standard' || /[rRnNqQ]/.test(fen.split(' ')[0]!)) return 'timeout';
+  const position = Position.fromFen(fen, variant);
+  const state = position.snapshot();
+  const locked = state.board.some((piece, sq) => piece === 'P' && state.board[sq + 16] === 'p');
+  // A boxed-in king can run out of pawn pushes even when there is no
+  // adjacent pawn pair. Reserve the larger budget for quiet pawn-only turns.
+  const moves = position.legalMoves();
+  const pushesOnly = moves.length > 0 && moves.every(move =>
+    typeOf(move.piece) === 'p' && !move.captured && !move.promotion);
+  if (!locked && !pushesOnly) return 'timeout';
+
+  // Article 6.9 needs only the non-flagging side. Prove the reverse
+  // separately before labelling the position dead under Article 5.2.2.
+  const budget = pushesOnly ? 4096 : 512;
+  const limits = { maxSteps: budget, maxRetainedStates: budget };
+  if (analyzeWinnability(state, winner, limits).status !== 'impossible') return 'timeout';
+  return analyzeWinnability(state, opposite(winner), limits).status === 'impossible'
+    ? 'dead_position' : 'insufficient_material';
+}
+
+/** Fixed fallback for replay of unresolved observed-release-v1 decisions. */
+export function canMateV1(fen: string, color: Color, variant: Variant): boolean {
   switch (variant) {
     case 'kingofthehill':
     case 'racingkings':
