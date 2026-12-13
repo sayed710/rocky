@@ -32,6 +32,34 @@ function startedFor(game: Game, op: PreparedOperation): AdjudicationStartedEvent
 /** Tiny escalation tiers, so a test that exhausts a timeout question stays fast. */
 const QUICK_TIERS = [{ count: 1, maxPlies: 1 }, { count: 1, maxPlies: 1 }];
 
+for (const rulesVersion of ['rocky-adjudication@1', 'rocky-adjudication@2']) {
+  test(`unresolved boxed flag replay uses the recorded rule ${rulesVersion}`, () => {
+    const created = Game.create({ gameId: 'boxed', players: PLAYERS, timeControl: TC, at: 1000,
+      initialFen: 'Bb2kb2/bKp1p1p1/1pP1P1P1/1P6/p5P1/P7/8/8 b - - 0 1' });
+    const moved = created.game.move('e8d8', 2000);
+    const at = 62_000;
+    const op = prepareFlagExpiry(moved.game, { flagged: 'w', at, operationId: 'boxed-flag',
+      rulesVersion, clockPolicy: 'observed-release-v1' });
+    const started = { ...startedFor(moved.game, op), clockPolicy: 'observed-release-v1' } as const;
+    const ctrl = new AdjudicationJobController();
+    ctrl.createJob(op, moved.game);
+    proveOrConclude(ctrl, op.operationId);
+    const proving = moved.game.withEvents([started]);
+    const { resolved } = ctrl.settleJob(proving, op.operationId, at + 5);
+    const outcome = { status: 'unresolved', reason: 'resource_limit' } as const;
+    const loss = { type: 'GameEnded', result: '0-1', termination: 'timeout', winner: 'b', at: at + 5 } as const;
+    const draw = { type: 'GameEnded', result: '1/2-1/2', termination: 'insufficient_material', winner: null, at: at + 5 } as const;
+    const legacy = rulesVersion === 'rocky-adjudication@1';
+    const replay = (effect: typeof draw | typeof loss) => Game.fromEvents([
+      ...created.events, ...moved.events, started,
+      { ...resolved, effects: [effect], evidence: { base: outcome, timeout: { winner: 'b', outcome } } },
+      effect,
+    ]);
+    assert.equal(replay(legacy ? loss : draw).status.over, true);
+    assert.throws(() => replay(legacy ? draw : loss), GameError);
+  });
+}
+
 /**
  * Step to a final state as the worker does: escalate an exhausted question while a tier remains,
  * then conclude it unresolved. Returns how many questions were concluded.

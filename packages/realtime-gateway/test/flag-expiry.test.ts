@@ -15,7 +15,38 @@ const T0 = 1_000_000;
 const MOVED = T0 + 1_000;
 /** Black's clock starts at White's first move with its full minute. */
 const DEADLINE = MOVED + 60_000;
+
+test('a boxed flag yields to another game and keeps its admission time', async () => {
+  const { authority, clock, store } = await started();
+  await authority.createGame({ gameId: 'box', players: { white: 'a', black: 'b' },
+    initialFen: '1k6/1P5p/BP3p2/1P6/8/8/5P1P/6K1 w - - 0 1', timeControl: TC, at: MOVED });
+  await authority.apply('box', 'a', { kind: 'move', uci: 'g1g2' });
+  clock.now = DEADLINE;
+  let done = false;
+  const flag = authority.apply('box', FLAG_ACTOR, { kind: 'expireFlag' }).then(() => { done = true; });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  clock.now += 10;
+  await authority.apply('g', FLAG_ACTOR, { kind: 'expireFlag' });
+  assert.equal(done, false);
+  await flag;
+  assert.deepEqual((await store.load('box')).at(-1)?.event, {
+    type: 'GameEnded', result: '1/2-1/2', winner: null, termination: 'insufficient_material', at: DEADLINE,
+  });
+});
 const TIMEOUT = { type: 'GameEnded', result: '1-0', termination: 'timeout', winner: 'w', at: DEADLINE };
+
+test('evicting the owner during a sliced proof prevents the stale flag append', async () => {
+  const { authority, clock, store } = await started();
+  await authority.createGame({ gameId: 'closed', players: { white: 'a', black: 'b' },
+    initialFen: 'Bb2kb2/bKp1p1p1/1pP1P1P1/1P6/p5P1/P7/8/8 b - - 0 1', timeControl: TC, at: MOVED });
+  await authority.apply('closed', 'b', { kind: 'move', uci: 'e8d8' });
+  clock.now = DEADLINE;
+  const late = authority.apply('closed', 'a', { kind: 'move', uci: 'g4g5' });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  authority.evict('closed');
+  await refused(late, 'command_expired');
+  assert.equal((await store.load('closed')).length, 2);
+});
 
 async function started(store = new InMemoryEventLog()) {
   const clock = { now: T0 };

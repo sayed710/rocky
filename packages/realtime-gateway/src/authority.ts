@@ -1261,7 +1261,7 @@ export class GameAuthority {
       // Decided here, on the owner's clock and its freshest copy: refused unless the side to move has
       // flagged on a clock the first move started, so a move that committed first always wins.
       if (!rec.game.timeoutDue(at)) throw new AuthorityError('invalid_command', 'Flag expiry refused: not due');
-      return this.commit(gameId, rec, rec.game.claimFlag(at), ctx);
+      return this.commitFlag(gameId, rec, at, ctx);
     }
     const players = rec.game.snapshot().players;
     const color = players.white === userId ? 'w' : players.black === userId ? 'b' : null;
@@ -1276,7 +1276,7 @@ export class GameAuthority {
     // Likewise once the side to move has flagged: a late move cannot rescue them, and neither can a
     // resignation or draw that reaches the owner before the flag worker does (ADR-0149).
     if (rec.game.timeoutDue(at)) {
-      return this.commit(gameId, rec, rec.game.claimFlag(at), ctx);
+      return this.commitFlag(gameId, rec, at, ctx);
     }
     let result: { game: Game; events: GameEvent[] };
 
@@ -1436,6 +1436,25 @@ export class GameAuthority {
   }
 
   /** Persist a command's events, then commit them to the hot record and publish their broadcasts. */
+  private async commitFlag(gameId: string, rec: GameRecord, at: number, ctx?: CommitContext): Promise<ApplyResult> {
+    const game = rec.game;
+    const head = rec.persistedSeq;
+    const generation = this.games.get(gameId)?.generation;
+    const checkCurrent = () => {
+      const slot = this.games.get(gameId);
+      if (slot?.record !== rec || slot.generation !== generation || slot.dispose ||
+          rec.stale || rec.game !== game || rec.persistedSeq !== head) {
+        throw new AuthorityError('command_expired', 'Game changed during flag adjudication');
+      }
+    };
+    const result = await game.claimFlagAsync(at, async () => {
+      await new Promise<void>(resolve => setImmediate(resolve));
+      checkCurrent();
+    });
+    checkCurrent();
+    return this.commit(gameId, rec, result, ctx);
+  }
+
   private async commit(
     gameId: string,
     rec: GameRecord,

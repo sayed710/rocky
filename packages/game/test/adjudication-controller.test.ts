@@ -46,7 +46,7 @@ const FEN_TERMINAL_MATE = 'k6R/1p6/pK6/P7/8/1P6/8/8 b - - 0 1';
 const FEN_DEAD_KB = '2b1k3/8/8/1p1p1p1p/1P1P1P1P/8/8/2B1K3 w - - 0 1';
 
 function createGame(fen = FEN_MATE1, tc = TC_STANDARD, gameId = 'controller-test-game'): Game {
-  const { game } = Game.create({
+  const { game, event } = Game.create({
     gameId,
     variant: 'standard',
     initialFen: fen,
@@ -54,7 +54,9 @@ function createGame(fen = FEN_MATE1, tc = TC_STANDARD, gameId = 'controller-test
     players: { white: 'alice', black: 'bob' },
     at: 1_000,
   });
-  return game;
+  // Exercise pending controller work for a historical root that was stored
+  // before live creation began emitting the static wall draw.
+  return fen === FEN_DEAD_KB ? Game.fromEvents([event]) : game;
 }
 
 describe('AdjudicationJobController: Domain-Owned Resumable Proof Jobs', () => {

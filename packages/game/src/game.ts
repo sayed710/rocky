@@ -13,9 +13,12 @@ import {
   CHESS960_POSITIONS,
   IllegalMoveError,
   Position,
-  analyzeWinnability,
+  analyzeDeadPosition,
+  CooperativeSearchSession,
+  validateAdmittedProofState,
   chess960Fen,
   isFrozenDeadPosition,
+  isStaticallyUnwinnable,
   opposite,
   parseFen,
   repetitionKey,
@@ -217,11 +220,25 @@ function resolveChess960StartId(
   return null;
 }
 
-function checkInitialDeadEnding(initialPos: Position, at: number): GameEndedEvent | null {
-  if (!isFrozenDeadPosition(initialPos.snapshot())) return null;
-  const initialStatus = initialPos.status();
-  if (initialStatus.over && initialStatus.reason === 'dead_position') {
-    return { type: 'GameEnded', result: '1/2-1/2', termination: 'dead_position', winner: null, at };
+function hasLockedPawns(state: ReturnType<Position['snapshot']>): boolean {
+  return state.board.some((piece, sq) => piece === 'P' && state.board[sq + 16] === 'p');
+}
+
+// Only static certificates on the live move path. Never infer deadness from
+// a pawn wall alone or run the cooperative graph search on every move.
+function certifiedWall(pos: Position): boolean {
+  if (pos.variant !== 'standard') return false;
+  const state = pos.snapshot();
+  if (!hasLockedPawns(state) || state.board.some(p => p && /[rnq]/i.test(p))) return false;
+  return analyzeDeadPosition(state, { useCooperativeSearch: false }).isDead === true;
+}
+
+function deadEnding(pos: Position, at: number): GameEndedEvent | null {
+  const frozen = isFrozenDeadPosition(pos.snapshot());
+  if (!frozen && !certifiedWall(pos)) return null;
+  const status = pos.status();
+  if (status.over ? status.reason === 'dead_position' : !frozen) {
+    return { type: 'GameEnded', result: '1/2-1/2', termination: frozen ? 'dead_position' : 'insufficient_material', winner: null, at };
   }
   return null;
 }
@@ -449,8 +466,8 @@ export class Game {
 
     const initialPos = Position.fromFen(initialFen, variant);
     const events: GameEvent[] = [event];
-    const deadEnding = checkInitialDeadEnding(initialPos, at);
-    if (deadEnding) events.push(deadEnding);
+    const ending = deadEnding(initialPos, at);
+    if (ending) events.push(ending);
 
     return { game: Game.fromEvents(events), event, events };
   }
@@ -683,6 +700,8 @@ export class Game {
     const posStatus = nextPos.status();
     if (posStatus.over) {
       events.push(this.terminalEventFor(posStatus, at));
+    } else if (certifiedWall(nextPos)) {
+      events.push({ type: 'GameEnded', result: '1/2-1/2', termination: 'insufficient_material', winner: null, at });
     } else {
       const repKey = repetitionKey(nextPos.snapshot());
       const seen = (this.state.repetition.get(repKey) ?? 0) + 1;
@@ -734,13 +753,8 @@ export class Game {
   }
 
   private deadPositionEnding(at: number): { game: Game; events: GameEvent[] } | null {
-    if (!isFrozenDeadPosition(this.state.position.snapshot())) return null;
-    const status = this.state.position.status();
-    if (status.over && status.reason === 'dead_position') {
-      const events: GameEvent[] = [this.terminalEventFor(status, at)];
-      return { game: Game.applyAll(this, events), events };
-    }
-    return null;
+    const ending = deadEnding(this.state.position, at);
+    return ending ? { game: this.withEvent(ending), events: [ending] } : null;
   }
 
   resign(color: Color, at: number): { game: Game; events: GameEvent[] } {
@@ -804,15 +818,32 @@ export class Game {
   }
 
   claimFlag(at: number): { game: Game; events: GameEvent[] } {
+    this.assertFlagged(at);
+    return this.endByTimeout(this.state.position.turn, at);
+  }
+
+  private assertFlagged(at: number): void {
     this.assertOngoing();
     this.assertNotBlocked();
     const sideToMove = this.state.position.turn;
     if (!hasFlagged(this.state.clock, sideToMove, at, this.state.timeControl)) {
       throw new GameError('Opponent has not flagged');
     }
+  }
+
+  /** Same decision as claimFlag, with a scheduling point between proof slices. */
+  async claimFlagAsync(at: number, yieldTurn: () => Promise<void>): Promise<{ game: Game; events: GameEvent[] }> {
+    this.assertFlagged(at);
     const dead = this.deadPositionEnding(at);
     if (dead) return dead;
-    return this.endByTimeout(sideToMove, at);
+    const winner = opposite(this.state.position.turn);
+    const proof = matingProof(this.state.position.fen(), winner, this.state.variant);
+    let step = proof.next();
+    while (!step.done) {
+      await yieldTurn();
+      step = proof.next();
+    }
+    return this.flagResult(winner, at, step.value);
   }
 
   claimTimeout(at: number): { game: Game; events: GameEvent[] } {
@@ -823,12 +854,15 @@ export class Game {
     const dead = this.deadPositionEnding(at);
     if (dead) return dead;
     const winner = opposite(flagged);
-    const termination = timeoutTermination(this.state.position.fen(), winner, this.state.variant);
-    const draw = termination !== 'timeout';
+    return this.flagResult(winner, at, canMate(this.state.position.fen(), winner, this.state.variant));
+  }
+
+  private flagResult(winner: Color, at: number, possible: boolean): { game: Game; events: GameEvent[] } {
+    const draw = !possible;
     const ending: GameEndedEvent = {
       type: 'GameEnded',
       result: draw ? '1/2-1/2' : winner === 'w' ? '1-0' : '0-1',
-      termination,
+      termination: draw ? 'insufficient_material' : 'timeout',
       winner: draw ? null : winner,
       at,
     };
@@ -1977,32 +2011,41 @@ function reduceAdjudicationResolved(state: GameState, event: AdjudicationResolve
 }
 
 export function canMate(fen: string, color: Color, variant: Variant = 'standard'): boolean {
-  return timeoutTermination(fen, color, variant) === 'timeout';
+  const proof = matingProof(fen, color, variant);
+  let step = proof.next();
+  while (!step.done) step = proof.next();
+  return step.value;
 }
 
-function timeoutTermination(fen: string, winner: Color, variant: Variant) {
-  if (!canMateV1(fen, winner, variant)) return 'insufficient_material';
+function* matingProof(fen: string, winner: Color, variant: Variant): Generator<void, boolean> {
+  if (!canMateV1(fen, winner, variant)) return false;
 
   // Screen only for cost. A locked pawn pair alone proves nothing, even if
   // the only pieces left are bishops. Never run graph search on every move.
-  if (variant !== 'standard' || /[rRnNqQ]/.test(fen.split(' ')[0]!)) return 'timeout';
+  if (variant !== 'standard') return true;
   const position = Position.fromFen(fen, variant);
   const state = position.snapshot();
-  const locked = state.board.some((piece, sq) => piece === 'P' && state.board[sq + 16] === 'p');
+  if (state.board.some(p => p && /[rnq]/i.test(p)) || !validateAdmittedProofState(state).ok) return true;
+  const locked = hasLockedPawns(state);
   // A boxed-in king can run out of pawn pushes even when there is no
   // adjacent pawn pair. Reserve the larger budget for quiet pawn-only turns.
   const moves = position.legalMoves();
   const pushesOnly = moves.length > 0 && moves.every(move =>
     typeOf(move.piece) === 'p' && !move.captured && !move.promotion);
-  if (!locked && !pushesOnly) return 'timeout';
+  if (!locked && !pushesOnly) return true;
+  if (isStaticallyUnwinnable(state, winner)) return false;
 
-  // Article 6.9 needs only the non-flagging side. Prove the reverse
-  // separately before labelling the position dead under Article 5.2.2.
+  // Article 6.9 needs only the prospective winner. Limit retained states
+  // and legal-edge work independently. Exhaustion never certifies a draw.
   const budget = pushesOnly ? 4096 : 512;
-  const limits = { maxSteps: budget, maxRetainedStates: budget };
-  if (analyzeWinnability(state, winner, limits).status !== 'impossible') return 'timeout';
-  return analyzeWinnability(state, opposite(winner), limits).status === 'impossible'
-    ? 'dead_position' : 'insufficient_material';
+  const session = new CooperativeSearchSession(state, winner, { maxRetainedStates: budget });
+  for (let remaining = budget * 16; remaining > 0; remaining -= 128) {
+    yield;
+    const result = session.resumeWork(128);
+    if (result.status !== 'pending') return result.status === 'reachable';
+    if (result.reason !== 'budget_exhausted') break;
+  }
+  return true;
 }
 
 /** Fixed fallback for replay of unresolved observed-release-v1 decisions. */

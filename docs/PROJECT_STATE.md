@@ -6697,12 +6697,6 @@ Addresses four blocking review findings identified by ChatGPT independent review
 - **HOLD & Remaining Scope**:
   - Author gate execution disabled per owner instructions (EDITS+TEST AUTHORING ONLY); all verification gates, compiles, and benchmarks remain UNRUN BY AUTHOR for root ownership. Production rollout, flag activation, and remote changes remain on HOLD.
 
-## 2026-12-13 — FIDE draw checks at flag fall
-
-The default standard chess timeout path now checks for an impossibility proof in king, bishop and pawn endings after the historical fallback would award a win. Locked pawns qualify for up to 512 steps and retained states per side. Turns with only quiet pawn pushes qualify for 4,096 per side to cover the 3,343-state trapped-king example. These screens only select work. A pending result for the prospective winner preserves the existing timeout policy.
-
-The game records a dead position when both proofs succeed. The extra search runs at flag adjudication, so it does not guarantee immediate detection on the preceding move. The observed-release-v1 unresolved fallback stays fixed for replay. No feature flag or deployment changes.
-
 ### Development Slice: Issue #124 Deterministic Mock Clock Fixture & Capacity-2 Deduplication Test (2026-11-08)
 
 - **Scope & Context**:
@@ -6768,3 +6762,11 @@ The game records a dead position when both proofs succeed. The extra search runs
   - Code hygiene: all functions parameters <= 4, cyclomatic decisions <= 10, nesting <= 5, zero `as any`.
 - **HOLD & Remaining Scope**:
   - Author gate execution disabled per owner instructions (EDITS+TEST AUTHORING ONLY); all verification gates, compiles, and benchmarks remain UNRUN BY AUTHOR for root ownership. Production rollout, flag activation, and remote changes remain on HOLD.
+
+## 2026-12-13 — FIDE draws in blocked standard endgames
+
+Static proof for both colors can end locked king, bishop and pawn positions on creation or on the sealing move. The new default draws use the existing insufficient_material wire value for compatibility. Existing frozen positions retain dead_position.
+
+The default gateway yields every 128 work units during flag proof. Locked pawns qualify for 512 retained states and 8,192 work units. Quiet pawn-only turns qualify for 4,096 states and 65,536 units. Only proven impossibility for the prospective winner changes the flag result. Graph-only positions may still await flag fall.
+
+Managed adjudication remains disabled by default. The service records rocky-adjudication@2 for new operations unless explicitly configured otherwise. Its unresolved flag fallback matches the default rule. Existing @1 and custom lineages retain historical semantics. Upgrade all readers before enabling @2. Keep @1 pinned during mixed-version deployment.
