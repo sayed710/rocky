@@ -2446,6 +2446,20 @@ stackTest('flag expiry on the closed-graph legacy position admits, settles one d
 
 const DEAD_ROOT_LEGAL_MOVE_CASES = [
   {
+    name: 'a mobile pawn behind a locked wall cannot prevent a dead-position draw on replay',
+    label: 'Futile pawn',
+    fen: '8/1p1k1p1p/pPp1pPpP/P1P1P1P1/5K2/8/P7/8 w - - 1 2',
+    turn: 'w' as const,
+    uci: 'a2a4',
+  },
+  {
+    name: 'the only legal reply captures the rook, so the root is already dead before Kxa2',
+    label: 'Forced capture',
+    fen: '8/8/8/8/8/8/r1k5/K7 w - - 0 1',
+    turn: 'w' as const,
+    uci: 'a1a2',
+  },
+  {
     name: 'Line 26 e8d8 settles the dead root before a legal move and replays one terminal result',
     label: 'Line 26',
     fen: FEN_CLOSED_DEAD,
