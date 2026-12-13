@@ -625,6 +625,9 @@ test('known-gap recovery: cancelled timer callback invoked after manual retry do
     state: stateView(0, 'w', 0),
   });
 
+  assert.equal(manualScheduler.pending, 0, 'the successful join cancelled its deadline');
+  assert.equal(capturedCallbacks.length, 1, 'one join deadline was scheduled');
+  const obsoleteJoin = capturedCallbacks.shift()!;
   // Gap move triggers attempt 1 and schedules recovery timeout
   factory.last.emit({
     t: 'move',
@@ -640,6 +643,8 @@ test('known-gap recovery: cancelled timer callback invoked after manual retry do
     legalMoves: {},
   });
 
+  obsoleteJoin();
+  assert.equal(sync.getState().recoveryAvailable, false);
   assert.equal(manualScheduler.pending, 1, 'attempt 1 timer scheduled');
   assert.equal(capturedCallbacks.length, 1, 'attempt 1 timeout callback captured');
   const obsoleteCallback = capturedCallbacks[0];

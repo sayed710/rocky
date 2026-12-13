@@ -512,6 +512,7 @@ export class GameSync {
   }
 
   private scheduleJoinRetry(session: SessionManager | undefined): void {
+    this.clearAuthRetry();
     if (this.retryAttempt >= 3) {
       this.patch({ recoveryAvailable: true });
       return;
@@ -519,12 +520,13 @@ export class GameSync {
     const epoch = this.joinEpoch;
     const socket = this.client.generation;
     const delay = Math.max(1_000 * 2 ** this.retryAttempt++, session?.refreshRetryDelayMs ?? 0);
-    this.clearAuthRetry();
-    this.retryHandle = this.scheduler.setTimeout(() => {
+    const retry = this.scheduler.setTimeout(() => {
+      if (this.retryHandle !== retry) return;
       this.retryHandle = null;
       if (this.unsubscribe && !this.suspended && epoch === this.joinEpoch
         && socket === this.client.generation && this.client.state === 'open') this.joinCurrentSocket();
     }, delay);
+    this.retryHandle = retry;
   }
 
   private joinCurrentSocket(): void {
