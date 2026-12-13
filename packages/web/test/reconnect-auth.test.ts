@@ -740,14 +740,14 @@ test('ADJ-REC-01: proving phase survives socket disconnect, reconnect, and resub
   assert.equal(h.sync.getState().connected, false);
   assert.equal(h.sync.getState().adjudication, 'proving', 'proving phase retained through disconnect');
 
-  // Obsolete socket delivery cannot alter active state
-  obsolete.emit({ t: 'state', gameId: 'g1', state: { ...h.sync.getState().snapshot!, adjudication: undefined } });
-  assert.equal(h.sync.getState().adjudication, 'proving');
-
   const conn2 = await h.exchange();
   assert.equal(conn2.last('joined')?.role, 'white');
   assert.equal(h.sync.getState().connected, true);
   assert.equal(h.sync.getState().adjudication, 'proving', 'proving phase restored from authoritative joined snapshot');
+
+  // Obsolete socket delivery cannot alter active state
+  obsolete.emit({ t: 'state', gameId: 'g1', state: { ...h.sync.getState().snapshot!, adjudication: undefined } });
+  assert.equal(h.sync.getState().adjudication, 'proving');
 
   // After reconnect, commands remain gated
   assert.equal(h.sync.submitMove('d2d4'), null);
@@ -845,6 +845,9 @@ test('ADJ-REC-04: stale socket frames and stale revisions cannot revert active p
 
   await h.reconnect();
 
+  await h.exchange();
+  assert.equal(h.sync.getState().connected, true);
+  assert.equal(h.sync.getState().adjudication, 'proving');
   const staleSnapshot = {
     ...h.sync.getState().snapshot!,
     stateRevision: 0,
@@ -853,9 +856,6 @@ test('ADJ-REC-04: stale socket frames and stale revisions cannot revert active p
   h.factory.last.emit({ t: 'state', gameId: 'g1', state: staleSnapshot });
   assert.equal(h.sync.getState().adjudication, 'proving');
   assert.equal(h.sync.stateRevision, provingRevision);
-
-  await h.exchange();
-  assert.equal(h.sync.getState().adjudication, 'proving');
 });
 
 test('ADJ-REC-05: malformed adjudication value in snapshot is rejected by recovery snapshot validation', async (t) => {

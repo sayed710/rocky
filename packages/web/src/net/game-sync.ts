@@ -51,6 +51,7 @@ const MAX_GAP_RECOVERY_ATTEMPTS = 3;
 
 /** Conservative timeout (ms) for a single read-only recovery attempt. */
 const GAP_RECOVERY_TIMEOUT_MS = 2_000;
+const JOIN_RESPONSE_TIMEOUT_MS = 10_000;
 
 /** Base delay (ms) for exponential backoff between recovery attempts. */
 const GAP_RECOVERY_BASE_DELAY_MS = 1_000;
@@ -539,7 +540,18 @@ export class GameSync {
       this.authorizedUserId = userId;
       this.joiningAccessToken = token;
       this.awaitingJoin = true;
+      // A live heartbeat does not guarantee a decodable join reply. Bound
+      // this handshake separately, without closing the shared transport.
+      this.clearAuthRetry();
+      const timer = this.scheduler.setTimeout(() => {
+        if (this.retryHandle !== timer || !active() || !this.awaitingJoin) return;
+        this.invalidateJoin();
+        this.joiningAccessToken = undefined;
+        this.patch({ recoveryAvailable: true });
+      }, JOIN_RESPONSE_TIMEOUT_MS);
+      this.retryHandle = timer;
       if (!this.client.send({ t: 'join', gameId: this.gameId, ...(token !== undefined ? { token } : {}) })) {
+        this.clearAuthRetry();
         this.awaitingJoin = false;
         this.patch({ recoveryAvailable: true });
       }
@@ -689,6 +701,7 @@ export class GameSync {
           }
           return;
         }
+        this.clearAuthRetry();
         this.awaitingJoin = false;
         this.rejectedAccessToken = undefined;
         this.joinReject = null;
@@ -1073,6 +1086,7 @@ export class GameSync {
   private applyReject(msg: RejectMessage): void {
     if (this.awaitingJoin) {
       if (msg.code === 'unauthorized') this.rejectedAccessToken = this.joiningAccessToken;
+      this.clearAuthRetry();
       this.awaitingJoin = false;
       // A refused rejoin cannot settle commands admitted on the previous socket.
       // Keep their exact uncertainty visible alongside the authorization refusal.
