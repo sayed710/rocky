@@ -3,6 +3,8 @@ import type { Redis } from 'ioredis';
 /** Redis is the clock and serialization point; gateway wall clocks are irrelevant. */
 export const ENQUEUE_REQUEST = `-- r03-enqueue
 if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end
+-- Only a definitive refusal before any write permits fresh routing.
+if KEYS[3] and redis.call('EXISTS', KEYS[3]) == 0 then return -1 end
 local now = redis.call('TIME')
 local deadline = now[1] * 1000 + math.floor(now[2] / 1000) + tonumber(ARGV[2])
 redis.call('HSET', KEYS[1], 'status', 'queued', 'deadline', deadline, 'payload', ARGV[1])
