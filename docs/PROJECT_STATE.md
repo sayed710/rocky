@@ -6,7 +6,7 @@
 > to read **only this file** and continue immediately. Updated after every
 > milestone and every significant architectural step.
 
-_Last updated: 2026-11-09 — Issue #124 forward integration: combines accepted web adjudication recovery hardening (PR #154 head 4aa8039c23e97b84804cce5f3e0682e2768071db) with the corrected soak metrics harness; scaled verification is pending on HOLD under ADR 0174 §7 scope exceptions and off-by-default feature flags._
+_Last updated: 2026-12-13 — Default standard chess flag decisions in blocked endgames. Managed adjudication rollout remains on HOLD._
 
 Prior: _Last updated: 2026-11-09 — Issue #124 typed moves ledger, persistent per-ply observation dedup & candidate-targeted failure isolation in services/gateway/test: 1) State broadcast and cold-restart recovery pass canonical typed snapshot moves ledger (`msg.state.moves` and `recovery.state.moves`) to `onStateBroadcast` and `onRecoveryResponse`, completely eliminating unknown ledger parsing; 2) Known pending UCIs strictly require matching durable ledger entries; empty/missing ledgers never match or fabricate samples; 3) Persistent central dedup (`#observedPlys`) and key-based iteration in `#onStateObserved` prevent double-counting and sibling resync issues; 4) Per-candidate failure isolation in `onMoveFailed(gameId, basePly, outcome, uci)` marks/deletes only the targeted candidate without deleting earlier ambiguous candidates at the same ply; 5) Post-run verification checks exact durable identities (ply and UCI) per game against `MovePlayed` events; 6) 4 new deterministic unit regressions in `soak-metrics.test.ts` (ambiguous A then definite failure B then A durable; two candidates one ledger observation; duplicate after re-registration suppressed; missing/empty ledger never fabricates known move); all new gates UNRUN by author per gate-ownership transfer._
 
@@ -6762,3 +6762,11 @@ Addresses four blocking review findings identified by ChatGPT independent review
   - Code hygiene: all functions parameters <= 4, cyclomatic decisions <= 10, nesting <= 5, zero `as any`.
 - **HOLD & Remaining Scope**:
   - Author gate execution disabled per owner instructions (EDITS+TEST AUTHORING ONLY); all verification gates, compiles, and benchmarks remain UNRUN BY AUTHOR for root ownership. Production rollout, flag activation, and remote changes remain on HOLD.
+
+## 2026-12-13 — FIDE draws in blocked standard endgames
+
+Static proof for both colors can end locked king, bishop and pawn positions on creation or on the sealing move. The new default draws use the existing insufficient_material wire value for compatibility. Existing frozen positions retain dead_position.
+
+The default gateway yields every 128 work units during flag proof. Locked pawns qualify for 512 retained states and 8,192 work units. Quiet pawn-only turns qualify for 4,096 states and 65,536 units. Only proven impossibility for the prospective winner changes the flag result. Graph-only positions may still await flag fall.
+
+Managed adjudication remains disabled by default. New games retain the rocky-adjudication@1 default. The first managed operation fixes the lineage for subsequent admissions. Managed proofs already search up to 50,000 retained states in slices. The worker records directional static impossibility before declaring exhaustion. Replay uses recorded evidence and preserves the historical unresolved rule without running the cooperative search. No new rules version is activated.

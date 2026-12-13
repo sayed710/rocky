@@ -8,14 +8,45 @@ import { test } from 'node:test';
 import type { GameEvent, TimeControl } from '@chess-platform/game';
 import { AuthorityError, FLAG_ACTOR, GameAuthority, NO_SHOW_ACTOR, type Command } from '../src/authority';
 import { InMemoryEventLog } from '../src/event-log';
-import { InMemoryPubSub } from '../src/pubsub';
+import { gameChannel, InMemoryPubSub } from '../src/pubsub';
 
 const TC: TimeControl = { initialMs: 60_000, incrementMs: 0, delayMs: 0, kind: 'sudden_death' };
 const T0 = 1_000_000;
 const MOVED = T0 + 1_000;
 /** Black's clock starts at White's first move with its full minute. */
 const DEADLINE = MOVED + 60_000;
+
+test('a boxed flag yields to another game and keeps its admission time', async () => {
+  const { authority, clock, store } = await started();
+  await authority.createGame({ gameId: 'box', players: { white: 'a', black: 'b' },
+    initialFen: '1k6/1P5p/BP3p2/1P6/8/8/5P1P/6K1 w - - 0 1', timeControl: TC, at: MOVED });
+  await authority.apply('box', 'a', { kind: 'move', uci: 'g1g2' });
+  clock.now = DEADLINE;
+  let done = false;
+  const flag = authority.apply('box', FLAG_ACTOR, { kind: 'expireFlag' }).then(() => { done = true; });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  clock.now += 10;
+  await authority.apply('g', FLAG_ACTOR, { kind: 'expireFlag' });
+  assert.equal(done, false);
+  await flag;
+  assert.deepEqual((await store.load('box')).at(-1)?.event, {
+    type: 'GameEnded', result: '1/2-1/2', winner: null, termination: 'insufficient_material', at: DEADLINE,
+  });
+});
 const TIMEOUT = { type: 'GameEnded', result: '1-0', termination: 'timeout', winner: 'w', at: DEADLINE };
+
+test('evicting the owner during a sliced proof prevents the stale flag append', async () => {
+  const { authority, clock, store } = await started();
+  await authority.createGame({ gameId: 'closed', players: { white: 'a', black: 'b' },
+    initialFen: 'Bb2kb2/bKp1p1p1/1pP1P1P1/1P6/p5P1/P7/8/8 b - - 0 1', timeControl: TC, at: MOVED });
+  await authority.apply('closed', 'b', { kind: 'move', uci: 'e8d8' });
+  clock.now = DEADLINE;
+  const late = authority.apply('closed', 'a', { kind: 'move', uci: 'g4g5' });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  authority.evict('closed');
+  await refused(late, 'command_expired');
+  assert.equal((await store.load('closed')).length, 2);
+});
 
 async function started(store = new InMemoryEventLog()) {
   const clock = { now: T0 };
@@ -29,6 +60,29 @@ async function started(store = new InMemoryEventLog()) {
 async function tail(store: InMemoryEventLog): Promise<GameEvent[]> {
   return (await store.load('g')).map((e) => e.event).slice(2);
 }
+
+test('losing the ownership ticket during proof cannot settle a resident game', async () => {
+  const store = new InMemoryEventLog();
+  const bus = new InMemoryPubSub();
+  let now = MOVED;
+  const authority = new GameAuthority(bus, () => now, store);
+  await authority.createGame({ gameId: 'g', players: { white: 'a', black: 'b' },
+    initialFen: 'Bb2kb2/bKp1p1p1/1pP1P1P1/1P6/p5P1/P7/8/8 b - - 0 1', timeControl: TC, at: MOVED });
+  await authority.apply('g', 'b', { kind: 'move', uci: 'e8d8' });
+  now = DEADLINE;
+  let current = true;
+  let published = false;
+  bus.subscribe(gameChannel('g'), () => { published = true; });
+  const flag = authority.apply('g', FLAG_ACTOR, { kind: 'expireFlag' }, {
+    recheckAdmission: () => { if (!current) throw new AuthorityError('command_expired', 'ticket lost'); },
+  });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  current = false;
+  await refused(flag, 'command_expired');
+  assert.deepEqual(await tail(store), []);
+  assert.equal(published, false);
+  assert.equal(authority.getState('g').status.over, false);
+});
 
 async function refused(promise: Promise<unknown>, code: string): Promise<void> {
   await assert.rejects(promise, (err: unknown) => err instanceof AuthorityError && err.code === code);

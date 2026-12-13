@@ -99,6 +99,25 @@ async function queues(pool: Pool, gameId: string) {
   return { flag, pregame };
 }
 
+test('a stale replica cannot switch rules after another replica establishes and releases the first operation', async () => {
+  await withTestDatabase(async ({ pool }) => {
+    await setup(pool);
+    const store = new PgAdjudicationStore(pool);
+    const gameId = await createGame(pool);
+    const stale = { gameId, command: { kind: 'offerDraw' }, context: {
+      operationId: uuid(), color: 'b', at: 2000, rulesVersion: 'other@2', clockPolicy: 'observed-release-v1',
+    } } as const;
+    await adjudicate(store, gameId, { kind: 'move', uci: 'e7e4' }, 'w', 1100);
+    const receipt = await store.releaseClocks({ gameId, releaseRequestId: 'release-first', at: 1500 });
+    await assert.rejects(store.startAdjudication(stale), /established game lineage/);
+    const current = { ...stale, context: { ...stale.context, rulesVersion: RULES } };
+    const next = await store.startAdjudication(current);
+    assert.ok(next.status === 'started');
+    assert.equal(next.startedSeq, receipt.releaseSeq + 1);
+    await assert.rejects(store.startAdjudication(stale), AdjudicationConflictError);
+  });
+});
+
 test('a stopped completion is released: exact event, domain deadlines, replay parity, then the next adjudication', async () => {
   await withTestDatabase(async ({ pool }) => {
     await setup(pool);

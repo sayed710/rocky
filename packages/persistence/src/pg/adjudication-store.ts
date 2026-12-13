@@ -297,6 +297,13 @@ export class PgAdjudicationStore {
       if (adm.kind === 'noop') return { status: 'noop', reason: adm.reason };
 
       const prepared = adm.operation;
+      // The first operation may have committed and released after the owner's
+      // read. Fence new starts under the game lock. Never silently rewrite
+      // command identity, which would make exact retries conflict.
+      const first = events.find(e => e.event.type === 'AdjudicationStarted')?.event;
+      if (first?.type === 'AdjudicationStarted' && first.rulesVersion !== prepared.rulesVersion) {
+        throw new AdjudicationConflictError('Rules version differs from the established game lineage');
+      }
       const startedEvent = startedEventFor(prepared);
       await insertStartedAdjudicationRow(client, params.gameId, startedEvent, deriveAcceptanceAccounting(events, startedEvent));
       await client.query(

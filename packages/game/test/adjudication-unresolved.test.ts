@@ -17,7 +17,7 @@ import {
 } from '../src';
 import { AdjudicationJobController } from '../src/adjudication-controller';
 import { verifyUciWitnessReplay } from '../src/adjudication-lifecycle';
-import { Position } from '@chess-platform/core';
+import { CooperativeSearchSession, CooperativeWitnessSession, Position, isStaticallyUnwinnable } from '@chess-platform/core';
 
 const PLAYERS = { white: 'alice', black: 'bob' };
 const TC = { kind: 'increment', initialMs: 60_000, incrementMs: 0, delayMs: 0 } as const;
@@ -31,6 +31,64 @@ function startedFor(game: Game, op: PreparedOperation): AdjudicationStartedEvent
 
 /** Tiny escalation tiers, so a test that exhausts a timeout question stays fast. */
 const QUICK_TIERS = [{ count: 1, maxPlies: 1 }, { count: 1, maxPlies: 1 }];
+
+test('exhausted flag lanes record one-sided static impossibility before fallback', t => {
+  const created = Game.create({ gameId: 'one-sided', players: PLAYERS, timeControl: TC, at: 1000,
+    initialFen: '4k3/1p1p1p1p/1P1P1P1P/8/1B6/B7/b7/3K4 w - - 0 1' });
+  const moved = created.game.move('d1e1', 2000);
+  const at = 62_000;
+  const op = prepareFlagExpiry(moved.game, { flagged: 'b', at, operationId: 'one-sided-flag',
+    rulesVersion: 'rocky-adjudication@1' });
+  const state = Position.fromFen(op.baseFen).snapshot();
+  assert.equal(isStaticallyUnwinnable(state, 'w'), true);
+  assert.equal(isStaticallyUnwinnable(state, 'b'), false);
+  // Control only lane exhaustion. The static proof and settlement are real.
+  t.mock.method(CooperativeSearchSession.prototype, 'getStatus', () => ({ status: 'pending', reason: 'resource_limit' }));
+  t.mock.method(CooperativeWitnessSession.prototype, 'getStatus', () => ({ status: 'pending', reason: 'resource_limit' }));
+  const ctrl = new AdjudicationJobController({ escalationPlayouts: QUICK_TIERS });
+  ctrl.createJob(op, moved.game);
+  assert.equal(proveOrConclude(ctrl, op.operationId), 2);
+  const started = startedFor(moved.game, op);
+  const { resolved, batch } = ctrl.settleJob(moved.game.withEvents([started]), op.operationId, at + 5);
+  assert.deepEqual(resolved.evidence?.timeout, {
+    winner: 'w', outcome: { status: 'impossible', provenance: 'static_certificate' },
+  });
+  assert.deepEqual(batch.at(-1), { type: 'GameEnded', result: '1/2-1/2',
+    termination: 'insufficient_material', winner: null, at: at + 5 });
+  assert.equal(Game.fromEvents([...created.events, ...moved.events, started, ...batch]).status.over, true);
+});
+
+for (const rulesVersion of ['rocky-adjudication@1', 'rocky-adjudication@2']) {
+  test(`replay preserves recorded boxed flag evidence without graph work for ${rulesVersion}`, t => {
+    const created = Game.create({ gameId: 'boxed', players: PLAYERS, timeControl: TC, at: 1000,
+      initialFen: 'Bb2kb2/bKp1p1p1/1pP1P1P1/1P6/p5P1/P7/8/8 b - - 0 1' });
+    const moved = created.game.move('e8d8', 2000);
+    const at = 62_000;
+    const op = prepareFlagExpiry(moved.game, { flagged: 'w', at, operationId: 'boxed-flag',
+      rulesVersion, clockPolicy: 'observed-release-v1' });
+    const started = { ...startedFor(moved.game, op), clockPolicy: 'observed-release-v1' } as const;
+    const ctrl = new AdjudicationJobController();
+    ctrl.createJob(op, moved.game);
+    proveOrConclude(ctrl, op.operationId);
+    const proving = moved.game.withEvents([started]);
+    const { resolved, batch } = ctrl.settleJob(proving, op.operationId, at + 5);
+    const search = t.mock.method(CooperativeSearchSession.prototype, 'resumeWork');
+    const settled = Game.fromEvents([...created.events, ...moved.events, started, ...batch]).status;
+    assert.ok(settled.over);
+    assert.equal(settled.result, '1/2-1/2');
+    const outcome = { status: 'unresolved', reason: 'resource_limit' } as const;
+    const loss = { type: 'GameEnded', result: '0-1', termination: 'timeout', winner: 'b', at: at + 5 } as const;
+    const draw = { type: 'GameEnded', result: '1/2-1/2', termination: 'insufficient_material', winner: null, at: at + 5 } as const;
+    const replay = (effect: typeof draw | typeof loss) => Game.fromEvents([
+      ...created.events, ...moved.events, started,
+      { ...resolved, effects: [effect], evidence: { base: outcome, timeout: { winner: 'b', outcome } } },
+      effect,
+    ]);
+    assert.equal(replay(loss).status.over, true);
+    assert.throws(() => replay(draw), GameError);
+    assert.equal(search.mock.callCount(), 0);
+  });
+}
 
 /**
  * Step to a final state as the worker does: escalate an exhausted question while a tier remains,
