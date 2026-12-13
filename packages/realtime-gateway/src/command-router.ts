@@ -14,7 +14,7 @@
  * checks ownership and forwards when necessary.
  */
 
-import { GameAuthority, type ApplyResult, type Command } from './authority';
+import { GameAuthority, type ApplyOptions, type ApplyResult, type Command } from './authority';
 
 /**
  * Routes a game command to the owning node (local or forwarded).
@@ -40,5 +40,10 @@ export class LocalCommandRouter implements CommandRouter {
 
   route(gameId: string, userId: string, cmd: Command): Promise<ApplyResult> {
     return this.authority.apply(gameId, userId, cmd);
+  }
+
+  /** @internal Apply with explicit admission options for internal local notice routing. */
+  routeWithOptions(gameId: string, userId: string, cmd: Command, options?: ApplyOptions): Promise<ApplyResult> {
+    return this.authority.apply(gameId, userId, cmd, options);
   }
 }

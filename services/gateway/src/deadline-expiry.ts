@@ -10,9 +10,10 @@
  * loop, so it runs on every replica and holds no state a restart could lose.
  */
 
-import type { Command, CommandRouter, GameAuthority } from '@chess-platform/realtime-gateway';
+import { ADJUDICATION_ACTOR, type Command, type CommandRouter, type GameAuthority } from '@chess-platform/realtime-gateway';
 import type { Counter, Logger } from '@chess-platform/api';
 import type { DeadlineCandidate, DeadlineCandidateQuery, DeadlineCursor } from '@chess-platform/persistence/pg';
+import { routeAdjudicationNotice } from './command-forwarder.js';
 
 /** A queue of games by deadline, read one keyset page at a time. */
 export interface DeadlineQueue {
@@ -178,19 +179,38 @@ export interface RoutedExpiryOptions {
  * command claims again with a takeover reload, and a later join reloads from the log — so letting go
  * can delay a racing command but never lose one. A lease this replica already held, or a game someone
  * here is watching, is left exactly as it was.
+ *
+ * A caller may pass an `AbortSignal` to abandon the call before it routes. Normal expiry commands
+ * never interrupt an active router call; for `adjudicationChanged` notices, the internal signal is
+ * threaded so pre-dispatch/pre-admission cancellation or bounded remote expiry settlement can run.
  */
 export function routedExpiry(
   options: RoutedExpiryOptions,
   actor: string,
   command: Command,
-): (gameId: string) => Promise<void> {
+): (gameId: string, signal?: AbortSignal) => Promise<void> {
   const { authority, router, ownership, hasLocalSessions } = options;
-  return async (gameId) => {
+  const isAdjudicationNotice = actor === ADJUDICATION_ACTOR && command.kind === 'adjudicationChanged';
+  return async (gameId, signal) => {
+    signal?.throwIfAborted();
     const loadedForExpiry = !authority.has(gameId);
     const claimedForExpiry = ownership !== undefined && !ownership.holdsValidLease(gameId);
-    if (!(await authority.ensureLoaded(gameId))) return;
+    const loaded = await authority.ensureLoaded(gameId);
     try {
-      await router.route(gameId, actor, command);
+      signal?.throwIfAborted();
+    } catch (error) {
+      // Nothing was routed, so no lease was acquired here. Only a copy loaded for this cancelled
+      // call, still unwatched and now unowned, may be let go.
+      if (loaded && loadedForExpiry && !hasLocalSessions(gameId) && !ownership?.holdsValidLease(gameId)) {
+        authority.evict(gameId);
+      }
+      throw error;
+    }
+    if (!loaded) return;
+    try {
+      await (isAdjudicationNotice
+        ? routeAdjudicationNotice(router, gameId, actor, command, signal)
+        : router.route(gameId, actor, command));
     } finally {
       if (!hasLocalSessions(gameId)) {
         // Only the owner's own copy can show the ending; a lease is let go only once it does.

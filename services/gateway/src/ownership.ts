@@ -19,7 +19,12 @@ import type { Counter, Gauge, Histogram } from '@chess-platform/api';
 
 /** Result of an ownership claim attempt. */
 export type ClaimResult =
-  | { readonly owned: true; readonly nodeId: string }
+  | {
+    readonly owned: true;
+    readonly nodeId: string;
+    readonly acquiredNew?: boolean;
+    readonly ticket?: OwnershipTicket;
+  }
   | { readonly owned: false; readonly ownerNodeId: string };
 
 /** Process-local admission identity, not a durable PostgreSQL fencing token. */
@@ -38,6 +43,7 @@ export class OwnershipAttemptExpiredError extends Error {
 interface OwnershipLane {
   epoch: number;
   pending: number;
+  pendingClaims: number;
   tail: Promise<void>;
   renewal?: Promise<void>;
 }
@@ -77,6 +83,12 @@ export function ownerKey(gameId: string): string {
 /** Compare-and-delete: DEL only if the value equals this node. */
 const RELEASE_LUA = `
 if redis.call('GET', KEYS[1]) == ARGV[1] then
+  if KEYS[2] then
+    if redis.call('LLEN', KEYS[2]) > 0 then return -1 end
+    local now = redis.call('TIME')
+    local time = now[1] * 1000 + math.floor(now[2] / 1000)
+    if redis.call('ZCOUNT', KEYS[2] .. ':pending', '(' .. time, '+inf') > 0 then return -1 end
+  end
   return redis.call('DEL', KEYS[1])
 end
 return 0
@@ -114,7 +126,7 @@ export class OwnershipRegistry {
   private operationSequence = 0;
   private readonly operationLanes = new Map<string, OwnershipLane>();
   private renewalTimer: ReturnType<typeof setInterval> | undefined;
-  private onClaimed: ((gameId: string) => void) | undefined;
+  private onClaimed: ((gameId: string, restored?: boolean) => void) | undefined;
   private onReleased: ((gameId: string) => void) | undefined;
 
   constructor(opts: OwnershipRegistryOptions) {
@@ -182,7 +194,7 @@ export class OwnershipRegistry {
    * Used by the command router to start/stop the owner consumer loop.
    */
   setHooks(hooks: {
-    onClaimed?: (gameId: string) => void;
+    onClaimed?: (gameId: string, restored?: boolean) => void;
     onReleased?: (gameId: string) => void;
   }): void {
     this.onClaimed = hooks.onClaimed;
@@ -218,12 +230,17 @@ export class OwnershipRegistry {
     const assertCurrent = (): void => {
       if (lane.epoch !== epoch) throw new OwnershipAttemptExpiredError();
     };
-    return this.enqueueOperation(gameId, lane, async () => {
-      assertCurrent();
-      const result = await this.claimNow(gameId, assertCurrent);
-      assertCurrent();
-      return result;
-    });
+    lane.pendingClaims++;
+    try {
+      return await this.enqueueOperation(gameId, lane, async () => {
+        assertCurrent();
+        const result = await this.claimNow(gameId, assertCurrent);
+        assertCurrent();
+        return result;
+      });
+    } finally {
+      lane.pendingClaims--;
+    }
   }
 
   private async claimNow(gameId: string, assertCurrent: () => void): Promise<ClaimResult> {
@@ -232,19 +249,30 @@ export class OwnershipRegistry {
     if (!this.holdsValidLease(gameId)) this.invalidateTicket(gameId);
     const generation = this.claimGeneration.get(gameId);
     const startedAt = this.monotonicNow();
-    const markRenewed = (): void => this.markClaimed(gameId, {
+    const recordClaim = (newClaim: boolean): ClaimResult => {
+      const acquiredNew = this.markClaimed(gameId, { newClaim, startedAt });
+      const claimGeneration = this.claimGeneration.get(gameId);
+      const ticket = claimGeneration !== undefined
+        ? Object.freeze({ gameId, nodeId: this.nodeId, claimGeneration })
+        : undefined;
+      return {
+        owned: true,
+        nodeId: this.nodeId,
+        acquiredNew,
+        ...(ticket ? { ticket } : {}),
+      };
+    };
+    const markRenewed = (): ClaimResult => recordClaim(
       // Only the same still-valid generation observed at dispatch is continuous.
       // Another pending claim or expiry must establish a fresh identity and debt.
-      newClaim: this.claimGeneration.get(gameId) !== generation || !this.holdsValidLease(gameId),
-      startedAt,
-    });
+      this.claimGeneration.get(gameId) !== generation || !this.holdsValidLease(gameId),
+    );
     const key = ownerKey(gameId);
     // SET NX EX — atomic claim with a real key-level TTL.
     const set = await this.redis.set(key, this.nodeId, 'EX', this.leaseTtlSec, 'NX');
     assertCurrent();
     if (set === 'OK') {
-      this.markClaimed(gameId, { newClaim: true, startedAt });
-      return { owned: true, nodeId: this.nodeId };
+      return recordClaim(true);
     }
 
     // Another node owns it — or we already own it (SET NX fails if key exists).
@@ -259,8 +287,7 @@ export class OwnershipRegistry {
       // treat ourselves as the owner if that succeeded.
       if (await this.renewLease(gameId)) {
         assertCurrent();
-        markRenewed();
-        return { owned: true, nodeId: this.nodeId };
+        return markRenewed();
       }
       return { owned: false, ownerNodeId: (await this.redis.get(key)) ?? 'unknown' };
     }
@@ -269,8 +296,7 @@ export class OwnershipRegistry {
       const retry = await this.redis.set(key, this.nodeId, 'EX', this.leaseTtlSec, 'NX');
       assertCurrent();
       if (retry === 'OK') {
-        this.markClaimed(gameId, { newClaim: true, startedAt });
-        return { owned: true, nodeId: this.nodeId };
+        return recordClaim(true);
       }
       const retryOwner = await this.redis.get(key);
       assertCurrent();
@@ -279,8 +305,7 @@ export class OwnershipRegistry {
         // refreshed by the failed SET NX.
         if (await this.renewLease(gameId)) {
           assertCurrent();
-          markRenewed();
-          return { owned: true, nodeId: this.nodeId };
+          return markRenewed();
         }
         return { owned: false, ownerNodeId: (await this.redis.get(key)) ?? 'unknown' };
       }
@@ -295,7 +320,8 @@ export class OwnershipRegistry {
    * new identity even if the game never left `ownedGames`, so onClaimed records reload debt.
    * Only a continuously valid renewal preserves identity; this is not durable fencing.
    */
-  private markClaimed(gameId: string, { newClaim = false, startedAt }: { newClaim?: boolean; startedAt: number }): void {
+  private markClaimed(gameId: string, { newClaim = false, startedAt, restored = false }: { newClaim?: boolean; startedAt: number; restored?: boolean }): boolean {
+    this.uncertainRelease.delete(gameId);
     const wasNew = newClaim || !this.ownedGames.has(gameId) || !this.claimGeneration.has(gameId);
     this.ownedGames.add(gameId);
     // Record monotonic instant (performance.now()) when the lease expires in Redis.
@@ -306,8 +332,9 @@ export class OwnershipRegistry {
       this.claimGeneration.set(gameId, ++this.claimSequence);
       this.claimsCounter?.inc();
       this.ownedGamesGauge?.set(this.ownedGames.size);
-      this.onClaimed?.(gameId);
+      this.onClaimed?.(gameId, restored);
     }
+    return wasNew;
   }
 
   /**
@@ -322,6 +349,7 @@ export class OwnershipRegistry {
    * turns false automatically as the lease ages out — closing the fast path and failing closed.
    */
   holdsValidLease(gameId: string): boolean {
+    if (this.checkingRelease.has(gameId) || this.uncertainRelease.has(gameId)) return false;
     if (!this.ownedGames.has(gameId)) return false;
     const expiresAt = this.leaseExpiryMs.get(gameId);
     if (expiresAt === undefined) return false;
@@ -388,6 +416,80 @@ export class OwnershipRegistry {
     return owner === this.nodeId;
   }
 
+  /** Whether another claim operation is queued or in-flight for `gameId`. */
+  hasPendingClaims(gameId: string): boolean {
+    const lane = this.operationLanes.get(gameId);
+    return lane !== undefined && lane.pendingClaims > 0;
+  }
+
+  private readonly checkingRelease = new Set<string>();
+  private readonly uncertainRelease = new Set<string>();
+
+  /** Called before a popped envelope captures its admission identity. */
+  async prepareForwardedAdmission(gameId: string): Promise<void> {
+    const lane = this.operationLanes.get(gameId);
+    if (lane && this.checkingRelease.has(gameId)) await lane.tail;
+    if (!this.uncertainRelease.has(gameId)) return;
+    // Never execute on an ambiguous lease. Only restore a still-owned key.
+    const current = this.operationLane(gameId);
+    const epoch = current.epoch;
+    await this.enqueueOperation(gameId, current, async () => {
+      if (current.epoch !== epoch || !this.uncertainRelease.has(gameId)) return;
+      const startedAt = this.monotonicNow();
+      const ours = await this.renewLease(gameId);
+      if (current.epoch !== epoch || !this.uncertainRelease.has(gameId)) return;
+      if (ours) this.markClaimed(gameId, { startedAt, newClaim: true, restored: true });
+      else this.forgetClaim(gameId);
+    });
+  }
+
+  private matchesActiveClaim(ticket: OwnershipTicket): boolean {
+    return ticket.nodeId === this.nodeId &&
+      this.ownedGames.has(ticket.gameId) &&
+      this.claimGeneration.get(ticket.gameId) === ticket.claimGeneration;
+  }
+
+  /**
+   * Release ownership only if `ticket` is still the active local claim identity and
+   * no concurrent claim is queued or in-flight for the same game.
+   */
+  async releaseIfCurrent(ticket: OwnershipTicket, queueKey?: string, stillIdle?: () => boolean): Promise<boolean> {
+    const lane = this.operationLanes.get(ticket.gameId);
+    if (lane && lane.pendingClaims > 0) return false;
+    if (!this.matchesActiveClaim(ticket)) return false;
+    const targetLane = this.operationLane(ticket.gameId);
+    if (queueKey !== undefined) {
+      const { gameId } = ticket;
+      if (this.checkingRelease.has(gameId)) return false;
+      // Fence local fast paths while Redis decides. A claim arriving meanwhile
+      // waits behind this operation and sees either the retained or a fresh lease.
+      return this.enqueueOperation(gameId, targetLane, async () => {
+        // A local handler can arrive while an earlier renewal holds the lane.
+        if (!this.matchesActiveClaim(ticket) || targetLane.pendingClaims > 0 || stillIdle?.() === false) return false;
+        this.checkingRelease.add(gameId);
+        try {
+          const result = await this.redis.eval(RELEASE_LUA, 2, ownerKey(gameId), queueKey, this.nodeId);
+          if (Number(result) === -1) return false;
+          if (this.matchesActiveClaim(ticket)) this.forgetClaim(gameId);
+          return true;
+        } catch (error) {
+          // Redis may have rejected the script before deleting the key. Keep
+          // servicing the queue, with admission fenced until ownership is proven.
+          if (this.matchesActiveClaim(ticket)) this.uncertainRelease.add(gameId);
+          throw error;
+        } finally {
+          this.checkingRelease.delete(gameId);
+        }
+      });
+    }
+    targetLane.epoch = ++this.operationSequence;
+    this.forgetClaim(ticket.gameId);
+    await this.enqueueOperation(ticket.gameId, targetLane, async () => {
+      await this.redis.eval(RELEASE_LUA, 1, ownerKey(ticket.gameId), this.nodeId);
+    });
+    return true;
+  }
+
   /**
    * Release ownership of `gameId`. Compare-and-delete so we never delete
    * another node's claim. Called during graceful shutdown.
@@ -406,7 +508,7 @@ export class OwnershipRegistry {
   private operationLane(gameId: string): OwnershipLane {
     let lane = this.operationLanes.get(gameId);
     if (!lane) {
-      lane = { epoch: ++this.operationSequence, pending: 0, tail: Promise.resolve() };
+      lane = { epoch: ++this.operationSequence, pending: 0, pendingClaims: 0, tail: Promise.resolve() };
       this.operationLanes.set(gameId, lane);
     }
     return lane;
@@ -424,6 +526,7 @@ export class OwnershipRegistry {
   }
 
   private forgetClaim(gameId: string): void {
+    this.uncertainRelease.delete(gameId);
     this.invalidateTicket(gameId);
     if (this.ownedGames.delete(gameId)) {
       this.releasesCounter?.inc();
@@ -497,6 +600,9 @@ export class OwnershipRegistry {
   }
 
   private async renewOwnedGame(gameId: string, lane: OwnershipLane, epoch: number): Promise<void> {
+    // A failed conditional release must never become a perpetual renewal.
+    // The idle consumer retries cleanup, or a forwarded command revalidates.
+    if (this.uncertainRelease.has(gameId)) return;
     if (!this.holdsValidLease(gameId)) this.invalidateTicket(gameId);
     const generation = this.claimGeneration.get(gameId);
     const startedAt = this.monotonicNow();

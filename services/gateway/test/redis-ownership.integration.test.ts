@@ -26,7 +26,7 @@ import {
 import { OwnershipRegistry, ownerKey } from '../src/ownership.js';
 import { OwnerCommandConsumer, RedisCommandRouter } from '../src/command-forwarder.js';
 import { CommandOutcomeUnknownError } from '@chess-platform/realtime-gateway';
-import { ENQUEUE_REQUEST, REQUEST_RETENTION_MS, requestKey } from '../src/forwarded-request.js';
+import { ENQUEUE_REQUEST, SETTLE_REQUEST, REQUEST_RETENTION_MS, requestKey } from '../src/forwarded-request.js';
 
 const REDIS_URL = process.env['REDIS_URL'];
 const TC: TimeControl = { initialMs: 300_000, incrementMs: 3_000, delayMs: 0, kind: 'increment' };
@@ -394,6 +394,45 @@ describeOrSkip('real Redis: graceful release allows immediate re-claim', async (
       await redisA.quit().catch(() => undefined);
       await redisB.quit().catch(() => undefined);
       await redis.del(ownerKey(gameId));
+    }
+  });
+});
+
+describeOrSkip('real Redis: conditional notice release keeps queued commands and deletes only an idle lease', async () => {
+  await withRedis(async redis => {
+    const gameId = `g-${randomUUID()}`;
+    const queue = `game:cmd:v2:${gameId}`;
+    const nodeId = `node-${randomUUID()}`;
+    const conn = redis.duplicate();
+    await conn.connect().catch(() => undefined);
+    const node = makeNode({ redis: conn, nodeId, store: new InMemoryEventLog(), leaseTtlSec: 10 });
+    try {
+      const claim = await node.registry.claim(gameId);
+      assert.ok(claim.owned && claim.ticket);
+      node.consumer.stopConsumer(gameId);
+      await redis.rpush(queue, 'player');
+      assert.equal(await node.registry.releaseIfCurrent(claim.ticket, queue), false);
+      assert.equal(node.registry.isTicketCurrent(claim.ticket), true);
+      assert.equal(await redis.get(ownerKey(gameId)), nodeId);
+      assert.equal(await redis.lpop(queue), 'player');
+      const popped = requestKey(randomUUID());
+      assert.equal(await redis.eval(ENQUEUE_REQUEST, 3, popped, queue, ownerKey(gameId),
+        'popped', 5000, REQUEST_RETENTION_MS), 1);
+      assert.deepEqual(await redis.blpop(queue, 1), [queue, 'popped']);
+      assert.equal(await node.registry.releaseIfCurrent(claim.ticket, queue), false);
+      assert.equal(await redis.eval(SETTLE_REQUEST, 2, popped, queue, 'popped'), 'expired');
+      await redis.del(popped);
+      assert.equal(await node.registry.releaseIfCurrent(claim.ticket, queue), true);
+      assert.equal(node.registry.holdsValidLease(gameId), false);
+      assert.equal(await redis.get(ownerKey(gameId)), null);
+      const key = requestKey(randomUUID());
+      assert.equal(await redis.eval(ENQUEUE_REQUEST, 3, key, queue, ownerKey(gameId),
+        'not-dispatched', 1000, REQUEST_RETENTION_MS), -1);
+      assert.equal(await redis.exists(key, queue), 0);
+    } finally {
+      await shutdown(node);
+      await conn.quit().catch(() => undefined);
+      await redis.del(ownerKey(gameId), queue);
     }
   });
 });

@@ -59,6 +59,48 @@ interface RoomEntry {
   readonly room: Room;
   readonly unsubscribe: Unsubscribe;
   lastFullStateRevision?: number;
+  /**
+   * Non-state broadcast keys (`move`, `ready`, `ended`) already delivered to this room. An
+   * authority takeover replays the durable suffix, so a frame this room already received live
+   * or during an initial join flush can arrive again. Keys are per-message (kind, revision,
+   * and message-specific identity such as ply, ready seat flags, or ending outcome), not a
+   * high-water mark: unseen historical frames in a gap, distinct ready actors, and different
+   * message kinds sharing a revision still fan out.
+   */
+  seenBroadcastKeys?: Set<string>;
+}
+
+interface JoinBufferEntry {
+  push(msg: ServerMessage): void;
+}
+
+interface MemberJoinFilter {
+  readonly flushedKeys: Set<string>;
+  lastFlushedStateRevision?: number;
+}
+
+function createFilteredMemberConnection(conn: Connection, filter: MemberJoinFilter): Connection {
+  return {
+    id: conn.id,
+    send: (msg: ServerMessage) => {
+      if (isStateMessage(msg)) {
+        const rev = revisionOf(msg);
+        if (rev !== undefined && filter.lastFlushedStateRevision !== undefined) {
+          if (rev <= filter.lastFlushedStateRevision) return;
+          filter.lastFlushedStateRevision = undefined;
+        }
+      } else {
+        const key = broadcastDedupKey(msg);
+        if (key !== null && filter.flushedKeys.delete(key)) {
+          return;
+        }
+      }
+      conn.send(msg);
+    },
+    onMessage: (handler) => conn.onMessage(handler),
+    onClose: (handler) => conn.onClose(handler),
+    close: (code, reason) => conn.close(code, reason),
+  };
 }
 
 /** How many times a join's readiness is routed before the failure is reported to the client. */
@@ -76,19 +118,50 @@ const SIMPLE_TO_COMMAND: Record<SimpleCommandMessage['t'], Command['kind']> = {
   abort: 'abort',
 };
 
+function revisionOf(msg: ServerMessage): number | undefined {
+  if (isStateMessage(msg)) {
+    const rev = msg.state?.stateRevision;
+    return typeof rev === 'number' && Number.isFinite(rev) ? rev : undefined;
+  }
+  if ('stateRevision' in msg && typeof msg.stateRevision === 'number' && Number.isFinite(msg.stateRevision)) {
+    return msg.stateRevision;
+  }
+  return undefined;
+}
+
 /** Returns true if a buffered message was published after the snapshot's stateRevision or carries no revision. */
 function isNewerThanSnapshot(msg: ServerMessage, snapshotRevision: number): boolean {
-  if (msg.t === 'state') {
-    return msg.state.stateRevision > snapshotRevision;
-  }
-  if ('stateRevision' in msg && typeof msg.stateRevision === 'number') {
-    return msg.stateRevision > snapshotRevision;
-  }
-  return true;
+  const rev = revisionOf(msg);
+  return rev === undefined ? true : rev > snapshotRevision;
 }
 
 function isStateMessage(msg: unknown): msg is StateMessage {
   return typeof msg === 'object' && msg !== null && (msg as { t?: unknown }).t === 'state';
+}
+
+/**
+ * Per-message deduplication key for non-`state` room broadcasts (`move`, `ready`, `ended`).
+ * A stamped move upgrades a legacy move at the same ply. Revision-aware clients
+ * ignore the legacy frame. `ready` and `ended` include `stateRevision` when present and
+ * keep distinct ready seat states and terminal outcomes separate.
+ */
+function broadcastDedupKey(msg: ServerMessage): string | null {
+  if (msg.t === 'move') {
+    return revisionOf(msg) === undefined ? `legacy-move:${msg.ply}` : `move:${msg.ply}`;
+  }
+  const rev = revisionOf(msg);
+  const revTag = rev !== undefined ? String(rev) : 'legacy';
+  switch (msg.t) {
+    case 'ready': {
+      const w = msg.ready?.w ? 1 : 0;
+      const b = msg.ready?.b ? 1 : 0;
+      return `ready:${revTag}:${w}:${b}`;
+    }
+    case 'ended':
+      return `ended:${revTag}:${msg.result}:${msg.termination}:${msg.winner ?? 'null'}`;
+    default:
+      return null;
+  }
 }
 
 /** Optional host hooks for Redis subscription health (diagnostics only; never delivery). */
@@ -106,8 +179,9 @@ export class RealtimeGateway {
   private readonly sessions = new Map<string, Session>();
   private readonly rooms = new Map<string, RoomEntry>();
   private readonly loadedGames = new Set<string>();
-  private readonly joinBuffers = new Map<string, Set<ServerMessage[]>>();
+  private readonly joinBuffers = new Map<string, Set<JoinBufferEntry>>();
   private readonly observedRevision = new Map<string, number>();
+  private readonly observedAdjudications = new Set<string>();
   private readonly stateRefreshes = new Map<string, { again: boolean }>();
   private readonly unconfirmedSubscriptionsSet = new Set<string>();
   /**
@@ -158,7 +232,7 @@ export class RealtimeGateway {
   }
 
   /** Games with a room or a pending join buffer on this node. */
-  private localGameIds(): Set<string> {
+  localGameIds(): Set<string> {
     const ids = new Set(this.rooms.keys());
     for (const [gameId, buffers] of this.joinBuffers) {
       if (buffers.size > 0) ids.add(gameId);
@@ -244,6 +318,14 @@ export class RealtimeGateway {
     return this.observedRevision.get(gameId);
   }
 
+  /**
+   * Games with active local rooms observed in proving or stopped adjudication states.
+   * Ephemeral hint for recovery passes; cleared when room closes or adjudication releases.
+   */
+  watchedAdjudicatingGames(): string[] {
+    return [...this.observedAdjudications];
+  }
+
   private onMessage(session: Session, msg: ClientMessage): void {
     switch (msg.t) {
       case 'join':
@@ -288,16 +370,49 @@ export class RealtimeGateway {
       session.joinBuffers.delete(gameId);
     }
     const buffered: ServerMessage[] = [];
-    const unsubscribe = this.pubsub.subscribe(gameChannel(gameId), (msg) => {
-      this.observe(gameId, msg);
+    const seenKeys = new Set<string>();
+    let lastBufferedStateRevision: number | undefined;
+
+    const push = (msg: ServerMessage, fromPubSub: boolean): void => {
+      if (isStateMessage(msg)) {
+        const rev = revisionOf(msg);
+        if (rev !== undefined) {
+          const currentRev = this.observedRevision.get(gameId);
+          if (currentRev !== undefined && rev < currentRev) {
+            return;
+          }
+          if (lastBufferedStateRevision !== undefined && rev <= lastBufferedStateRevision) {
+            return;
+          }
+          lastBufferedStateRevision = rev;
+        }
+      } else {
+        const key = broadcastDedupKey(msg);
+        if (key !== null) {
+          if (seenKeys.has(key)) return;
+          if (msg.t === 'move' && revisionOf(msg) !== undefined) seenKeys.add(`legacy-move:${msg.ply}`);
+          seenKeys.add(key);
+        }
+      }
+      if (fromPubSub) {
+        this.observe(gameId, msg);
+      }
       buffered.push(msg);
+    };
+
+    const bufferEntry: JoinBufferEntry = {
+      push: (msg) => push(msg, false),
+    };
+
+    const unsubscribe = this.pubsub.subscribe(gameChannel(gameId), (msg) => {
+      push(msg, true);
     });
     let set = this.joinBuffers.get(gameId);
     if (!set) {
       set = new Set();
       this.joinBuffers.set(gameId, set);
     }
-    set.add(buffered);
+    set.add(bufferEntry);
 
     let stopped = false;
     const stop = (): void => {
@@ -306,11 +421,12 @@ export class RealtimeGateway {
       unsubscribe();
       const currentSet = this.joinBuffers.get(gameId);
       if (currentSet) {
-        currentSet.delete(buffered);
+        currentSet.delete(bufferEntry);
         if (currentSet.size === 0) {
           this.joinBuffers.delete(gameId);
           if (!this.rooms.has(gameId)) {
             this.observedRevision.delete(gameId);
+            this.observedAdjudications.delete(gameId);
             this.unconfirmedSubscriptionsSet.delete(gameId);
           }
         }
@@ -466,17 +582,59 @@ export class RealtimeGateway {
     const role: Role = color === 'w' ? 'white' : color === 'b' ? 'black' : 'spectator';
 
     const entry = this.ensureRoom(gameId);
-    entry.room.add(session.conn, userId, role);
+    const memberFilter: MemberJoinFilter = {
+      flushedKeys: new Set<string>(),
+    };
+    entry.room.add(createFilteredMemberConnection(session.conn, memberFilter), userId, role);
     const pending = takeBuffer();
 
     session.games.set(gameId, { userId, role, lastSeq: 0 });
 
     session.conn.send({ t: 'joined', gameId, role, state });
     this.observe(gameId, { t: 'state', gameId, state });
+    const seenKeys = new Set<string>();
+    let lastFlushedStateRevision: number | undefined;
+    let maxFlushedRevision = state.stateRevision;
+    const stampedPlies = new Set(pending.flatMap(msg =>
+      msg.t === 'move' && revisionOf(msg) !== undefined ? [msg.ply] : []));
     for (const msg of pending) {
-      if (isNewerThanSnapshot(msg, state.stateRevision)) {
-        session.conn.send(msg);
+      if (msg.t === 'move' && revisionOf(msg) === undefined && stampedPlies.has(msg.ply)) continue;
+      if (msg.t === 'move' && revisionOf(msg) !== undefined) {
+        memberFilter.flushedKeys.add(`legacy-move:${msg.ply}`);
       }
+      if (!isNewerThanSnapshot(msg, state.stateRevision)) {
+        // A non-state frame buffered for this joiner is already covered by `joined`;
+        // track it per-member only so an immediate post-join takeover does not re-send it
+        // to this member, without suppressing delivery to existing peers in the room.
+        const key = broadcastDedupKey(msg);
+        if (key !== null) {
+          memberFilter.flushedKeys.add(key);
+        }
+        continue;
+      }
+      if (isStateMessage(msg)) {
+        const rev = revisionOf(msg);
+        if (rev !== undefined) {
+          if (rev < maxFlushedRevision) continue;
+          if (lastFlushedStateRevision !== undefined && rev <= lastFlushedStateRevision) continue;
+          lastFlushedStateRevision = rev;
+          maxFlushedRevision = Math.max(maxFlushedRevision, rev);
+          memberFilter.lastFlushedStateRevision = Math.max(memberFilter.lastFlushedStateRevision ?? -1, rev);
+        }
+        session.conn.send(msg);
+        continue;
+      }
+      const key = broadcastDedupKey(msg);
+      if (key !== null) {
+        if (seenKeys.has(key)) continue;
+        seenKeys.add(key);
+        memberFilter.flushedKeys.add(key);
+      }
+      const rev = revisionOf(msg);
+      if (rev !== undefined) {
+        maxFlushedRevision = Math.max(maxFlushedRevision, rev);
+      }
+      session.conn.send(msg);
     }
     entry.room.broadcastPresence();
     if (color !== null) this.commitReadiness(session, gameId, userId, color, state);
@@ -633,6 +791,7 @@ export class RealtimeGateway {
         const buffers = this.joinBuffers.get(gameId);
         if (!buffers || buffers.size === 0) {
           this.observedRevision.delete(gameId);
+          this.observedAdjudications.delete(gameId);
           this.unconfirmedSubscriptionsSet.delete(gameId);
         }
       } else {
@@ -654,15 +813,33 @@ export class RealtimeGateway {
     unsub = this.pubsub.subscribe(gameChannel(gameId), (rawMsg) => {
       const msg = rawMsg;
       if (isStateMessage(msg)) {
-        const currentRev = this.observedRevision.get(gameId);
-        if (currentRev !== undefined && msg.state.stateRevision < currentRev) {
-          return;
+        const rev = revisionOf(msg);
+        if (rev !== undefined) {
+          const currentRev = this.observedRevision.get(gameId);
+          if (currentRev !== undefined && rev < currentRev) {
+            return;
+          }
+          if (roomEntry.lastFullStateRevision !== undefined && rev <= roomEntry.lastFullStateRevision) {
+            return;
+          }
+          if (room.size > 0) {
+            roomEntry.lastFullStateRevision = Math.max(roomEntry.lastFullStateRevision ?? -1, rev);
+          }
         }
-        if (roomEntry.lastFullStateRevision !== undefined && msg.state.stateRevision <= roomEntry.lastFullStateRevision) {
-          return;
-        }
-        if (room.size > 0) {
-          roomEntry.lastFullStateRevision = Math.max(roomEntry.lastFullStateRevision ?? -1, msg.state.stateRevision);
+      } else {
+        const key = broadcastDedupKey(msg);
+        if (key !== null) {
+          // A takeover reload replays the durable suffix through this same channel. Skip any
+          // move/ready/ended message this room already delivered (live or on initial join flush);
+          // unseen historical frames in a gap, distinct ready actors, and different message kinds
+          // sharing a revision still fan out.
+          if (roomEntry.seenBroadcastKeys?.has(key)) return;
+          if (room.size > 0) {
+            (roomEntry.seenBroadcastKeys ??= new Set<string>()).add(key);
+            if (msg.t === 'move' && revisionOf(msg) !== undefined) {
+              roomEntry.seenBroadcastKeys.add(`legacy-move:${msg.ply}`);
+            }
+          }
         }
       }
       this.observe(gameId, msg);
@@ -681,13 +858,29 @@ export class RealtimeGateway {
     }
     if (rev !== undefined) {
       const current = this.observedRevision.get(gameId);
-      if (current === undefined || rev > current) {
-        this.observedRevision.set(gameId, rev);
+      if (current === undefined || rev >= current) {
+        if (current === undefined || rev > current) {
+          this.observedRevision.set(gameId, rev);
+        }
+        this.updateObservedAdjudication(gameId, msg);
       }
     }
   }
 
-  private sendStateToRoom(gameId: string, state: StateView): void {
+  private updateObservedAdjudication(gameId: string, msg: ServerMessage): void {
+    if (msg.t === 'state') {
+      if (msg.state.adjudication === 'proving' || msg.state.adjudication === 'stopped') {
+        this.observedAdjudications.add(gameId);
+      } else {
+        this.observedAdjudications.delete(gameId);
+      }
+    } else if (msg.t === 'ended') {
+      this.observedAdjudications.delete(gameId);
+    }
+  }
+
+  /** Send authoritative state to the local room and any pending join buffers. */
+  sendStateToRoom(gameId: string, state: StateView): void {
     const highest = this.observedRevision.get(gameId) ?? -1;
     if (state.stateRevision >= highest) {
       this.deliverState(gameId, state);
