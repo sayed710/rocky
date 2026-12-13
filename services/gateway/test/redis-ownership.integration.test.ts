@@ -26,7 +26,7 @@ import {
 import { OwnershipRegistry, ownerKey } from '../src/ownership.js';
 import { OwnerCommandConsumer, RedisCommandRouter } from '../src/command-forwarder.js';
 import { CommandOutcomeUnknownError } from '@chess-platform/realtime-gateway';
-import { ENQUEUE_REQUEST, REQUEST_RETENTION_MS, requestKey } from '../src/forwarded-request.js';
+import { ENQUEUE_REQUEST, SETTLE_REQUEST, REQUEST_RETENTION_MS, requestKey } from '../src/forwarded-request.js';
 
 const REDIS_URL = process.env['REDIS_URL'];
 const TC: TimeControl = { initialMs: 300_000, incrementMs: 3_000, delayMs: 0, kind: 'increment' };
@@ -415,6 +415,13 @@ describeOrSkip('real Redis: conditional notice release keeps queued commands and
       assert.equal(node.registry.isTicketCurrent(claim.ticket), true);
       assert.equal(await redis.get(ownerKey(gameId)), nodeId);
       assert.equal(await redis.lpop(queue), 'player');
+      const popped = requestKey(randomUUID());
+      assert.equal(await redis.eval(ENQUEUE_REQUEST, 3, popped, queue, ownerKey(gameId),
+        'popped', 5000, REQUEST_RETENTION_MS), 1);
+      assert.deepEqual(await redis.blpop(queue, 1), [queue, 'popped']);
+      assert.equal(await node.registry.releaseIfCurrent(claim.ticket, queue), false);
+      assert.equal(await redis.eval(SETTLE_REQUEST, 2, popped, queue, 'popped'), 'expired');
+      await redis.del(popped);
       assert.equal(await node.registry.releaseIfCurrent(claim.ticket, queue), true);
       assert.equal(node.registry.holdsValidLease(gameId), false);
       assert.equal(await redis.get(ownerKey(gameId)), null);
