@@ -265,7 +265,10 @@ soakTest('adjudicated play under load survives worker death, lost replies and an
         },
       };
 
-      const verifyRecoverySnapshot = async (gameId: string, state: StateView): Promise<void> => {
+      const observeAndVerifyRecovery = async (gameId: string, state: StateView): Promise<void> => {
+        // Attribute the first observation synchronously. A prefix mismatch
+        // fails the workload before play or reporting can use this sample.
+        tracker.onRecoveryResponse(gameId, state.ply, performance.now(), state.moves);
         assert.ok(
           Number.isSafeInteger(state.stateRevision) && state.stateRevision >= 0,
           `recovery stateRevision must be a non-negative safe integer for game ${gameId}`,
@@ -644,7 +647,8 @@ soakTest('adjudicated play under load survives worker death, lost replies and an
       const play = async (g: SoakGame) => {
         const gameSeed = deriveGameSeed(SOAK_SEED, g.index);
         let attempt = 0;
-        for (let ply = 0; ply < PLIES; ply++) {
+        let ply = 0;
+        while (ply < PLIES) {
           if (!running) return;
           const thinkRnd = createPrng((gameSeed + ply * 101) >>> 0);
           await sleep(THINK_MS * (0.5 + thinkRnd()));
@@ -652,7 +656,6 @@ soakTest('adjudicated play under load survives worker death, lost replies and an
 
           if (replicas[g.owner]!.getStats().disposed) {
             await sleep(10);
-            ply--;
             continue;
           }
           let owner = replicas[g.owner]!.authority;
@@ -662,7 +665,6 @@ soakTest('adjudicated play under load survives worker death, lost replies and an
           } catch {
             if (replicas[g.owner]!.getStats().disposed) {
               await sleep(10);
-              ply--;
               continue;
             }
             owner = replicas[g.owner]!.authority;
@@ -671,22 +673,24 @@ soakTest('adjudicated play under load survives worker death, lost replies and an
           }
           if (state.ply > tracker.getObservedMoveCount(g.id)) {
             const recovery = await owner.readRecovery(g.id, 0);
-            tracker.onRecoveryResponse(g.id, recovery.state.ply, performance.now(), recovery.state.moves);
+            await observeAndVerifyRecovery(g.id, recovery.state);
             state = recovery.state;
           }
-          if (state.status.over) {
+          if (state.ply >= PLIES || state.status.over) {
             return;
           }
           if (state.adjudication === 'proving') {
-            ply--;
             continue;
           }
           const legal = Object.entries(state.legalMoves).flatMap(([from, tos]) => tos.map((to) => `${from}${to}`));
           if (legal.length === 0) {
-            ply--;
             continue;
           }
           const basePly = state.ply;
+          // A lost acknowledgment may still advance the game. Retry seeds
+          // belong to one durable ply, never the next position.
+          if (basePly !== ply) attempt = 0;
+          ply = basePly;
           tracker.setGameBasePly(g.id, basePly);
           const moveChoiceRnd = derivePlyMovePrng(gameSeed, basePly, attempt);
           const uci = selectSeededMoveUci(() => Position.fromFen(state.fen, state.variant), legal, moveChoiceRnd);
@@ -710,6 +714,7 @@ soakTest('adjudicated play under load survives worker death, lost replies and an
               );
             }
             routeSuccessReturns++;
+            ply = basePly + 1;
             attempt = 0;
           } catch (err: unknown) {
             if (routeCorr.injected?.routeOutcome === 'unexpected_success') {
@@ -733,7 +738,6 @@ soakTest('adjudicated play under load survives worker death, lost replies and an
             }
             refused++;
             tracker.onMoveFailed(g.id, basePly, isAmbiguous ? 'ambiguous_commit' : 'definite_failure', uci);
-            ply--;
             attempt++;
             if (refused > GAMES * PLIES * 4) throw new Error('too many refusals');
           }
@@ -1101,8 +1105,7 @@ soakTest('adjudicated play under load survives worker death, lost replies and an
           for (const g of games.filter((x) => x.owner === 0)) {
             await replacement.authority.ensureLoaded(g.id);
             const recovery = await replacement.authority.readRecovery(g.id, 0);
-            await verifyRecoverySnapshot(g.id, recovery.state);
-            tracker.onRecoveryResponse(g.id, recovery.state.ply, performance.now(), recovery.state.moves);
+            await observeAndVerifyRecovery(g.id, recovery.state);
           }
           replacement.worker.start();
           replacement.resync.start();
@@ -1208,8 +1211,7 @@ soakTest('adjudicated play under load survives worker death, lost replies and an
         }
         if (view.ply > tracker.getObservedMoveCount(g.id)) {
           const recovery = await owner.readRecovery(g.id, 0);
-          await verifyRecoverySnapshot(g.id, recovery.state);
-          tracker.onRecoveryResponse(g.id, recovery.state.ply, performance.now(), recovery.state.moves);
+          await observeAndVerifyRecovery(g.id, recovery.state);
         }
       }
 
@@ -1273,6 +1275,7 @@ soakTest('adjudicated play under load survives worker death, lost replies and an
         const moveEventsCount = moveEvents.length;
         totalDurableMoves += moveEventsCount;
         totalActualPlies += replayed.ply;
+        assert.ok(replayed.ply <= PLIES, 'durable game exceeded configured plies');
         if (replayed.ply < PLIES) earlyEndings++;
 
         const observedMoves = tracker.getObservedMovesForGame(g.id);

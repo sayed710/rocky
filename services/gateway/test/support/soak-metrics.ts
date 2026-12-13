@@ -1127,7 +1127,8 @@ export class SoakMetricsTracker {
           settledSample.provingWallMs = updatedProvingWall;
           settledSample.evidence.provingWallMs = updatedProvingWall;
 
-          const lifecycleEndMs = settledSample.evidence.releaseCommittedAtMs ?? settledSample.evidence.settleCommittedAtMs;
+          const lifecycleEndMs = Math.max(settledSample.evidence.releaseCommittedAtMs ?? 0,
+            settledSample.evidence.settleCommittedAtMs ?? 0);
           if (lifecycleEndMs !== undefined) {
             const updatedLifecycleWall = +(
               Math.max(settledSample.lifecycleWallMs, lifecycleEndMs - boundStartMs).toFixed(1)
@@ -1276,9 +1277,9 @@ export class SoakMetricsTracker {
   recordSettleAttempt(operationId: string, durationMs: number): void {
     const now = performance.now();
     const op = this.#activeOps.get(operationId);
-    const basePly = op ? op.basePly : 0;
-    const bucket = plyBucket(basePly);
-    this.#settleDurationsByBucket.get(bucket)!.record(durationMs);
+    const basePly = op?.basePly ?? this.#completedSamples.get(operationId)?.basePly
+      ?? this.#settledAwaitingRelease.get(operationId)?.basePly;
+    if (basePly !== undefined) this.#settleDurationsByBucket.get(plyBucket(basePly))!.record(durationMs);
     this.#getStoreMetric('settleAdjudication').record(durationMs);
     if (op) {
       if (op.firstSettleAttemptAtMs === undefined) {
@@ -1354,6 +1355,8 @@ export class SoakMetricsTracker {
         settleAttempts: op.settleAttempts,
         settleDbWallMs: +(op.settleDbWallMs.toFixed(1)),
         settleCommittedAtMs: +(endMs.toFixed(1)),
+        releaseCommittedAtMs: op.releaseCommittedAtMs,
+        releaseDurationMs: op.releaseDurationMs,
         lifecycleWallMs: roundedLifecycleWall,
         totalWallMs: roundedLifecycleWall,
       },
@@ -1371,7 +1374,7 @@ export class SoakMetricsTracker {
       const oldest = this.#settledAwaitingRelease.keys().next().value;
       if (oldest) this.#settledAwaitingRelease.delete(oldest);
     }
-    this.#settledAwaitingRelease.set(operationId, tailSample);
+    if (op.releaseCommittedAtMs === undefined) this.#settledAwaitingRelease.set(operationId, tailSample);
     if (this.#completedSamples.size >= 256) {
       const oldestSample = this.#completedSamples.keys().next().value;
       if (oldestSample) this.#completedSamples.delete(oldestSample);
@@ -1391,7 +1394,14 @@ export class SoakMetricsTracker {
   recordReleaseCommitted(stopOperationId: string, durationMs: number): void {
     const now = performance.now();
     const tailSample = this.#settledAwaitingRelease.get(stopOperationId) ?? this.#completedSamples.get(stopOperationId);
-    if (tailSample) {
+    // The other replica may see a committed stop before the settling caller
+    // gets its reply. Keep only the first receipt for each operation.
+    const active = this.#activeOps.get(stopOperationId);
+    if (active && active.releaseCommittedAtMs === undefined) {
+      active.releaseCommittedAtMs = +now.toFixed(1);
+      active.releaseDurationMs = +durationMs.toFixed(1);
+    }
+    if (tailSample && tailSample.evidence.releaseCommittedAtMs === undefined) {
       const releaseDuration = +(durationMs.toFixed(1));
       const releaseCommittedAt = +(now.toFixed(1));
       const updatedLifecycleWall = +(

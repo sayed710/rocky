@@ -4509,3 +4509,23 @@ test('finalizeSoakOutcome composed with outer attachTeardownCause keeps original
   assert.ok(simpleCause.errors[0] instanceof SoakTeardownError);
   assert.equal(simpleCause.errors[1], fixtureTeardownErr);
 });
+
+test('first release survives reply reordering and late attempts retain their ply', () => {
+  for (const early of [true, false]) {
+    const t = new SoakMetricsTracker(5);
+    t.recordStartAdmitted('game', 'op', 45, 2);
+    t.recordSettleAttempt('op', 3);
+    if (early) t.recordReleaseCommitted('op', 4);
+    t.recordSettlementCommitted('op');
+    if (!early) t.recordReleaseCommitted('op', 4);
+    const sample = t.getTopLifecycleWall()[0]!;
+    assert.equal(sample.evidence.releaseDurationMs, 4);
+    const first = { ...sample.evidence };
+    t.recordReleaseCommitted('op', 20);
+    assert.deepEqual(sample.evidence, first);
+    t.recordSettleAttempt('op', 5);
+    const costs = t.getValidationCostByPly();
+    assert.equal(costs['40-79'].settleAdjudication.n, 2);
+    assert.equal(costs['0-39'].settleAdjudication.n, 0);
+  }
+});

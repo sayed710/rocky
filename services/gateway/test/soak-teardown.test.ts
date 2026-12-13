@@ -486,3 +486,19 @@ test('late events after finalizeSoakOutcome, synchronous release errors, default
     process.off('warning', onWarning);
   }
 });
+
+test('synchronous disposal failures do not prevent draining other replicas', async () => {
+  const failure = new Error('sync');
+  let drained = false;
+  const result = await disposeReplicasBounded([
+    { slotIndex: 0, executorId: 'a', dispose() { throw failure; } },
+    { slotIndex: 1, executorId: 'b', async dispose() { drained = true; } },
+  ], 500);
+  assert.equal(drained, true);
+  assert.equal(result.failures[0]?.error, failure);
+  for (const error of [Object.freeze(new Error('frozen')),
+    Object.defineProperty(new Error('accessor'), 'cause', { get() { throw new Error('getter'); } })]) {
+    assert.throws(() => finalizeSoakOutcome({ failed: true, error }, result),
+      e => e instanceof AggregateError && e.errors[0] === error && e.errors[1] instanceof SoakTeardownError);
+  }
+});

@@ -320,13 +320,17 @@ export function finalizeSoakOutcome(primaryFailure: PrimaryFailureState, summary
   }
 
   if (primaryFailure.error instanceof Error) {
-    if (primaryFailure.error.cause === undefined) {
-      primaryFailure.error.cause = teardownError;
-    } else {
-      primaryFailure.error.cause = new AggregateError(
-        [primaryFailure.error.cause, teardownError],
+    try {
+      const previous = primaryFailure.error.cause;
+      const cause = previous === undefined ? teardownError : new AggregateError(
+        [previous, teardownError],
         'Multiple causes: primary error cause and soak teardown failure',
       );
+      primaryFailure.error.cause = cause;
+      if (primaryFailure.error.cause !== cause) throw new Error('cause was not retained');
+    } catch {
+      throw new AggregateError([primaryFailure.error, teardownError],
+        'Soak workload and teardown failed', { cause: primaryFailure.error });
     }
     throw primaryFailure.error;
   }
@@ -794,7 +798,7 @@ export async function disposeReplicasBounded(
   const results = await Promise.all(
     list.map(async (replica) => {
       const id = `slot-${replica.slotIndex}:${replica.executorId}`;
-      const res = await awaitBounded(replica.dispose(timeoutMs), timeoutMs);
+      const res = await awaitBounded(Promise.resolve().then(() => replica.dispose(timeoutMs)), timeoutMs);
       if (!res.settled && !stalledTriggered) {
         stalledTriggered = true;
         onStall?.();
