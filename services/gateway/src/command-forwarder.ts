@@ -163,6 +163,8 @@ const RESP_PREFIX = 'game:resp';
 class DuplicateForwardedRequest extends Error {}
 class UnownedForwardedRequest extends Error {}
 
+class NoOwnerAtEnqueue extends Error {}
+
 interface OwnershipAdmission {
   readonly onAdmitted?: () => void;
   readonly lifecycleGeneration: number;
@@ -364,6 +366,7 @@ export class RedisCommandRouter implements CommandRouter {
     this.forwardLatencyHistogram = opts.forwardLatencyHistogram;
     this.installHooks();
     this.consumer.setOwnershipAdmission(async gameId => {
+      await this.registry.prepareForwardedAdmission(gameId);
       const admission = this.captureAdmission(gameId);
       // This is outside apply's slot. START_REQUEST remains the atomic forwarded
       // admission; the original ticket is checked after it and before mutation.
@@ -505,6 +508,7 @@ export class RedisCommandRouter implements CommandRouter {
     userId: string,
     cmd: Command,
     signal?: AbortSignal,
+    retryMissingOwner = true,
   ): Promise<ApplyResult> {
     const isAdjudicationNotice = userId === ADJUDICATION_ACTOR && cmd.kind === 'adjudicationChanged';
     const noticeSignal = isAdjudicationNotice ? signal : undefined;
@@ -553,9 +557,15 @@ export class RedisCommandRouter implements CommandRouter {
         noticeSignal?.throwIfAborted();
         // Another node owns the game — forward the command.
         const commandTraceId = generateTraceId();
-        return await withCommandSpan(this.tracer, cmd.kind, { traceId: commandTraceId }, (commandSpan) =>
-          this.forward(gameId, userId, cmd, commandTraceId, commandSpan.spanId, commandSpan.sampled, noticeSignal),
-        );
+        try {
+          return await withCommandSpan(this.tracer, cmd.kind, { traceId: commandTraceId }, (commandSpan) =>
+            this.forward(gameId, userId, cmd, commandTraceId, commandSpan.spanId, commandSpan.sampled, noticeSignal),
+          );
+        } catch (error) {
+          if (!(error instanceof NoOwnerAtEnqueue)) throw error;
+          if (!retryMissingOwner) throw new AuthorityError('command_expired', 'Owner disappeared before dispatch.');
+          return await this.routeInternal(gameId, userId, cmd, signal, false);
+        }
       }
 
       const newNoticeTicket = isCancellableNotice && claim.acquiredNew ? claim.ticket : undefined;
@@ -607,14 +617,16 @@ export class RedisCommandRouter implements CommandRouter {
     try {
       // Redis checks the queue and deletes the owner in one script. If a player
       // is waiting, leave the ticket parked for admission or the next idle pass.
-      await this.registry.releaseIfCurrent(parked, `${CMD_PREFIX}:${gameId}`);
+      await this.registry.releaseIfCurrent(parked, `${CMD_PREFIX}:${gameId}`, () =>
+        this.parkedCancelledNoticeTickets.get(gameId) === parked &&
+        !this.activeLocalWork.has(gameId) && !this.consumer.hasActiveWork(gameId));
     } catch (releaseErr) {
       const detail = (releaseErr instanceof Error ? releaseErr.message : String(releaseErr))
         .replace(/\s+/g, ' ')
         .trim()
         .slice(0, 256);
       console.error(
-        `[RedisCommandRouter] cancelled notice lease release failed for ${gameId} (local lease invalidated; Redis key expires at TTL):`,
+        `[RedisCommandRouter] cancelled notice lease release failed for ${gameId} (admission fenced pending Redis verification):`,
         detail,
       );
     }
@@ -786,11 +798,12 @@ export class RedisCommandRouter implements CommandRouter {
     await awaitWithAbort(enqueueConn.connect(), signal, () => enqueueConn?.disconnect());
     signal?.throwIfAborted();
     dispatchStarted = true;
-    await awaitWithAbort(
-      enqueueConn.eval(ENQUEUE_REQUEST, 2, stateKey, cmdKey, payload, timeoutSec * 1000, REQUEST_RETENTION_MS),
+    const queued = await awaitWithAbort(
+      enqueueConn.eval(ENQUEUE_REQUEST, 3, stateKey, cmdKey, `game:owner:${gameId}`, payload, timeoutSec * 1000, REQUEST_RETENTION_MS),
       signal,
       () => enqueueConn?.disconnect(),
     );
+    if (queued === -1) throw new NoOwnerAtEnqueue();
 
     // Wait for the response with a timeout (BLPOP timeout is in seconds).
     // A blocking BLPOP holds its connection until it returns, so it must run
@@ -854,6 +867,7 @@ export class RedisCommandRouter implements CommandRouter {
       // the same identity, cancel only queued work, and fail unknown if Redis
       // cannot confirm the outcome. Do not turn unknown into invalid_command.
       const abortedBySignal = signal?.aborted === true && err === signal.reason;
+      if (err instanceof NoOwnerAtEnqueue) throw err;
       if (err instanceof AuthorityError && !abortedBySignal) throw err;
       if (!dispatchStarted) {
         if (signal?.aborted) throw signal.reason;

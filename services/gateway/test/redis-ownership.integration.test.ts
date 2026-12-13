@@ -418,6 +418,10 @@ describeOrSkip('real Redis: conditional notice release keeps queued commands and
       assert.equal(await node.registry.releaseIfCurrent(claim.ticket, queue), true);
       assert.equal(node.registry.holdsValidLease(gameId), false);
       assert.equal(await redis.get(ownerKey(gameId)), null);
+      const key = requestKey(randomUUID());
+      assert.equal(await redis.eval(ENQUEUE_REQUEST, 3, key, queue, ownerKey(gameId),
+        'not-dispatched', 1000, REQUEST_RETENTION_MS), -1);
+      assert.equal(await redis.exists(key, queue), 0);
     } finally {
       await shutdown(node);
       await conn.quit().catch(() => undefined);

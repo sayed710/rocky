@@ -1456,6 +1456,63 @@ function realRegistryFixture(gameId: string, opts: { log?: (store: InMemoryEvent
   };
 }
 
+test('an explicit no-owner refusal retries discovery once before dispatch without replaying a move', async () => {
+  const id = 'owner-released-before-enqueue';
+  const f = fixture(id);
+  await f.create();
+  const evaluate = f.transport.eval.bind(f.transport);
+  let attempts = 0;
+  f.transport.eval = async (script, n, ...args) => {
+    if (script === ENQUEUE_REQUEST) {
+      assert.equal(args[2], `game:owner:${id}`);
+      if (++attempts === 1) return -1;
+    }
+    return evaluate(script, n, ...args);
+  };
+  f.transport.loseResponses = false;
+  f.onTimeout(f.consume);
+  const result = await f.router.route(id, 'alice', { kind: 'move', uci: 'e2e4' });
+  assert.equal(result.state.ply, 1);
+  assert.equal(f.claims(), 2);
+  assert.equal(f.transport.enqueueAttempts, 1);
+});
+
+test('forwarded admission waits for retained lease without replacing a renewal already in progress', async t => {
+  const id = 'release-while-renewing';
+  const f = realRegistryFixture(id);
+  t.after(() => f.consumer.stop());
+  await f.create();
+  await f.registry.claim(id);
+  const ticket = f.registry.captureTicket(id);
+  assert.ok(ticket);
+  const renewing = latch(), resumed = latch(), checking = latch(), checked = latch();
+  f.redis.renewReply = async () => { renewing.resolve(); await resumed.promise; };
+  const evaluate = f.redis.eval.bind(f.redis);
+  f.redis.eval = async (script, n, ...args) => {
+    if (script.includes("'DEL'")) { checking.resolve(); await checked.promise; return -1; }
+    return evaluate(script, n, ...args);
+  };
+  // @ts-expect-error exercise one renewal tick without wall-clock timers
+  const renewal = f.registry.renewAll();
+  await renewing.promise;
+  const release = f.registry.releaseIfCurrent(ticket, `game:cmd:v2:${id}`);
+  assert.equal(f.registry.isTicketCurrent(ticket), true);
+  resumed.resolve();
+  await renewal;
+  await checking.promise;
+  const requestId = randomUUID();
+  const payload = JSON.stringify({ version: 2, gameId: id, requestId, userId: 'alice',
+    cmd: { kind: 'move', uci: 'e2e4' }, responseKey: 'retained-reply' });
+  await evaluate(ENQUEUE_REQUEST, 2, requestKey(requestId), `game:cmd:v2:${id}`, payload, 5000, 30000);
+  const processing = f.consume(payload);
+  await yieldToLoop();
+  checked.resolve();
+  assert.equal(await release, false);
+  await processing;
+  assert.equal(f.registry.isTicketCurrent(ticket), true);
+  assert.equal(f.authority.getState(id).ply, 1);
+});
+
 for (const queuedPlayer of [false, true]) {
 test(`expired forward with cancelled notice retains the lease only for a queued player: ${queuedPlayer}`, async (t) => {
   const id = 'expired-forward-during-notice';
@@ -2272,8 +2329,14 @@ test('2593244c/0d89e712: Redis release failure on cancelled notice invalidates l
       await assert.rejects(pending, (err: unknown) => err === controller.signal.reason);
       assert.equal(f.registry.holdsValidLease(id), false, 'local lease must remain invalidated');
       assert.equal(f.registry.captureTicket(id), undefined);
-      assert.equal(f.registry.ownedCount, 0);
-      assert.equal(f.consumer.isConsuming(id), false);
+      assert.equal(f.consumer.isConsuming(id), true, 'a surviving Redis owner must still receive moves');
+      const requestId = randomUUID();
+      const payload = JSON.stringify({ version: 2, gameId: id, requestId, userId: 'alice',
+        cmd: { kind: 'move', uci: 'e2e4' }, responseKey: 'surviving-reply' });
+      await origEval(ENQUEUE_REQUEST, 2, requestKey(requestId), `game:cmd:v2:${id}`, payload, 5000, 30000);
+      await f.consume(payload);
+      assert.equal(f.authority.getState(id).ply, 1);
+      assert.equal(f.registry.holdsValidLease(id), true);
       assert.equal(consoleErrors.length, 1);
       assert.equal(String(consoleErrors[0]![0]).includes(id), true);
       assert.equal(String(consoleErrors[0]![1]).includes('simulated redis DEL failure'), true);
@@ -2438,7 +2501,7 @@ test('2593244c/0d89e712: Redis release failure on cancelled notice invalidates l
       assert.equal(worker.unpublishedCount, 1);
       assert.equal(released, false);
       assert.equal(f.registry.holdsValidLease(id), false, 'local lease must be invalidated even when DEL fails');
-      assert.equal(f.consumer.isConsuming(id), false);
+      assert.equal(f.consumer.isConsuming(id), true);
       assert.equal(consoleErrors.length, 1);
       assert.equal(String(consoleErrors[0]![1]).includes('simulated redis DEL outage'), true);
 
