@@ -1513,6 +1513,30 @@ test('forwarded admission waits for retained lease without replacing a renewal a
   assert.equal(f.authority.getState(id).ply, 1);
 });
 
+test('an expired move after an uncertain notice release still drains the restored lease', async (t) => {
+  const id = 'expired-after-uncertain-release';
+  const f = realRegistryFixture(id);
+  t.after(() => f.consumer.stop());
+  await f.create();
+  await f.registry.claim(id);
+  const ticket = f.registry.captureTicket(id);
+  assert.ok(ticket);
+  // @ts-expect-error park the cancelled notice without racing real timers
+  f.router.parkCancelledNoticeTicket(ticket);
+  const evaluate = f.redis.eval.bind(f.redis);
+  f.redis.eval = async (script, n, ...args) => {
+    if (script.includes("'DEL'")) throw new Error('lost release reply');
+    return evaluate(script, n, ...args);
+  };
+  await assert.rejects(f.registry.releaseIfCurrent(ticket, `game:cmd:v2:${id}`), /lost release/);
+  f.redis.eval = async (script, n, ...args) => n === 3 ? 'expired' : evaluate(script, n, ...args);
+  await f.consume(JSON.stringify({ version: 2, requestId: randomUUID(), gameId: id,
+    userId: 'alice', cmd: { kind: 'resign' }, responseKey: 'expired-reply' }));
+  assert.equal(f.registry.ownedCount, 0);
+  assert.equal(f.redis.current(), null);
+  assert.equal(f.consumer.isConsuming(id), false);
+});
+
 for (const queuedPlayer of [false, true]) {
 test(`expired forward with cancelled notice retains the lease only for a queued player: ${queuedPlayer}`, async (t) => {
   const id = 'expired-forward-during-notice';
