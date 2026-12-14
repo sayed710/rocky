@@ -74,6 +74,24 @@ async function openAdvanced(page: Page): Promise<void> {
   await expect(page.locator('#cg-more-options')).toBeVisible();
 }
 
+test('Morphy quick times open the real form without posting before confirmation', async ({ page }) => {
+  let posts = 0;
+  page.on('request', request => {
+    if (request.method() === 'POST' && request.url().endsWith('/v1/seeks')) posts++;
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openCreateGame(page);
+  await page.locator('#locale-select').selectOption('ar');
+  for (const time of ['3+2', '5+3', '10+0', '15+10']) {
+    await page.locator('#create-game-form .cg-cancel').click();
+    await page.locator(`#quick-play button[value="${time}"] b`).click();
+    await expect(page.locator('input[name="cg-time"]:checked')).toHaveValue(time);
+    await expect(page.locator('#quick-play')).toBeHidden();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  }
+  expect(posts).toBe(0);
+});
+
 for (const viewport of [
   { name: 'desktop', width: 1440, height: 900 },
   { name: 'laptop', width: 1024, height: 768 },

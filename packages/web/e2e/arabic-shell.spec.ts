@@ -11,7 +11,7 @@ const routes = [
   { path: '/', surface: '#lobby', text: 'العب الشطرنج' },
   { path: '/profile', surface: '#profile', text: 'الإنجازات' },
   { path: '/courses', surface: '#courses', text: 'الدورات' },
-  { path: '/about', surface: '#public-document', text: 'حول Rookzen' },
+  { path: '/about', surface: '#public-document', text: 'حول Morphy Chess' },
   { path: '/privacy', surface: '#public-document', text: 'الخصوصية' },
   { path: '/missing-arabic-page', surface: '#not-found', text: 'الصفحة غير موجودة' },
 ];

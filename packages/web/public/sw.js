@@ -1,5 +1,5 @@
 /**
- * Rookzen service worker — app-shell caching for PWA installability.
+ * Morphy Chess service worker — app-shell caching for PWA installability.
  *
  * Strategy (option b — runtime caching, no build-time precache injection):
  * - Precache: the shell, manifest and icons are precached on install.
@@ -29,10 +29,12 @@ const APP_SHELL = [
   '/icon.svg',
   '/icon-192.png',
   '/icon-512.png',
+  '/morphy/logo.svg',
+  '/morphy/logo-dark.svg',
 ];
 
 // Retain the established internal prefix while invalidating pre-Rookzen cached static assets.
-const CACHE_VERSION = 'gambit-v4';
+const CACHE_VERSION = 'gambit-v5';
 const CACHE_NAME = CACHE_VERSION;
 
 self.addEventListener('install', (event) => {

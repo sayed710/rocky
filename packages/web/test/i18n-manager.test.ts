@@ -21,7 +21,7 @@ describe('i18n manager', () => {
 
   it('translates known English message keys', () => {
     const i18n = createI18n();
-    assert.equal(i18n.t('shell.brand'), 'Rookzen');
+    assert.equal(i18n.t('shell.brand'), 'Morphy Chess');
     assert.equal(i18n.t('nav.play'), 'Play');
     assert.equal(i18n.t('game.status.yourMove'), 'Your move.');
   });

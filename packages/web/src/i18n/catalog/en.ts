@@ -1,5 +1,5 @@
 /**
- * Canonical English message catalog for Rookzen.
+ * Canonical English message catalog for Morphy Chess.
  *
  * Defines typed message keys for client-owned application copy across web shell,
  * navigation, and runtime views. This serves as the authoritative catalog template
@@ -7,8 +7,8 @@
  */
 export const enMessages = {
   // Application Shell & Global Elements
-  'shell.title': 'Rookzen',
-  'shell.brand': 'Rookzen',
+  'shell.title': 'Morphy Chess',
+  'shell.brand': 'Morphy Chess',
   'shell.language': 'Language',
   'shell.navigation': 'Main navigation',
   'board.empty': '{square}, empty',
@@ -46,15 +46,15 @@ export const enMessages = {
   'publicDocument.documentTitle': '{page} · {brand}',
   'publicDocument.publicationStatus': 'Publication status',
   'publicDocument.privacy.title': 'Privacy',
-  'publicDocument.privacy.pending': 'The authoritative Rookzen privacy policy has not been published yet. This page is not the final published policy.',
+  'publicDocument.privacy.pending': 'The authoritative Morphy Chess privacy policy has not been published yet. This page is not the final published policy.',
   'publicDocument.terms.title': 'Terms',
-  'publicDocument.terms.pending': 'The authoritative Rookzen terms have not been published yet. This page is not the final published terms.',
+  'publicDocument.terms.pending': 'The authoritative Morphy Chess terms have not been published yet. This page is not the final published terms.',
   'publicDocument.fairPlay.title': 'Fair Play',
-  'publicDocument.fairPlay.pending': 'The authoritative Rookzen fair play policy has not been published yet. This page is not the final published policy.',
-  'publicDocument.about.title': 'About Rookzen',
-  'publicDocument.about.intro': 'Rookzen is an open-source chess platform.',
+  'publicDocument.fairPlay.pending': 'The authoritative Morphy Chess fair play policy has not been published yet. This page is not the final published policy.',
+  'publicDocument.about.title': 'About Morphy Chess',
+  'publicDocument.about.intro': 'Morphy Chess is an open-source chess platform.',
   'publicDocument.about.sourceHeading': 'Source code',
-  'publicDocument.about.license': 'The Rookzen source code is licensed under the GNU Affero General Public License, version 3 or any later version (AGPL-3.0-or-later).',
+  'publicDocument.about.license': 'The Morphy Chess source code is licensed under the GNU Affero General Public License, version 3 or any later version (AGPL-3.0-or-later).',
   'publicDocument.about.repositoryLabel': 'Source repository',
   'publicDocument.about.revisionLabel': 'Build revision',
   'publicDocument.about.revisionUnavailable': 'This build does not record its source revision.',
@@ -575,12 +575,12 @@ export const enMessages = {
   'search.mode.keyword': 'Keyword',
   'search.mode.semantic': 'Semantic (experimental)',
   'search.mode.hybrid': 'Hybrid (experimental)',
-  'search.promptTitle': 'Search Rookzen',
+  'search.promptTitle': 'Search Morphy Chess',
   'search.promptBody': 'Search for players, games, or tournaments above.',
   'search.unavailableTitle': 'Search is unavailable',
   'search.unavailableBody': 'This server has search switched off. Nothing else is affected.',
   'search.undeterminedTitle': 'Search is unavailable',
-  'search.undeterminedBody': 'Rookzen could not check whether this server offers search. Reload the page to try again.',
+  'search.undeterminedBody': 'Morphy Chess could not check whether this server offers search. Reload the page to try again.',
   'search.typeGame': 'Game',
   'search.typePlayer': 'Player',
   'search.typeTournament': 'Tournament',

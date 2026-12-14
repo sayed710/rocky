@@ -50,7 +50,7 @@ describe('i18n shell translator', () => {
     const i18n = createI18n();
     const handle = localizeShell(mockDoc as unknown as Document, i18n);
 
-    assert.equal(textNode.textContent, 'Rookzen');
+    assert.equal(textNode.textContent, 'Morphy Chess');
     assert.equal(ariaNode.getAttribute('aria-label'), 'Flip board');
     assert.equal(inputNode.getAttribute('placeholder'), 'Search');
 

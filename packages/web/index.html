@@ -3,24 +3,24 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#242224" />
-    <title>Rookzen</title>
+    <meta name="theme-color" content="#112E26" />
+    <title>Morphy Chess</title>
     <script src="/locale-init.js"></script>
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="alternate icon" type="image/png" sizes="192x192" href="/icon-192.png" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/morphy.css" />
   </head>
   <body>
     <a id="skip-board" class="skip-link" href="#board" hidden data-i18n="shell.skipBoard">Skip to board</a>
     <header class="topbar">
       <h1 class="brand">
         <a href="/" data-route="lobby" class="brand-link">
-          <svg class="brand-rook" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-            <path fill="currentColor" d="M4 2h4v3h2V2h4v3h2V2h4v5l-2 2v7h1v4H5v-4h1V9L4 7V2zm3 16h10v-8.5l1.5-1.5V5h-1V4h-2v2h-4V4h-2v2H7V5H6v2l1.5 1.5V18z"/>
-          </svg>
-          <span class="brand-name" data-i18n="shell.brand">Rookzen</span>
+          <img class="morphy-light" src="/morphy/logo.svg" alt="" width="150" height="42" />
+          <img class="morphy-dark" src="/morphy/logo-dark.svg" alt="" width="150" height="42" />
+          <span class="brand-name sr-only" data-i18n="shell.brand">Morphy Chess</span>
         </a>
       </h1>
       <nav class="nav" aria-label="Main navigation" data-i18n-aria-label="shell.navigation">
@@ -230,12 +230,23 @@
       </aside>
     </section>
     <section id="lobby" class="lobby" aria-label="Lobby" data-i18n-aria-label="lobby.aria" hidden>
+      <div class="morphy-intro">
+        <div class="morphy-controls">
       <div class="lobby-hero">
         <h2 class="lobby-title" data-i18n="lobby.title">Play Chess</h2>
         <p class="lobby-subtitle" data-i18n="lobby.subtitle">Create a game, challenge the computer, or accept an open seek.</p>
       </div>
+      <div id="quick-play" role="group" data-i18n-aria-label="lobby.time" aria-label="Time">
+        <button type="button" value="3+2"><b dir="ltr">3+2</b><small data-i18n="speed.blitz">Blitz</small></button>
+        <button type="button" value="5+3"><b dir="ltr">5+3</b><small data-i18n="speed.blitz">Blitz</small></button>
+        <button type="button" value="10+0"><b dir="ltr">10+0</b><small data-i18n="speed.rapid">Rapid</small></button>
+        <button type="button" value="15+10"><b dir="ltr">15+10</b><small data-i18n="speed.rapid">Rapid</small></button>
+      </div>
       <div id="create-game" class="create-game"></div>
       <div id="play-bot-mount" class="play-bot"></div>
+        </div>
+        <img class="morphy-players" src="/morphy/players.png" alt="" fetchpriority="high" />
+      </div>
       <h2 data-i18n="lobby.openSeeks">Open seeks</h2>
       <div id="seek-filter" class="seek-filter"></div>
       <div id="seek-list" class="seek-list" role="list"></div>

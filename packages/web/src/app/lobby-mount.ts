@@ -269,6 +269,11 @@ export function mountLobby(deps: LobbyMountDependencies): MountedLobby {
   const seekListEl = doc.getElementById('seek-list');
   const filterHostEl = doc.getElementById('seek-filter');
   const createGameEl = doc.getElementById('create-game');
+  const quickPlay = doc.getElementById('quick-play');
+  function chooseTime(event: Event): void {
+    const button = event.target instanceof Element ? event.target.closest('button') : null;
+    if (button && routeActive) panel?.openPreset(button.value);
+  }
   const playBotMountEl = doc.getElementById('play-bot-mount');
   const errorEl = doc.getElementById('lobby-error');
 
@@ -513,6 +518,7 @@ export function mountLobby(deps: LobbyMountDependencies): MountedLobby {
     isAuthenticated,
     onDispose: () => {
       routeActive = false;
+      quickPlay?.removeEventListener('click', chooseTime);
       seekListEl?.removeEventListener('click', handleSeekAction);
       filterSelectEl?.removeEventListener('change', handleFilterChange);
       filterResetBtn?.removeEventListener('click', handleFilterReset);
@@ -574,6 +580,7 @@ export function mountLobby(deps: LobbyMountDependencies): MountedLobby {
     });
   }
 
+  quickPlay?.addEventListener('click', chooseTime);
   // Wire cancel/accept buttons (event delegation on the seek list).
   if (seekListEl) {
     seekListEl.addEventListener('click', handleSeekAction);

@@ -1,0 +1,117 @@
+/* Morphy Chess • common theme, navigation and play surfaces. */
+@font-face{font-family:Manrope;src:url('/morphy/sans.ttf');font-display:swap}
+@font-face{font-family:MorphyArabic;src:url('/morphy/arabic.ttf');font-display:swap}
+@font-face{font-family:Cormorant;src:url('/morphy/serif.ttf');font-display:swap}
+@font-face{font-family:Amiri;src:url('/morphy/amiri.ttf');font-display:swap}
+:root {
+  --brand:#ffb279;
+  --line:color-mix(in srgb,var(--fg) 18%,transparent);
+  --heading:Cormorant,Amiri,Georgia,serif;
+}
+:root.light {
+  --brand:#ae4021;
+}
+body{font-family:Manrope,MorphyArabic,sans-serif}
+button,input,select,textarea{font-family:inherit}
+.brand-link img{width:clamp(112px,11vw,152px);height:auto}
+.light .morphy-dark,:root:not(.light) .morphy-light{display:none}
+.topbar {
+  padding:16px max(3vw,calc((100vw - 1330px)/2));
+  border-block-end:1px solid var(--line);
+  font-size:.86rem;gap:12px 16px;
+}
+.nav{flex:1;justify-content:center;font-weight:650}
+.nav-search{position:relative}
+#locale-select,#theme-toggle,#auth-logout,#flip{
+  background:transparent;color:var(--fg);border:1px solid var(--line);
+  border-radius:8px;min-height:38px;padding:6px 9px
+}
+#locale-select option{background:var(--bg)}
+.auth-meta a{color:var(--brand)}
+#lobby .cg-chip{background:transparent}
+#lobby .cg-segmented,#lobby .cg-colors{max-width:none}
+#lobby .cg-field{min-inline-size:0}
+#auth .auth-field label,.cg-field legend{font-size:.9rem}
+.sidebar .metadata-panel,.sidebar .clock{border-radius:12px}
+@media(max-width:719px){
+  .game .sidebar{display:flex;flex-direction:column}
+  .game .clock{order:-1}
+  .game #status{margin-block:8px}
+  .game .metadata-panel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px}
+  .game .metadata-row{flex-wrap:wrap;gap:4px}
+}
+.morphy-players{align-self:center}
+.nav a{opacity:1;padding-block:6px}
+.nav a:hover,.nav a[aria-current=page]{color:var(--brand)}
+#auth-status{max-width:15ch;overflow-wrap:anywhere}
+#lobby {
+  box-sizing:border-box;width:min(100%,1280px);max-width:none;
+  padding:clamp(16px,3vw,42px);margin-inline:auto;
+}
+.morphy-intro {
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);
+  align-items:center;gap:5%;padding-bottom:34px;
+  border-bottom:1px solid var(--line);margin-bottom:24px;
+}
+.morphy-players{display:block;width:100%;height:auto}
+.morphy-controls{min-width:0}
+#quick-play{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:14px}
+#quick-play button{background:transparent;border:1px solid var(--line);border-radius:10px;color:var(--fg);padding:12px 0}
+#quick-play b{display:block;font-size:clamp(1rem,1.8vw,1.45rem)}
+#quick-play small{display:block;color:var(--muted);margin-top:4px}
+#quick-play button:hover,#quick-play button:focus-visible{color:var(--brand);border-color:var(--brand)}
+.morphy-controls:has(#create-seek[hidden],#create-seek:disabled) #quick-play{display:none}
+#lobby .lobby-title,#auth-heading {
+  font:700 clamp(2.3rem,4vw,4rem)/1.3 var(--heading);
+  margin:0 0 8px;
+}
+#lobby .lobby-subtitle,.auth-context{font-size:1rem;line-height:1.65;color:var(--muted)}
+#lobby .cg-form{background:transparent;padding:0;gap:12px}
+#lobby .cg-chip,#lobby .cg-seg{border:1px solid var(--line);border-radius:9px}
+#lobby .cg-chip:has(input:checked),#lobby .cg-seg:has(input:checked){
+  border-color:var(--brand);color:var(--brand);
+  background:color-mix(in srgb,var(--brand) 10%,transparent);
+  box-shadow:inset 0 0 0 1px var(--brand);
+}
+#lobby .cg-presets{grid-template-columns:repeat(4,minmax(0,1fr))}
+#lobby .cg-chip-label{font-size:1.05rem;font-weight:750;line-height:1.5;width:100%;text-align:center}
+#lobby .cg-chip:has(input[value="unlimited"]) .cg-chip-label,
+#lobby .cg-chip:has(input[value="custom"]) .cg-chip-label{font-size:.875rem;overflow-wrap:anywhere}
+#lobby .cg-submit,#create-seek,#auth-submit{background:var(--fg);color:var(--bg);font-weight:750;border:0;min-height:46px;border-radius:8px}
+#lobby .cg-submit{flex:1}
+#create-seek{width:100%}
+#lobby .cg-submit:hover,#create-seek:hover,#auth-submit:hover{background:var(--brand);color:var(--bg)}
+#app-main:has(#lobby:not([hidden])) #auth:not([hidden]){
+  order:-1;box-sizing:border-box;width:min(100%,1280px);max-width:none;
+  margin:16px auto 0;border:0;background:transparent;padding:3%;
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);
+  column-gap:5%;align-content:center;
+}
+#app-main:has(#lobby:not([hidden])) #auth::before{
+  content:"";grid-area:1/2/10/3;
+  background:url('/morphy/players.png') center/contain no-repeat;
+  min-height:clamp(300px,32vw,430px);
+}
+#app-main:has(#lobby:not([hidden])) #auth>*{grid-column:1;min-width:0}
+#app-main:has(#auth:not([hidden])) .morphy-intro{display:none}
+#auth input{min-height:42px;border-radius:8px}
+#auth .auth-actions{gap:10px}
+#auth .auth-actions button{min-height:44px}
+#auth .auth-actions #auth-submit{flex:1}
+@media(max-width:1290px){
+  .topbar .nav{order:5;flex-basis:100%;justify-content:start;flex-wrap:nowrap;overflow:auto;white-space:nowrap;gap:22px}
+  .topbar .brand{margin-inline-end:auto}
+  .topbar .nav{position:relative}
+}
+@media(max-width:800px){
+  .morphy-intro{display:flex;flex-direction:column-reverse;gap:14px}
+  .morphy-controls{width:100%}
+  .morphy-players{max-width:330px}
+  #app-main:has(#lobby:not([hidden])) #auth:not([hidden]){display:flex;flex-direction:column;gap:8px;padding:0 5%;max-width:540px}
+  #app-main:has(#lobby:not([hidden])) #auth::before{min-height:clamp(154px,46vw,230px)}
+  #auth-heading,#lobby .lobby-title{font-size:2.35rem}
+  .topbar{gap:6px 10px;padding:10px 4% 6px}
+  #auth-status{font-size:.75rem}
+  .nav{font-size:.83rem}
+  #lobby .cg-presets{grid-template-columns:repeat(3,minmax(0,1fr))}
+}

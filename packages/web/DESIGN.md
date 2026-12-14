@@ -1,53 +1,53 @@
 ---
-name: Rookzen
+name: Morphy Chess
 description: A calm, player-first chess platform for play, learning, analysis, competition, and community.
 colors:
-  dark-neutral: "#242224"
-  light-stone: "#f5f1ed"
-  stone-text: "#e9e4de"
-  muted-silver: "#a6a6a7"
+  dark-neutral: "#112E26"
+  light-stone: "#F9F6EF"
+  stone-text: "#FFF4DE"
+  muted-silver: "#C6CABE"
   light-muted: "#686466"
-  board-light: "#e9e4de"
-  board-dark: "#91888b"
-  burgundy-accent: "#934a54"
-  burgundy-deep: "#83414b"
-  dusty-rose-selection: "#c6a0a2"
-  selection-edge: "#242224"
+  board-light: "#F4E6C9"
+  board-dark: "#8D6953"
+  terracotta-accent: "#AC4123"
+  terracotta-deep: "#92351C"
+  dusty-rose-selection: "#FFAE77"
+  selection-edge: "#112E26"
   ember: "#e5484d"
   ember-deep: "#b42318"
   hint-green: "#14551e80"
   last-move: "#9bc70068"
   premove-blue: "#141ec866"
-  panel-tint: "#e9e4de0d"
-  panel-tint-strong: "#e9e4de17"
-  light-panel-tint: "#2422240d"
-  light-panel-tint-strong: "#24222414"
+  panel-tint: "#FFF4DE0d"
+  panel-tint-strong: "#FFF4DE17"
+  light-panel-tint: "#112E260d"
+  light-panel-tint-strong: "#112E2614"
   scrim: "#000000b8"
   promo-tile: "#fafafa"
   promo-tile-ink: "#111111"
 typography:
   title:
-    fontFamily: "Source Sans 3, system-ui, sans-serif"
+    fontFamily: "Manrope, system-ui, sans-serif"
     fontSize: "1.25rem"
     fontWeight: 700
     lineHeight: 1.2
   body:
-    fontFamily: "Source Sans 3, system-ui, sans-serif"
+    fontFamily: "Manrope, system-ui, sans-serif"
     fontSize: "16px"
     fontWeight: 400
     lineHeight: 1.4
   small:
-    fontFamily: "Source Sans 3, system-ui, sans-serif"
+    fontFamily: "Manrope, system-ui, sans-serif"
     fontSize: "0.875rem"
     fontWeight: 400
     lineHeight: 1.4
   label:
-    fontFamily: "Source Sans 3, system-ui, sans-serif"
+    fontFamily: "Manrope, system-ui, sans-serif"
     fontSize: "0.75rem"
     fontWeight: 400
     lineHeight: 1
   numeric:
-    fontFamily: "Source Sans 3, system-ui, sans-serif"
+    fontFamily: "Manrope, system-ui, sans-serif"
     fontSize: "1.5rem"
     fontWeight: 600
     lineHeight: 1
@@ -86,43 +86,43 @@ components:
     backgroundColor: "{colors.board-dark}"
 ---
 
-# Design System: Rookzen
+# Design System: Morphy Chess
 
 ## 1. Overview
 
 **Creative North Star: "The Calm Modern Study"**
 
-Rookzen's UI is a calm, modern place to play and improve: dark neutral and stone surfaces keep the position readable, burgundy gives primary actions a deliberate identity, and dusty rose carries selection and focus. Chrome remains restrained: no shadows at rest, no card stacks, no gradient flourishes, and no AI-themed visual noise.
+Morphy Chess's UI is a calm, modern place to play and improve: dark neutral and stone surfaces keep the position readable, terracotta gives primary actions a deliberate identity, and apricot carries selection and focus. Chrome remains restrained: no shadows at rest, no card stacks, no gradient flourishes, and no AI-themed visual noise.
 
-This system explicitly rejects two aesthetics named in PRODUCT.md: the **generic SaaS dashboard** (cards everywhere, gradient heroes, tool-for-work chrome — Rookzen is a game, not a B2B console) and the **cluttered, gamified chess site** (badge walls, streak counters, and noisy gamification competing with the board). Precision reads as premium here; decoration reads as noise.
+This system explicitly rejects two aesthetics named in PRODUCT.md: the **generic SaaS dashboard** (cards everywhere, gradient heroes, tool-for-work chrome — Morphy Chess is a game, not a B2B console) and the **cluttered, gamified chess site** (badge walls, streak counters, and noisy gamification competing with the board). Precision reads as premium here; decoration reads as noise.
 
 **Key Characteristics:**
-- Dark neutral by default (`#242224`), with a true stone light mode
+- Dark neutral by default (`#112E26`), with a true stone light mode
 - Stone board coloring that belongs to the approved identity while preserving square legibility
-- Burgundy for primary action; dusty rose for active, selected, and focused state
+- Terracotta for primary action; apricot for active, selected, and focused state
 - Fully flat at rest; elevation appears only as a response to touch
 - A single 6px radius used everywhere — no radius scale to keep track of
-- Source Sans 3 candidate first, followed by resilient system fallbacks
+- Manrope candidate first, followed by resilient system fallbacks
 
 ## 2. Colors
 
-The palette is deliberately narrow: dark neutral and light stone surfaces, two stone board tones, burgundy action states, dusty rose selection/focus, one danger color, and translucent overlays for board feedback and panel depth.
+The palette is deliberately narrow: dark neutral and light stone surfaces, two stone board tones, terracotta action states, apricot selection/focus, one danger color, and translucent overlays for board feedback and panel depth.
 
 ### Primary
-- **Burgundy** (`#934A54`, deepened through `#83414B` and `#72373F`): the brand action color for primary controls and the rook mark. It is not reused for errors or game-state verdicts.
-- **Dusty Rose** (`#C6A0A2`, deepened to `#83414B` on light surfaces): selection, active state, links, and focus rings.
+- **Terracotta** (`#AC4123`, deepened through `#92351C` and `#782B18`): the brand action color for primary controls and the rook mark. It is not reused for errors or game-state verdicts.
+- **Dusty Rose** (`#FFAE77`, deepened to `#92351C` on light surfaces): selection, active state, links, and focus rings.
 
 ### Secondary
-- **Board Light** (`#E9E4DE`) / **Board Dark** (`#91888B`): the stone square pairing. A dark-neutral contrast edge preserves selection and focus visibility across both tones.
+- **Board Light** (`#FFF4DE`) / **Board Dark** (`#8D6953`): the stone square pairing. A dark-neutral contrast edge preserves selection and focus visibility across both tones.
 
 ### Tertiary
 - **Ember** (`#e5484d`, dark mode) / **Ember Deep** (`#b42318`, light mode): danger/error state. Ember is reserved for error and destructive meaning and must never stand in for selection or neutral interaction.
 
 ### Neutral
-- **Dark Neutral** (`#242224`): default dark background.
-- **Light Stone** (`#F5F1ED`): explicit light-theme background.
-- **Stone Text** (`#E9E4DE`): primary text on dark surfaces.
-- **Muted Silver** (`#A6A6A7`) / **Light Muted** (`#686466`): secondary text values that retain normal-text contrast.
+- **Dark Neutral** (`#112E26`): default dark background.
+- **Light Stone** (`#F9F6EF`): explicit light-theme background.
+- **Stone Text** (`#FFF4DE`): primary text on dark surfaces.
+- **Muted Silver** (`#C6CABE`) / **Light Muted** (`#686466`): secondary text values that retain normal-text contrast.
 - **Panel Tint** / **Panel Tint Strong**: theme-aware overlays used to lift list rows and clocks slightly without a resting shadow.
 
 ### Board Feedback (functional, not decorative)
@@ -131,11 +131,11 @@ The palette is deliberately narrow: dark neutral and light stone surfaces, two s
 - **Premove Blue** (`#141ec866`): highlights a queued premove.
 
 ### Named Rules
-**The Role-Bound Color Rule.** Burgundy means brand and primary action; dusty rose means selected, active, or focused; Ember means error or danger; review verdicts retain their semantic palette. Never make one color carry two unrelated states.
+**The Role-Bound Color Rule.** Terracotta means brand and primary action; apricot means selected, active, or focused; Ember means error or danger; review verdicts retain their semantic palette. Never make one color carry two unrelated states.
 
 ## 3. Typography
 
-**Body Font:** Source Sans 3 candidate, then system-ui and sans-serif fallbacks
+**Body Font:** Manrope candidate, then system-ui and sans-serif fallbacks
 **Label/Numeric Font:** the same stack; weight and feature settings carry the distinction
 
 **Character:** One typeface, doing all the work through weight, size, and `font-variant-numeric: tabular-nums` rather than a second family. Nothing about this system is a typographic showcase — the board is the visual centerpiece, and type stays out of its way.
@@ -167,7 +167,7 @@ Flat at rest, everywhere. Depth on static layouts comes from theme-aware Panel T
 ### Buttons
 - **Shape:** 6px radius (`{rounded.base}`), same as every other rounded element in the system — there is no separate button radius scale.
 - **Default:** transparent background, 1px border in the current text color (`currentColor`), `padding: 6px 14px`.
-- **Primary:** a filled Burgundy treatment is reserved for a single clear conversion or recovery action, such as game review or returning from 404. It must retain 4.5:1 text contrast in resting, hover, and active states and must not turn every action bar into competing filled buttons.
+- **Primary:** a filled Terracotta treatment is reserved for a single clear conversion or recovery action, such as game review or returning from 404. It must retain 4.5:1 text contrast in resting, hover, and active states and must not turn every action bar into competing filled buttons.
 - **Row action** (`padding: 2px 10px`, `Label` typography): the compact form used *only* for a control that sits inside a list row — the seek-list cancel, and the accept/decline/cancel/unblock controls in the social lists. Identical shape, border, hover and focus treatment; padding and type step down so a control never out-weighs the row it belongs to. This is a size, not a second button style, and it is the only size variant that exists. A control outside a row uses the default.
 - **Hover / Focus:** `Panel Tint` background fill plus **Interactive Lift** shadow on hover; a 3px Dusty Rose outline on `:focus-visible`. Both are additive to the flat default, never a permanent state.
 - **Ghost / disabled:** disabled buttons (e.g. "Create seek" before sign-in) keep the same shape but drop to reduced opacity with a `title` tooltip explaining why — never hidden entirely.
@@ -186,7 +186,7 @@ Flat at rest, everywhere. Depth on static layouts comes from theme-aware Panel T
 
 ### Clock
 - **Style:** `Panel Tint Strong` background, 6px radius, `Numeric` typography, `padding: 8px 12px`.
-- **Active state:** the side to move renders in Dusty Rose, sharing the selected/active role without borrowing the Burgundy action color.
+- **Active state:** the side to move renders in Dusty Rose, sharing the selected/active role without borrowing the Terracotta action color.
 
 ### Navigation
 - Plain text links (Stone Text at reduced opacity, full strength on hover), no underline and no resting pill background. The wordmark doubles as the home link.
@@ -196,7 +196,7 @@ Flat at rest, everywhere. Depth on static layouts comes from theme-aware Panel T
 ### Messages (inbox and conversation thread)
 - **Inbox rows** reuse the one List Row treatment above — `.panel-row` inside `.panel-list`, exactly as the seek, ratings, tournament and search lists do. There is no messages-specific row.
 - **Message bubble** (`.message-item`): `Panel Tint` fill, 6px radius, `padding: 8px 12px`, and `max-width: 80%`. The header uses the muted text role, with the sender stepping up to full-strength Stone Text so it reads before the timestamp.
-- **Authorship** is carried by **side and fill only** — the caller's own messages sit `flex-end` on `Panel Tint Strong`, everyone else's sit `flex-start` on `Panel Tint`. It does not borrow Burgundy or Dusty Rose for a second meaning.
+- **Authorship** is carried by **side and fill only** — the caller's own messages sit `flex-end` on `Panel Tint Strong`, everyone else's sit `flex-start` on `Panel Tint`. It does not borrow Terracotta or Dusty Rose for a second meaning.
 - **Deleted messages** render placeholder text in Muted Silver italic rather than the original body. A tombstone gets no border, badge, or color of its own.
 - **Composer** (`.composer-form`): shares the standard form-control treatment and declares only `flex: 1` for width. Its send button remains default because the row has only one action.
 
@@ -270,7 +270,7 @@ Flat at rest, everywhere. Depth on static layouts comes from theme-aware Panel T
 ### Notation Pane (studies viewer)
 - **Inline move text with indented variations.** Chess move trees render as inline wrapping move text (`1. e4 e5 2. Nf3 Nc6`) with indented blocks for variations, one step per nesting level, without bullets or list markers. This is the one place the app follows chess convention over its own list idiom — the same argument §1 makes for keeping classic board colours. Moves are not rendered as one per `.panel-row`.
 - **Mainline weight is unbolded.** `font-weight: 600` is strictly reserved for the clock's `Numeric` role. The mainline is distinguished from variations by indentation, structure, and muted voice, never by bold font weight.
-- **Selection uses the theme-aware `--sel` token as an outline, never a text-bearing fill.** The selected move carries a **2px** outline; keyboard focus keeps the standard **3px** ring, so both states remain distinguishable. Dusty Rose on the dark background and Deep Burgundy on Light Stone both exceed the 3:1 indicator floor.
+- **Selection uses the theme-aware `--sel` token as an outline, never a text-bearing fill.** The selected move carries a **2px** outline; keyboard focus keeps the standard **3px** ring, so both states remain distinguishable. Dusty Rose on the dark background and Deep Terracotta on Light Stone both exceed the 3:1 indicator floor.
 - **Accessible move buttons.** Each move in the tree is a focusable `<button class="notation-move">` control with an accessible `aria-label` (e.g. `Move 2 White Nf3!`). On coarse pointers (`@media (pointer: coarse)`), move targets expand to a minimum 44px hit area to ensure touch accessibility.
 - **NAG fusion and comment prose.** PGN NAG codes 1–6 fuse to the move glyph (`Bb5!`). Comments follow moves as inline prose in the muted `.count` voice (`#8f8f8c`). Positional assessment NAGs outside 1–6 render as empty strings to avoid unestablished system font glyphs.
 
@@ -278,8 +278,8 @@ Flat at rest, everywhere. Depth on static layouts comes from theme-aware Panel T
 
 ### Do:
 - **Do** keep the board as the single largest, highest-contrast element on every screen — nothing else scales up to compete with it.
-- **Do** use Burgundy for brand and primary action, and Dusty Rose for active/selected/focused state.
-- **Do** use the theme-aware `--sel` token for selection and focus. Explicit light mode remaps it to Deep Burgundy so the indicator remains compliant on Light Stone and the near-white promotion tile.
+- **Do** use Terracotta for brand and primary action, and Dusty Rose for active/selected/focused state.
+- **Do** use the theme-aware `--sel` token for selection and focus. Explicit light mode remaps it to Deep Terracotta so the indicator remains compliant on Light Stone and the near-white promotion tile.
 - **Do** keep every list (seeks, ratings, games, and any future list) on the identical `panel-row` treatment — one row style for the whole app.
 - **Do** reserve shadows for interaction feedback only (`Interactive Lift` on hover/focus/active) — resting layouts stay flat.
 - **Do** keep legal-move/last-move/premove board cues distinguishable by shape as well as color (dot vs. ring, full-square tint vs. outline) so they read without relying on hue alone.
@@ -288,7 +288,7 @@ Flat at rest, everywhere. Depth on static layouts comes from theme-aware Panel T
 ### Don't:
 - **Don't** build a generic SaaS-dashboard look — no card grids, no gradient hero banners, no tool-for-work chrome. This is a game, not a B2B console.
 - **Don't** add gamification clutter — no badge walls, streak counters, or achievement noise competing with the board or the game state. Achievements themselves are not banned and do exist on the profile; what is banned is giving them tiles, medals, tier colours, icons or a progress bar. See the Achievements component above for where that line falls.
-- **Don't** introduce additional accent colors "for variety." Burgundy, Dusty Rose, and Ember already have distinct semantic jobs; new hues require a new functional meaning and an accessible token contract.
+- **Don't** introduce additional accent colors "for variety." Terracotta, Dusty Rose, and Ember already have distinct semantic jobs; new hues require a new functional meaning and an accessible token contract.
 - **Don't** add a resting-state shadow to any card, panel, or list row — shadows only ever respond to interaction.
 - **Don't** introduce a new border-radius value. Everything rounded in this system uses the same 6px — a second radius reads as inconsistency, not craft.
 - **Don't** reuse the dark-mode `Panel Tint` unmodified in light mode. The `--panel` / `--panel-strong` tokens resolve to stone overlays on Dark Neutral and dark-neutral overlays on Light Stone; use those tokens rather than a raw fill.

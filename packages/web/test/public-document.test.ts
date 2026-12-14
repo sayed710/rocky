@@ -22,7 +22,7 @@ function mount(
 ): Mounted {
   const surface = new FakeElement('section', 'public-document');
   const doc = createFakeDoc(new Map([['public-document', surface]]));
-  (doc as unknown as { title: string }).title = 'Rookzen';
+  (doc as unknown as { title: string }).title = 'Morphy Chess';
   const i18n = options.i18n ?? createTestI18n({ doc });
   const handle = mountPublicDocument({
     doc,
@@ -149,7 +149,7 @@ test('the document title names the page while mounted and is restored on dispose
     `${enMessages['publicDocument.privacy.title']} · ${enMessages['shell.title']}`,
   );
   handle.dispose();
-  assert.equal((doc as unknown as { title: string }).title, 'Rookzen');
+  assert.equal((doc as unknown as { title: string }).title, 'Morphy Chess');
 });
 
 test('dispose empties the surface and stops reacting to locale changes', () => {
@@ -160,9 +160,9 @@ test('dispose empties the surface and stops reacting to locale changes', () => {
   i18n.setLocale('ar');
   assert.equal(surface.children.length, 0, 'a disposed document must not re-render');
   // A listener left subscribed would retitle whatever route is showing now.
-  assert.equal((doc as unknown as { title: string }).title, 'Rookzen');
+  assert.equal((doc as unknown as { title: string }).title, 'Morphy Chess');
   handle.dispose(); // idempotent
-  assert.equal((doc as unknown as { title: string }).title, 'Rookzen');
+  assert.equal((doc as unknown as { title: string }).title, 'Morphy Chess');
 });
 
 test('focus moves to the title only for in-app navigation, never on a direct load', () => {

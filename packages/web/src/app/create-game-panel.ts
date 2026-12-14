@@ -787,6 +787,18 @@ export class CreateGamePanel {
     }
   }
 
+  /** Open the existing form for confirmation, without posting a seek. */
+  openPreset(id: string): void {
+    if (this.trigger.disabled || this.pending || this.expanded) return;
+    const preset = CREATE_GAME_PRESETS.find((item) => item.id === id);
+    if (!preset) return;
+    const radio = this.form.querySelector<HTMLInputElement>(`input[name="cg-time"][value="${preset.id}"]`);
+    if (!radio) return;
+    radio.checked = true;
+    this.syncTimeSelection(false);
+    this.setExpanded(true);
+  }
+
   /** Keep disclosure state, focus, and error clearing synchronized. */
   private setExpanded(expanded: boolean): void {
     this.expanded = expanded;

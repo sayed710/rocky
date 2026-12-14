@@ -1,5 +1,5 @@
 /**
- * Static e2e smoke test: the Rookzen app loads and the lobby is visible.
+ * Static e2e smoke test: the Morphy Chess app loads and the lobby is visible.
  *
  * `/` routes to the lobby view (see `bootstrap.ts`); the board only mounts
  * for `/game/{id}` routes, which is covered by the vs-bot/vs-human specs.
@@ -35,13 +35,13 @@ test('theme toggle changes the actual colour scheme and exposes the next action'
   const toggle = page.locator('#theme-toggle');
   await expect(page.locator('html')).toHaveClass(/dark/);
   await expect(toggle).toHaveAttribute('aria-label', 'Switch to light theme');
-  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(36, 34, 36)');
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(17, 46, 38)');
 
   await toggle.click();
 
   await expect(page.locator('html')).toHaveClass(/light/);
   await expect(toggle).toHaveAttribute('aria-label', 'Switch to dark theme');
-  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(245, 241, 237)');
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(249, 246, 239)');
 });
 
 test('dark-first default ignores a light OS preference and a saved choice survives reload', async ({ page }) => {
@@ -51,7 +51,7 @@ test('dark-first default ignores a light OS preference and a saved choice surviv
   await expect(page.locator('html')).toHaveClass(/dark/);
   await page.locator('#theme-toggle').click();
   await expect(page.locator('html')).toHaveClass(/light/);
-  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#F5F1ED');
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#F9F6EF');
 
   await page.reload();
   await expect(page.locator('html')).toHaveClass(/light/);

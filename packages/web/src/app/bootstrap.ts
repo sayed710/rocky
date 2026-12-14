@@ -244,7 +244,7 @@ export function bootstrap(
         }
         if ('querySelector' in doc && typeof doc.querySelector === 'function') {
           const themeColor = doc.querySelector('meta[name="theme-color"]');
-          themeColor?.setAttribute('content', t === 'dark' ? '#242224' : '#F5F1ED');
+          themeColor?.setAttribute('content', t === 'dark' ? '#112E26' : '#F9F6EF');
         }
       },
     },
