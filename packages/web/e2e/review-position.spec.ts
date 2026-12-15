@@ -1,3 +1,4 @@
+import { openSettings } from './open-settings.js';
 /** Browser-only review targeting contract; API/socket fixtures isolate keyboard and locale behavior. */
 import { expect, test } from '@playwright/test';
 import type { GameReviewMove, GameReviewResponse } from '../src/api/models.js';
@@ -161,6 +162,7 @@ for (const locale of ['en', 'ar'] as const) {
 
     if (locale === 'en') {
       await expect(status).toHaveText('Reviewing e4. Best move: e2e4.');
+      await openSettings(page);
       await page.locator('#locale-select').focus();
       await page.locator('#locale-select').selectOption('ar');
       await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
@@ -181,6 +183,7 @@ for (const locale of ['en', 'ar'] as const) {
       await expect(page.locator('[data-square="e2"] .cb-piece')).toHaveCount(0);
       await expect(page.locator('[data-square="e4"] .cb-piece')).toHaveCount(1);
 
+      await openSettings(page);
       await page.locator('#locale-select').focus();
       await page.locator('#locale-select').selectOption('en');
       await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');

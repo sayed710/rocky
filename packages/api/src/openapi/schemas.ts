@@ -201,6 +201,7 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
     properties: {
       id: { type: 'string', format: 'uuid' },
       creatorId: { type: 'string', format: 'uuid' },
+      recipientHandle: { type: 'string' },
       creatorHandle: nullableString,
       creatorRating: nullable({
         type: 'number',
@@ -554,6 +555,7 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
     type: 'object',
     required: ['variant', 'timeControl'],
     properties: {
+      opponent: { type: 'string', minLength: 1 },
       variant: { type: 'string', enum: [...CREATABLE_VARIANTS] },
       timeControl: { $ref: '#/components/schemas/TimeControl' },
       rated: { type: 'boolean', description: 'Defaults to true.' },
@@ -2315,6 +2317,15 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
     additionalProperties: false,
   },
 
+  GameReviewProgress: {
+    type: 'object',
+    required: ['next', 'analyzed', 'total'],
+    properties: {
+      next: { type: 'string' },
+      analyzed: { type: 'integer', minimum: 1 },
+      total: { type: 'integer', minimum: 1 },
+    },
+  },
   GameReviewResponse: {
     oneOf: [
       {

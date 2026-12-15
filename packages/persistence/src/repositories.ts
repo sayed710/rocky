@@ -349,6 +349,8 @@ export const SEEK_TTL_MS = 10 * 60 * 1000;
 
 /** Persisted seek plus its optional acceptance receipt and denormalized creator handle. */
 export interface SeekRow {
+  readonly recipientId?: string;
+  readonly recipientHandle?: string;
   readonly id: string;
   readonly creatorId: string;
   /**
@@ -370,6 +372,8 @@ export interface SeekRow {
 
 /** Values required to publish a new open seek before any acceptance receipt exists. */
 export interface NewSeek {
+  readonly recipientId?: string;
+  readonly recipientHandle?: string;
   readonly id: string;
   readonly creatorId: string;
   /** Optional creator handle if known at seek creation time. */

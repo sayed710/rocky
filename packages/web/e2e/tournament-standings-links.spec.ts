@@ -1,3 +1,4 @@
+import { openSettings } from './open-settings.js';
 import { test, expect } from '@playwright/test';
 import type {
   ArenaStanding,
@@ -223,7 +224,9 @@ test.describe('Tournament standings profile links and focus preservation', () =>
     await expect(container.getByText('p3')).not.toBeFocused();
 
     const localeSelect = page.locator('#locale-select');
+    await openSettings(page);
     await expect(localeSelect).toBeVisible();
+    await openSettings(page);
     await localeSelect.selectOption('ar');
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
     const docWidth = await page.evaluate(() => document.documentElement.clientWidth);
@@ -232,6 +235,7 @@ test.describe('Tournament standings profile links and focus preservation', () =>
     await expect(rankSpans.first()).toHaveAttribute('dir', 'ltr');
     await expect(p1Row).toContainText('فوز: 2');
     await expect(p1Row).toContainText('🔥 سلسلة انتصارات');
+    await openSettings(page);
     await localeSelect.selectOption('en');
     await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
   });
@@ -313,6 +317,7 @@ test.describe('Tournament standings profile links and focus preservation', () =>
     expect(await page.evaluate(() => window.scrollY)).toBe(scrollYBefore);
 
     const externalControl = page.locator('#locale-select');
+    await openSettings(page);
     await externalControl.focus();
     await expect(externalControl).toBeFocused();
 
@@ -463,13 +468,16 @@ test.describe('Tournament standings profile links and focus preservation', () =>
     await expect(p2Row).toContainText('[Withdrawn]');
 
     const localeSelect = page.locator('#locale-select');
+    await openSettings(page);
     await expect(localeSelect).toBeVisible();
+    await openSettings(page);
     await localeSelect.selectOption('ar');
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
     await expect(p2Anchor).toHaveAttribute('dir', 'auto');
     await expect(p2Row).toContainText('كسر التعادل: 15');
     await expect(p2Row).toContainText('بوخهولز: 15');
     await expect(p2Row).toContainText('[منسحب]');
+    await openSettings(page);
     await localeSelect.selectOption('en');
     await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
   });

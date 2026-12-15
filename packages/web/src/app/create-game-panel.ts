@@ -95,6 +95,7 @@ export function formatMoreOptionsSummary(
 
 /** The validated settings sent through the existing seek-creation path. */
 export interface CreateGameParams {
+  readonly opponent?: string;
   readonly variant: Variant;
   readonly timeControl: TimeControl;
   readonly rated: boolean;
@@ -125,6 +126,7 @@ export class CreateGamePanel {
   private readonly callbacks: CreateGamePanelCallbacks;
   private readonly trigger: HTMLButtonElement;
   private readonly form: HTMLFormElement;
+  private readonly opponent: HTMLInputElement;
   private readonly submitBtn: HTMLButtonElement;
   private readonly cancelBtn: HTMLButtonElement;
   private readonly customFields: HTMLDivElement;
@@ -233,10 +235,18 @@ export class CreateGamePanel {
       this.createVariantField(prefs?.variant ?? DEFAULT_CREATE_GAME_VARIANT),
       this.createRatingField(prefs?.minRating ?? null, prefs?.maxRating ?? null),
     );
+    this.opponent = el(this.doc, 'input', { type: 'text', id: 'cg-opponent', autocomplete: 'off', dir: 'ltr' });
+    const challengeLabel = el(this.doc, 'span');
+    const localizeChallenge = () => {
+      challengeLabel.textContent = this.i18n.t('lobby.challengeLabel');
+      this.opponent.placeholder = this.i18n.t('lobby.challengeName');
+    };
+    localizeChallenge();
     this.form.append(
       this.createTimeField(prefs?.time ?? DEFAULT_PRESET_ID),
       this.createModeField(prefs?.mode ?? 'casual'),
       this.createColorField(prefs?.color ?? DEFAULT_CREATE_GAME_COLOR),
+      el(this.doc, 'label', { class: 'cg-challenge' }, challengeLabel, this.opponent),
       this.moreToggle,
       this.advancedRegion,
       el(this.doc, 'div', { class: 'cg-actions' }, this.submitBtn, this.cancelBtn),
@@ -250,6 +260,7 @@ export class CreateGamePanel {
     this.setAuthenticated(opts.initialAuthenticated ?? false);
 
     this.unsubscribeLocale = this.i18n.onLocaleChange(() => {
+      localizeChallenge();
       this.trigger.textContent = this.i18n.t('lobby.createGame');
       this.form.setAttribute('aria-label', this.i18n.t('lobby.createGame'));
       this.submitBtn.textContent = this.pending
@@ -775,7 +786,8 @@ export class CreateGamePanel {
     if (!submission) return;
     this.setPending(true);
     try {
-      const created = await this.callbacks.onSubmit(submission.params);
+      const opponent = this.opponent.value.trim();
+      const created = await this.callbacks.onSubmit(opponent ? { ...submission.params, opponent } : submission.params);
       if (created) {
         this.savePrefs(submission.prefs);
         this.setExpanded(false);
@@ -805,6 +817,7 @@ export class CreateGamePanel {
     this.trigger.setAttribute('aria-expanded', String(expanded));
     this.trigger.hidden = expanded;
     this.form.hidden = !expanded;
+    if (!expanded) this.opponent.value = '';
     if (expanded) {
       this.setAdvancedOpen(this.hasAdvancedState());
       this.form.querySelector<HTMLInputElement>('input[name="cg-time"]:checked')?.focus();

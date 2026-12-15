@@ -34,7 +34,7 @@ const APP_SHELL = [
 ];
 
 // Retain the established internal prefix while invalidating pre-Rookzen cached static assets.
-const CACHE_VERSION = 'gambit-v5';
+const CACHE_VERSION = 'gambit-v6';
 const CACHE_NAME = CACHE_VERSION;
 
 self.addEventListener('install', (event) => {

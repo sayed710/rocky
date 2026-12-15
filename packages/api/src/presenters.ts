@@ -124,6 +124,7 @@ export function sessionView(row: SessionRow): SessionView {
 
 /** A lobby seek view, enriched with the derived speed bucket and creator display identity. */
 export interface SeekView {
+  readonly recipientHandle?: string;
   readonly id: string;
   readonly creatorId: string;
   /**
@@ -157,6 +158,7 @@ export function seekView(row: SeekRow, creatorRating: RatingRow | null): SeekVie
   return {
     id: row.id,
     creatorId: row.creatorId,
+    ...(row.recipientHandle ? { recipientHandle: row.recipientHandle } : {}),
     creatorHandle: row.creatorHandle ?? null,
     creatorRating: row.creatorHandle != null
       && creatorRating?.userId === row.creatorId

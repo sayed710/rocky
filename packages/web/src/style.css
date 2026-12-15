@@ -608,12 +608,6 @@ a.button.primary:active {
 }
 
 /* --- Theme toggle button --- */
-#theme-toggle {
-  font-size: 1.25rem;
-  line-height: 1;
-  padding: 4px 8px;
-}
-
 /* Section headings use the Title token (1.25rem/700) — the No-Hero Rule:
    nothing scales past this, so the board stays the largest element. */
 /* More space above a heading than below it, so it reads as belonging to what follows rather than

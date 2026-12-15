@@ -1,3 +1,4 @@
+import { submitAction, type Action } from './actions.js';
 /**
  * Typed API layer — the frontend's single entry point to the M4 REST contract.
  *
@@ -184,6 +185,9 @@ export interface GambitClientOptions {
 }
 
 export class GambitClient {
+  runPlayerAction(action: Action, values: Record<string,string>, signal: AbortSignal) {
+    return submitAction(this.execute, action, values, signal);
+  }
   readonly session: SessionManager;
   readonly auth: AuthApi;
   readonly users: UsersApi;
@@ -647,13 +651,28 @@ export class GamesApi {
   }
 
   /** Request the authenticated player's completed-game review with caller-owned cancellation. */
-  review(id: string, signal?: AbortSignal): Promise<GameReviewResponse> {
-    return this.execute<GameReviewResponse>({
-      method: 'POST',
-      path: `/v1/games/${encodeURIComponent(id)}/review`,
-      auth: true,
-      ...(signal !== undefined ? { signal } : {}),
-    });
+  async review(id: string, signal?: AbortSignal, both = false,
+    progress?: (done: number, total: number) => void): Promise<GameReviewResponse> {
+    let batch = progress ? 'start' : undefined;
+    let last = 0;
+    for (;;) {
+      signal?.throwIfAborted();
+      const result: GameReviewResponse | {next:string; analyzed:number; total:number} = await this.execute({
+        method: 'POST',
+        path: `/v1/games/${encodeURIComponent(id)}/review`,
+        ...(both || batch ? { query: { ...(both ? { scope: 'both' } : {}), ...(batch ? { batch } : {}) } } : {}),
+        timeoutMs: 135_000, // Each batch has its own server deadline.
+        auth: true,
+        ...(signal !== undefined ? { signal } : {}),
+      });
+      if (!('next' in result)) return result;
+      signal?.throwIfAborted();
+      if (!result.next || !Number.isSafeInteger(result.analyzed) || !Number.isSafeInteger(result.total)
+        || result.analyzed <= last || result.analyzed >= result.total) throw new Error('Invalid review progress');
+      last = result.analyzed;
+      batch = result.next;
+      progress?.(last, result.total);
+    }
   }
 }
 

@@ -120,6 +120,7 @@ const DEFAULT_ANALYSIS_LINES = 3;
 
 /** Dependencies required to mount the game route. */
 interface GameMountDependencies {
+  readonly rehearse?: (fen:string,moves:readonly string[])=>void;
   readonly doc: Document;
   readonly boardEl: HTMLElement;
   readonly gameId: string;
@@ -210,12 +211,15 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   // Post-game review is deliberately separate from the live engine tools. It is not constructed
   // from browser history: the server owns the finished event stream and verifies player ownership.
   const gameReviewSectionEl = doc.getElementById('game-review');
+  const bothSides = doc.getElementById('review-both') as HTMLInputElement | null;
   const gameReviewRunBtn = doc.getElementById('game-review-run') as HTMLButtonElement | null;
   const gameReviewNoteEl = doc.getElementById('game-review-note');
   const gameReviewErrorEl = doc.getElementById('game-review-error');
   const gameReviewSummaryEl = doc.getElementById('game-review-summary');
+  const reviewTotal = doc.getElementById('review-total');
   const gameReviewMovesEl = doc.getElementById('game-review-moves');
   const gameReviewReturnFinalBtn = doc.getElementById('game-review-return-final');
+  const practiceReviewBtn = doc.getElementById('practice-review');
   // Public and engine-free, so it is offered to players and spectators alike once the game is over.
   const pgnExport = mountGamePgnExport({
     doc,
@@ -249,6 +253,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   const refreshGameReview = (): void => {
     const variantSupported = gameReviewSupportsVariant(gameReviewCapabilities, currentVariant);
     if (gameReviewSectionEl) gameReviewSectionEl.hidden = !gameOver || !isGamePlayer || !variantSupported;
+    if (bothSides) bothSides.disabled = gameReviewPending;
     if (gameReviewRunBtn) {
       gameReviewRunBtn.disabled = !gameOver
         || !isGamePlayer
@@ -272,6 +277,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
 
   /** Remove all private review nodes from persistent route DOM. */
   const clearGameReview = (): void => {
+    if (practiceReviewBtn) practiceReviewBtn.hidden = true;
     lastReviewResult = null;
     currentReviewNoteKey = null;
     currentReviewErrorKey = null;
@@ -284,6 +290,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
     }
     if (gameReviewSummaryEl) {
       gameReviewSummaryEl.hidden = true;
+      if (reviewTotal) reviewTotal.hidden = true;
       gameReviewSummaryEl.replaceChildren();
     }
     gameReviewMovesEl?.replaceChildren();
@@ -1605,6 +1612,11 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         return stat;
       }));
       gameReviewSummaryEl.hidden = false;
+      if (reviewTotal) {
+        reviewTotal.hidden = false;
+        const label = bothSides?.checked ? i18n.t('game.review.everyone') : i18n.t('game.review.mine');
+        reviewTotal.textContent = label + ' ' + review.moves.length + ' / ' + (review.totalPlayerMoves ?? review.moves.length);
+      }
     }
     if (gameReviewMovesEl) {
       gameReviewMovesEl.replaceChildren(...review.moves.map((move) => {
@@ -1613,7 +1625,9 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         const annotation = gameReviewAnnotation(move.classification);
         row.className = `panel-row game-review-move game-review-${annotation.tone}`;
         const moveLabel = doc.createElement('span');
-        moveLabel.textContent = `${move.ply}. ${move.san}`;
+        moveLabel.textContent = bothSides?.checked
+          ? `${Math.ceil(move.ply / 2)}${move.ply % 2 ? '.' : '...'} ${move.san}`
+          : `${move.ply}. ${move.san}`;
         applyLtrIsolation(moveLabel);
         const verdict = doc.createElement('strong');
         verdict.textContent = `${annotation.symbol} ${classificationLabel(annotation.label)}`;
@@ -1668,7 +1682,11 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   const gameReviewController = new GameReviewController({
     gameId,
     sessionId: gameReviewSessionId,
-    requestReview: (requestedGameId, signal) => deps.client.games.review(requestedGameId, signal),
+    requestReview: (requestedGameId, signal) => deps.client.games.review(requestedGameId, signal, bothSides?.checked === true, (done, total) => {
+      if (!signal.aborted && gameReviewNoteEl) {
+        gameReviewNoteEl.textContent = i18n.t('game.review.reviewingMoves') + ' ' + done + ' / ' + total;
+      }
+    }),
     callbacks: {
       onPhase: (phase) => {
         gameReviewPending = phase === 'loading';
@@ -1891,6 +1909,11 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
     && !analysisDisposed;
 
   refreshReturnFinalVisibility = (): void => {
+    if (practiceReviewBtn) {
+      practiceReviewBtn.textContent = i18n.t('game.review.practice');
+      practiceReviewBtn.hidden = !canReturnToFinal() || lastReviewResult?.variant !== 'standard'
+        || !selectedReviewPresentation?.bestMove || !deps.rehearse;
+    }
     if (gameReviewReturnFinalBtn) {
       gameReviewReturnFinalBtn.hidden = !canReturnToFinal();
     }
@@ -1914,6 +1937,13 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   };
 
   bindClick(gameReviewReturnFinalBtn, handleReturnFinal);
+  bindClick(practiceReviewBtn, () => {
+    if (!canReturnToFinal() || !selectedReviewFen || lastReviewResult?.variant !== 'standard') return;
+    const assessment = lastReviewResult.moves.find(m => m.fenBefore === selectedReviewFen)?.assessment;
+    if (!assessment?.bestMove) return;
+    const moves = assessment.bestLine?.[0] === assessment.bestMove ? assessment.bestLine : [assessment.bestMove];
+    deps.rehearse?.(selectedReviewFen, moves);
+  });
 
   if (token !== undefined) {
     gameSync.start();

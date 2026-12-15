@@ -43,7 +43,7 @@ const ROUTES: readonly RouteFixture[] = [
         await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
       });
     },
-    readySelector: '#create-game',
+    readySelector: '#auth-form',
     surfaceSelector: '#lobby',
   },
   {

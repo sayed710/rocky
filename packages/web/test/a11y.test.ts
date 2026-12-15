@@ -107,7 +107,7 @@ test('seek list has role=list', () => {
 });
 
 test('buttons have aria-label or text content', () => {
-  assert.ok(HTML_TEMPLATE.includes('aria-label="Toggle light/dark theme"'));
+  assert.ok(!HTML_TEMPLATE.includes('id="theme-toggle"'));
   assert.ok(HTML_TEMPLATE.includes('aria-label="Flip board"'));
   assert.ok(HTML_TEMPLATE.includes('aria-label="Sign out"'));
 });

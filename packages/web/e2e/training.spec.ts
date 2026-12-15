@@ -1,0 +1,131 @@
+import { test, expect } from '@playwright/test';
+import { Position } from '@chess-platform/core';
+import { openSettings } from './open-settings.js';
+import { combinations } from '../src/app/combinations.js';
+
+test('save a line mid-game, restore the cursor and continuation, then delete it',async({page})=>{
+  await page.goto('/');
+  const panel=page.locator('#training-panel');
+  const open=async()=>{
+    await page.locator('[data-practice=board]').click();
+    await panel.locator('summary').click();
+  };
+  await open();
+  await panel.getByLabel('Openings').selectOption({label:'Italian'});
+  await panel.getByText('Back',{exact:true}).click();
+  const fen=await panel.locator('textarea').inputValue();
+  await panel.getByLabel('Line name').fill('Italian study');
+  await panel.getByText('Save line',{exact:true}).click();
+  await page.reload();await open();
+  await panel.getByText('Italian study').click();
+  await expect(panel.locator('textarea')).toHaveValue(fen);
+  await panel.getByText('Next',{exact:true}).click();
+  await expect(panel.locator('[data-square=c4] .cb-p-wb')).toBeVisible();
+  page.once('dialog',d=>d.accept());
+  await panel.getByText('Delete',{exact:true}).click();
+  await page.reload();await open();
+  await expect(panel.getByText('Italian study')).toHaveCount(0);
+});
+
+test('solve all forced mates and replay missed tactics without a hint',async({page})=>{
+  await page.goto('/');
+  await page.locator('[data-practice=tactics]').click();
+  const panel=page.locator('#training-panel');
+  const play=async(uci:string)=>{
+    for(const sq of [uci.slice(0,2),uci.slice(2)])await panel.locator('[data-square='+sq+']').click();
+  };
+  await play('f5f4');
+  await expect(panel).toContainText('Try again');
+  await panel.getByText('Hint').click();
+  await expect(panel.locator('.selected')).toHaveAttribute('data-square','f5');
+  await panel.locator('[data-square=f5]').click();
+  for(const [i,[fen,first,reply,last]] of combinations.entries()){
+    if(i)await panel.getByText('Next puzzle').click();
+    const forced=Position.fromFen(fen).play(first);
+    expect(forced.isCheck()).toBe(true);
+    expect(forced.legalMoves().map(m=>forced.toUci(m))).toEqual([reply]);
+    expect(forced.play(reply).play(last).status()).toMatchObject({over:true,reason:'checkmate'});
+    await play(first);
+    await expect(panel).toContainText('Mate in one');
+    await play(last);
+    await expect(panel).toContainText('Checkmate');
+  }
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await page.locator('[data-practice=retry]').click();
+  await expect(panel).toContainText('Puzzle 1 of 1');
+  await play('f5c8');await play('c8b7');
+  await expect(panel).toContainText('Checkmate');
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await expect(page.locator('[data-practice=tactics]')).toBeVisible();
+  await expect(page.locator('[data-practice=retry]')).toHaveCount(0);
+});
+
+test('rehearse either side without overwriting the chosen line', async ({page})=>{
+  await page.goto('/');
+  await page.locator('[data-practice=board]').click();
+  const panel=page.locator('#training-panel');
+  const play=async (from:string,to:string)=>{
+    for(const sq of [from,to])await panel.locator('[data-square='+sq+']').click();
+  };
+  await panel.getByLabel('Openings').selectOption({label:'Italian'});
+  await panel.getByText('Practice as Black').click();
+  await expect(panel.locator('.practice-cell').first()).toHaveAttribute('data-square','h1');
+  await play('c7','c5');
+  await expect(panel).toContainText('Legal move');
+  await panel.getByText('Hint').click();
+  await expect(panel.locator('.selected')).toHaveAttribute('data-square','e7');
+  await panel.locator('[data-square=e5]').click();
+  await expect(panel.locator('[data-square=f3] .cb-p-wn')).toBeVisible();
+  await play('b8','c6');
+  await expect(panel).toContainText('Line completed');
+  await expect(panel.locator('[data-square=c4] .cb-p-wb')).toBeVisible();
+  await panel.locator('textarea').fill('1.d4 (1.e4 e5) d5 2.c4');
+  await panel.getByText('Load position or game').click();
+  await panel.getByText('Practice as White').click();
+  await play('d2','d4');
+  await play('c2','c4');
+  await expect(panel).toContainText('Line completed');
+});
+
+test('practice loads a main line, supports navigation and plays legal moves in both languages',async ({page})=>{
+  await page.goto('/');
+  await expect(page.locator('#locale-select')).toBeHidden();
+  await openSettings(page);
+  await page.locator('#locale-select').selectOption('ar');
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('dir','rtl');
+  await page.setViewportSize({width:390,height:820});
+  await page.locator('[data-practice=board]').click();
+  const panel=page.locator('#training-panel');
+  await expect(panel.locator('.practice-cell')).toHaveCount(64);
+  await panel.locator('[data-square=e2]').click();
+  await panel.locator('[data-square=e4]').click();
+  await expect(panel.locator('textarea')).toHaveValue(Position.initial().play('e2e4').fen());
+  await panel.locator('textarea').fill('1. e4 e5 2. Nf3 Nc6');
+  await panel.getByText('تحميل الوضعية أو المباراة').click();
+  await expect(panel.locator('[data-square=c6] .cb-p-bn')).toBeVisible();
+  await panel.getByText('السابق').click();
+  await expect(panel.locator('[data-square=b8] .cb-p-bn')).toBeVisible();
+  await panel.getByText('التالي').click();
+  await expect(panel.locator('[data-square=c6] .cb-p-bn')).toBeVisible();
+  await expect.poll(()=>panel.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1);
+  await page.keyboard.press('Escape');
+  await page.locator('[data-practice=daily]').click();
+  await panel.getByText('تلميح').click();
+  await expect(panel.locator('.selected')).toHaveCount(1);
+  await expect(panel.locator('.target').first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  for(const mode of ['three','five','survival','coordinates']){
+    await page.locator('[data-practice='+mode+']').click();
+    await expect(panel.locator('.practice-cell')).toHaveCount(64);
+    if(mode==='coordinates'){
+      const square=(await panel.locator('strong').innerText()).slice(-2);
+      await panel.locator('[data-square='+square+']').click();
+      await expect(panel).toContainText('النقاط 1');
+    }
+    await page.keyboard.press('Escape');
+  }
+});

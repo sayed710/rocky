@@ -1,3 +1,4 @@
+import { openSettings } from './open-settings.js';
 import { expect, test } from '@playwright/test';
 
 for (const locale of ['en', 'ar'] as const) {
@@ -366,6 +367,7 @@ test('lobby variant filter survives live EN->AR->EN locale switching', async ({ 
   const status = page.locator('#seek-filter .seek-filter-status');
   const announcer = page.locator('#seek-filter .seek-filter-announcement');
   await expect(filterSelect).toBeVisible();
+  await openSettings(page);
   await expect(localeSelect).toBeVisible();
 
   await filterSelect.focus();
@@ -386,6 +388,7 @@ test('lobby variant filter survives live EN->AR->EN locale switching', async ({ 
   ]);
   await expect(filterSelect).toHaveAccessibleName('Filter by variant');
 
+  await openSettings(page);
   await localeSelect.focus();
   await localeSelect.selectOption('ar');
   await expect(localeSelect).toBeFocused();
@@ -407,6 +410,7 @@ test('lobby variant filter survives live EN->AR->EN locale switching', async ({ 
   ]);
   await expect(filterSelect).toHaveAccessibleName('تصفية حسب النوع');
 
+  await openSettings(page);
   await localeSelect.selectOption('en');
   await expect(localeSelect).toBeFocused();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');

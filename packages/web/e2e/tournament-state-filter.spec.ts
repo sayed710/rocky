@@ -1,3 +1,4 @@
+import { openSettings } from './open-settings.js';
 import { test, expect } from '@playwright/test';
 
 test.describe('Tournament state filter', () => {
@@ -183,6 +184,7 @@ test.describe('Tournament state filter', () => {
     });
     await page.reload();
     await expect(page.locator('#tournament-list')).toContainText('لا توجد بطولات متاحة');
+    await openSettings(page);
     await page.locator('#locale-select').selectOption('en');
     await expect(page.locator('#tournament-list')).toContainText('No tournaments available');
   });
@@ -244,6 +246,7 @@ test.describe('Tournament state filter', () => {
     await expect(page.locator('#tournaments-status')).toHaveText('');
     await expect(page.locator('#tournament-list')).toBeEmpty();
 
+    await openSettings(page);
     await page.locator('#locale-select').selectOption('ar');
     await expect(page.locator('#tournaments-error')).toBeVisible();
     await expect(page.locator('#tournaments-error')).toContainText('Tournament list failed');

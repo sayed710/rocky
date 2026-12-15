@@ -33,6 +33,7 @@ const STATIC_SPECS = new Set([
   'create-game-responsive.spec.ts',
   'offline-navigation.spec.ts',
   'service-worker-update.spec.ts',
+  'training.spec.ts',
   'leaderboard.spec.ts',
   'password-recovery.spec.ts',
   'email-verification.spec.ts',

@@ -40,17 +40,22 @@
         </form>
       </nav>
       <span id="auth-status" role="status" aria-live="polite">Not signed in</span>
-      <label class="locale-control" for="locale-select">
-        <span class="sr-only" data-i18n="shell.language">Language</span>
+      <button type="button" class="button" id="open-settings" popovertarget="site-settings" data-i18n="shell.settings">Settings</button>
+      <div popover id="site-settings" role="group" aria-labelledby="settings-heading">
+        <h2 id="settings-heading" data-i18n="shell.settings">Settings</h2>
+        <label class="locale-control" for="locale-select">
+        <span data-i18n="shell.language">Language</span>
         <select id="locale-select" name="locale">
           <option value="en" lang="en" dir="ltr">English</option>
           <option value="ar" lang="ar" dir="rtl">العربية</option>
         </select>
-      </label>
+        </label>
+      </div>
+      <button id="player-tools" type="button" class="button" data-i18n="shell.tools" hidden>Tools</button>
       <button id="auth-logout" type="button" aria-label="Sign out" data-i18n-aria-label="shell.authStatus.signOut" data-i18n="shell.authStatus.signOut" hidden>Sign out</button>
-      <button id="theme-toggle" type="button" aria-label="Toggle light/dark theme" data-i18n-aria-label="shell.themeToggle">🌙</button>
       <button id="flip" type="button" aria-label="Flip board" data-i18n-aria-label="shell.flipBoardAria" data-i18n="shell.flipBoard" hidden>Flip</button>
     </header>
+    <dialog id="player-panel" aria-labelledby="player-tools"></dialog>
     <main id="app-main">
     <section class="game" id="game-main">
       <section id="board" aria-label="Chess board" data-i18n-aria-label="game.board.aria"></section>
@@ -136,10 +141,13 @@
         <section id="game-review" class="analysis-panel game-review" aria-labelledby="game-review-heading" hidden>
           <h2 id="game-review-heading" class="analysis-title" data-i18n="game.review.title">Game review</h2>
           <p id="game-review-note" class="count" role="status" aria-live="polite">Available when the game ends.</p>
+          <label><input type="checkbox" id="review-both"> <span data-i18n="game.review.both">Include opponent’s moves</span></label>
           <button id="game-review-run" type="button" class="button primary" data-i18n="game.review.run">Review my game</button>
           <div id="game-review-error" class="error" role="alert" hidden></div>
+          <p id="review-total" class="count" hidden></p>
           <div id="game-review-summary" class="panel-list game-review-summary" hidden></div>
           <button id="game-review-return-final" type="button" class="button" data-i18n="game.review.returnFinal" hidden>Return to final position</button>
+          <button id="practice-review" class="button" type="button" hidden></button>
           <div id="game-review-moves" class="panel-list" aria-busy="false"></div>
         </section>
         <section id="game-export" class="analysis-panel game-export" aria-labelledby="game-export-heading" hidden>
@@ -251,7 +259,9 @@
       <div id="seek-filter" class="seek-filter"></div>
       <div id="seek-list" class="seek-list" role="list"></div>
       <p id="lobby-error" class="error" role="alert"></p>
+      <div id="training-hub"></div>
     </section>
+    <dialog id="training-panel" aria-labelledby="training-title"></dialog>
     <section id="auth" class="auth" aria-labelledby="auth-heading">
       <h2 id="auth-heading">Sign in to play</h2>
       <p class="auth-context" data-i18n="auth.context">Sign in or register to create seeks, challenge bots, and track your rating.</p>

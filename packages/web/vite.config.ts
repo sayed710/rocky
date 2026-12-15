@@ -17,6 +17,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
+      '@chess-platform/core': fileURLToPath(new URL('../chess-core/src/index.ts', import.meta.url)),
       // The browser needs only the shared bot identity and clock speed classification helpers.
       // The package emits CommonJS, so point Vite at its browser-safe TypeScript source.
       '@chess-platform/game': fileURLToPath(new URL('../game/src/client.ts', import.meta.url)),

@@ -99,9 +99,10 @@ export class LobbyController {
   async refresh(): Promise<void> {
     if (this.disposed) return;
     const generation = ++this.requestGeneration;
+    const viewer = this.client.session?.current?.user.id;
     try {
       const seeks = await this.client.seeks.list();
-      if (!this.isCurrent(generation)) return;
+      if (!this.isCurrent(generation) || (viewer && viewer !== this.client.session?.current?.user.id)) return;
 
       const openSeeks = seeks.filter((s) => s.gameId === null);
       const namesMap = new Map<string, SocialPlayer>();
@@ -136,7 +137,7 @@ export class LobbyController {
           } catch {
             return;
           }
-          if (!this.isCurrent(generation)) return;
+          if (!this.isCurrent(generation) || viewer !== this.client.session?.current?.user.id) return;
 
           const enrichedNames = new Map(namesMap);
           for (const [id, player] of gqlNames) {
@@ -177,6 +178,7 @@ export class LobbyController {
 
   /** Create a new seek. Returns the created seek on success. */
   async createSeek(params: {
+    opponent?: string;
     variant: Variant;
     timeControl: TimeControl;
     rated?: boolean;
@@ -193,6 +195,7 @@ export class LobbyController {
     this.callbacks.onCreatePending(true);
     try {
       const body: CreateSeekRequest = {
+        ...(params.opponent ? { opponent: params.opponent } : {}),
         variant: params.variant,
         timeControl: params.timeControl,
         ...(params.rated !== undefined ? { rated: params.rated } : {}),

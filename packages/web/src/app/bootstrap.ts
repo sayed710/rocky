@@ -1,3 +1,5 @@
+import { mountPlayerTools } from './player-tools.js';
+import { mountTraining } from './training.js';
 /**
  * DOM entry for the composition root: build the application graph, mount the
  * active route view, and return the wired handles. It is invoked from
@@ -273,6 +275,8 @@ export function bootstrap(
   const authRegisterEl = doc.getElementById('auth-register');
   const authPasskeyEl = doc.getElementById('auth-passkey');
   const authLogoutEl = doc.getElementById('auth-logout');
+  const tools = mountPlayerTools(doc, app.api, () => app.i18n.locale);
+  const training = mountTraining(doc, app.api, app.i18n);
   const authStatusEl = doc.getElementById('auth-status');
   const authSectionEl = doc.getElementById('auth');
 
@@ -306,6 +310,8 @@ export function bootstrap(
   const shellLocalization = {
     dispose: () => {
       unsubAuthLocale();
+      tools.dispose();
+      training.dispose();
       unsubThemeLocale();
       shellLocalizationHandle.dispose();
     },
@@ -327,6 +333,8 @@ export function bootstrap(
       onLogoutRequested: () => gameLogoutHandler?.(),
       onSessionChange: (session) => {
         currentAuthSession = session;
+        tools.session(session?.userId);
+        training.session(session);
         if (session !== null) {
           currentAuthError = null;
           if (authErrorEl) authErrorEl.textContent = '';
@@ -436,6 +444,8 @@ export function bootstrap(
   // Set initial auth section visibility from already-known route and auth state
   if (authSectionEl) authSectionEl.hidden = auth.currentSession !== null || hideAuthSection;
   if (authLogoutEl) authLogoutEl.hidden = auth.currentSession === null;
+  tools.session(auth.currentSession?.userId);
+  training.session(auth.currentSession);
 
   applyRouteSurface(doc, route);
 
@@ -464,6 +474,7 @@ export function bootstrap(
   const boardEl = doc.getElementById('board');
   if (boardEl && gameId) {
     const mountedGame = mountGame({
+      rehearse: training.review,
       doc,
       boardEl,
       gameId,

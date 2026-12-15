@@ -1,3 +1,4 @@
+import { openSettings } from './open-settings.js';
 /**
  * Static browser contract for the focused Create-a-Game Web surface.
  *
@@ -81,6 +82,7 @@ test('Morphy quick times open the real form without posting before confirmation'
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await openCreateGame(page);
+  await openSettings(page);
   await page.locator('#locale-select').selectOption('ar');
   for (const time of ['3+2', '5+3', '10+0', '15+10']) {
     await page.locator('#create-game-form .cg-cancel').click();

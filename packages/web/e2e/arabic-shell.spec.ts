@@ -1,3 +1,4 @@
+import { openSettings } from './open-settings.js';
 import { test, expect, type Page } from '@playwright/test';
 import { build } from 'vite';
 import { fileURLToPath } from 'node:url';
@@ -46,6 +47,7 @@ for (const width of sizes) for (const route of routes) {
 
 test('native selector preserves focus, locale on reload and SPA navigation; English restores', async ({ page }) => {
   await page.goto('/');
+  await openSettings(page);
   const selector = page.locator('#locale-select');
   await expect(selector).toHaveAccessibleName('Language');
   await selector.focus();
@@ -58,6 +60,7 @@ test('native selector preserves focus, locale on reload and SPA navigation; Engl
   await page.locator('.nav a[data-route="courses"]').click();
   await expect(page.locator('#courses')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  await openSettings(page);
   await page.locator('#locale-select').selectOption('en');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
@@ -359,6 +362,7 @@ test('profile games pending route, live locale switch and reload reset', async (
   }
 
   const localeSelect = page.locator('#locale-select');
+  await openSettings(page);
   await localeSelect.focus();
   await localeSelect.selectOption('ar');
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
@@ -379,6 +383,7 @@ test('profile games pending route, live locale switch and reload reset', async (
 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 
+  await openSettings(page);
   await localeSelect.focus();
   await localeSelect.selectOption('en');
   await expect(localeSelect).toBeFocused();

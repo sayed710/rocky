@@ -1,3 +1,4 @@
+import { ReviewBatches } from './game-review/batches.js';
 /**
  * @packageDocumentation
  * The route table. Each route couples its OpenAPI contract, its auth policy, and
@@ -253,6 +254,7 @@ const MAX_SEARCH_LIMIT = 100;
 /** Build the fully-wired router. */
 export function buildRouter(deps: RouteDeps): Router {
   const router = new Router();
+  const reviewBatches = new ReviewBatches();
   const { auth, repos, clock, ids, chess960Starts, info, rateLimiter, config } = deps;
   const assistanceGuard = new LiveGameAssistanceGuard(repos.events);
   /** Capacity exhaustion is a temporary service refusal, not an internal HTTP 500. */
@@ -1605,7 +1607,7 @@ export function buildRouter(deps: RouteDeps): Router {
     AUTHED,
     async (ctx) => {
       const identity = requireAuth(ctx);
-      const body = strictObject(ctx.body, ['variant', 'timeControl', 'rated', 'color', 'minRating', 'maxRating']);
+      const body = strictObject(ctx.body, ['variant', 'timeControl', 'rated', 'color', 'minRating', 'maxRating', 'opponent']);
       const variant = parseCreatableVariant(reqString(body, 'variant'));
       const timeControl = parseTimeControl(body['timeControl']);
       const rated = body['rated'] === undefined ? true : body['rated'] === true;
@@ -1622,9 +1624,16 @@ export function buildRouter(deps: RouteDeps): Router {
         { key: `seek-create:ip:${ctx.ip ?? 'unknown'}`, limit: config.rateLimit.seekCreation.perIp },
       ]);
       const creatorRating = await repos.ratings.get(identity.userId, variant, classifySpeed(timeControl));
+      const opponent = body['opponent'] === undefined ? undefined : reqString(body, 'opponent', { trim: true, pattern: HANDLE_PATTERN });
+      const target = opponent ? await findUserByHandle(repos, opponent) : null;
+      if (target) {
+        if (target.id === identity.userId) throw HttpError.badRequest('cannot challenge yourself');
+        if (await checkSocialRepo().isBlockedBetween(identity.userId, target.id)) throw HttpError.notFound('user not found');
+      }
       const seek = await repos.seeks.create({
         id: ids.next(),
         creatorId: identity.userId,
+        ...(target ? { recipientId: target.id, recipientHandle: target.handle } : {}),
         creatorHandle: identity.handle,
         variant,
         timeControl,
@@ -1640,7 +1649,7 @@ export function buildRouter(deps: RouteDeps): Router {
   router.delete(
     '/v1/seeks/:id',
     doc({
-      summary: 'Cancel a seek (owner or moderator)',
+      summary: 'Cancel or decline a seek (creator, recipient or moderator)',
       tags: ['seeks'],
       security: 'bearer',
       params: [pathParam('id', 'Seek id')],
@@ -1652,7 +1661,8 @@ export function buildRouter(deps: RouteDeps): Router {
       const seek = await repos.seeks.findById(ctx.params['id']!);
       if (!seek) throw HttpError.notFound('seek not found');
       const privileged = identity.roles.includes('moderator') || identity.roles.includes('admin');
-      if (seek.creatorId !== identity.userId && !privileged) {
+      if (seek.recipientId && seek.recipientId !== identity.userId && seek.creatorId !== identity.userId && !privileged) throw HttpError.notFound('seek not found');
+      if (seek.creatorId !== identity.userId && seek.recipientId !== identity.userId && !privileged) {
         throw HttpError.forbidden('only the creator or a moderator can cancel this seek');
       }
       const removed = await repos.seeks.remove(seek.id);
@@ -1681,7 +1691,8 @@ export function buildRouter(deps: RouteDeps): Router {
     async (ctx) => {
       const identity = requireAuth(ctx);
       const seek = await repos.seeks.findById(ctx.params['id']!);
-      if (!seek || seek.gameId !== null) {
+      if (!seek || seek.gameId !== null || (seek.recipientId &&
+          (seek.recipientId !== identity.userId || await checkSocialRepo().isBlockedBetween(seek.creatorId, identity.userId)))) {
         throw HttpError.notFound('seek not found or already accepted');
       }
       if (seek.creatorId === identity.userId) throw HttpError.badRequest('cannot accept own seek');
@@ -1900,12 +1911,16 @@ export function buildRouter(deps: RouteDeps): Router {
       summary: 'Review a player\'s completed game with fixed-policy engine assessments',
       tags: ['games', 'analysis'],
       security: 'bearer',
-      params: [pathParam('id', 'Game id')],
+      params: [pathParam('id', 'Game id'),
+        { name: 'batch', in: 'query', required: false, description: 'Use start, then the returned next value until HTTP 200', schema: { type: 'string' } },
+        { name: 'scope', in: 'query', required: false, description: 'Include both players or only the caller', schema: { type: 'string', enum: ['mine', 'both'] } }],
       responses: {
+        202: ['GameReviewProgress', 'Continue the review with the returned batch cursor'],
+        409: ['Error', 'Invalid or expired review cursor'],
         200: ['GameReviewResponse', 'The authenticated player\'s completed-game review'],
         401: ['Error', 'Authentication required'],
         404: ['Error', 'No completed game belonging to the player'],
-        422: ['Error', 'The request carried a body, or the game uses an unsupported variant, has no moves, or exceeds the instant-review limit'],
+        422: ['Error', 'The request carried a body, or the game uses an unsupported variant, has no moves, or uses an invalid scope'],
         429: ['Error', 'Rate limit exceeded'],
         503: ['Error', 'Game review is not configured, cancelled, or the engine is unavailable'],
       },
@@ -1921,7 +1936,12 @@ export function buildRouter(deps: RouteDeps): Router {
         { key: `game-review:user:${identity.userId}`, limit: config.rateLimit.gameReview.perUser },
         { key: `game-review:ip:${ctx.ip ?? 'unknown'}`, limit: config.rateLimit.gameReview.perIp },
       ]);
-      const outcome = await service.review({ gameId, userId: identity.userId, signal: ctx.signal }, charge);
+      const scope = oneOf(ctx.query.get('scope') ?? 'mine', ['mine', 'both'] as const, 'scope');
+      const input = { gameId, ...(scope === 'both' ? { both: true } : {}), userId: identity.userId, signal: ctx.signal };
+      const cursor = ctx.query.get('batch');
+      const outcome = cursor === null ? await service.review(input, charge)
+        : await reviewBatches.run(service, input, cursor, charge, () => ids.next());
+      if ('next' in outcome) return json(202, outcome);
       return json(200, gameReviewView(outcome));
     },
   );

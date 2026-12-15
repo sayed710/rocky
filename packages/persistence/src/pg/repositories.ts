@@ -111,6 +111,8 @@ interface GameDbRow {
 }
 
 interface SeekDbRow {
+  recipient_id?: string | null;
+  recipient_handle?: string | null;
   id: string;
   creator_id: string;
   creator_handle?: string | null;
@@ -205,6 +207,7 @@ function toSeek(r: SeekDbRow): SeekRow {
   return {
     id: r.id,
     creatorId: r.creator_id,
+    ...(r.recipient_id ? { recipientId: r.recipient_id, recipientHandle: r.recipient_handle ?? r.recipient_id } : {}),
     creatorHandle: r.creator_handle ?? null,
     variant: r.variant as Variant,
     timeControl: r.time_control,
@@ -631,11 +634,11 @@ export class PgSeeksRepository implements SeeksRepository {
   async create(seek: NewSeek): Promise<SeekRow> {
     const res = await this.pool.query<SeekDbRow>(
       `WITH inserted AS (
-         INSERT INTO seeks (id, creator_id, variant, time_control, rated, color, min_rating, max_rating)
-         VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8)
-         RETURNING id, creator_id, variant, time_control, rated, color, min_rating, max_rating, created_at, game_id, accepted_at
+         INSERT INTO seeks (id, recipient_id, creator_id, variant, time_control, rated, color, min_rating, max_rating)
+         VALUES ($1, $9, $2, $3, $4::jsonb, $5, $6, $7, $8)
+         RETURNING id, recipient_id, creator_id, variant, time_control, rated, color, min_rating, max_rating, created_at, game_id, accepted_at
        )
-       SELECT i.id, i.creator_id, u.handle AS creator_handle, i.variant, i.time_control, i.rated, i.color, i.min_rating, i.max_rating, i.created_at, i.game_id, i.accepted_at
+       SELECT i.id, i.recipient_id, (SELECT handle FROM users WHERE id = i.recipient_id) AS recipient_handle, i.creator_id, u.handle AS creator_handle, i.variant, i.time_control, i.rated, i.color, i.min_rating, i.max_rating, i.created_at, i.game_id, i.accepted_at
        FROM inserted i
        LEFT JOIN users u ON u.id = i.creator_id`,
       [
@@ -647,6 +650,7 @@ export class PgSeeksRepository implements SeeksRepository {
         seek.color ?? 'random',
         seek.minRating ?? null,
         seek.maxRating ?? null,
+        seek.recipientId ?? null,
       ],
     );
     return toSeek(res.rows[0]!);
@@ -662,7 +666,7 @@ export class PgSeeksRepository implements SeeksRepository {
   async findById(id: string): Promise<SeekRow | null> {
     if (!isCanonicalUuid(id)) return null;
     const res = await this.pool.query<SeekDbRow>(
-      `SELECT s.id, s.creator_id, u.handle AS creator_handle, s.variant, s.time_control, s.rated, s.color, s.min_rating, s.max_rating, s.created_at, s.game_id, s.accepted_at
+      `SELECT s.id, s.recipient_id, (SELECT handle FROM users WHERE id = s.recipient_id) AS recipient_handle, s.creator_id, u.handle AS creator_handle, s.variant, s.time_control, s.rated, s.color, s.min_rating, s.max_rating, s.created_at, s.game_id, s.accepted_at
        FROM seeks s
        LEFT JOIN users u ON u.id = s.creator_id
        WHERE s.id = $1`,
@@ -683,10 +687,10 @@ export class PgSeeksRepository implements SeeksRepository {
   async listOpen(limit: number, creatorId?: string): Promise<SeekRow[]> {
     const cid = creatorId ?? '00000000-0000-0000-0000-000000000000';
     const res = await this.pool.query<SeekDbRow>(
-      `SELECT id, creator_id, creator_handle, variant, time_control, rated, color, min_rating, max_rating, created_at, game_id, accepted_at
+      `SELECT id, recipient_id, recipient_handle, creator_id, creator_handle, variant, time_control, rated, color, min_rating, max_rating, created_at, game_id, accepted_at
        FROM (
          (
-           SELECT 0 AS result_kind, s.id, s.creator_id, u.handle AS creator_handle, s.variant, s.time_control, s.rated, s.color, s.min_rating, s.max_rating, s.created_at, s.game_id, s.accepted_at
+           SELECT 0 AS result_kind, s.id, s.recipient_id, (SELECT handle FROM users WHERE id = s.recipient_id) AS recipient_handle, s.creator_id, u.handle AS creator_handle, s.variant, s.time_control, s.rated, s.color, s.min_rating, s.max_rating, s.created_at, s.game_id, s.accepted_at
            FROM seeks s
            LEFT JOIN users u ON u.id = s.creator_id
            LEFT JOIN games g ON g.id = s.game_id
@@ -699,10 +703,10 @@ export class PgSeeksRepository implements SeeksRepository {
          )
          UNION ALL
          (
-           SELECT 1 AS result_kind, s.id, s.creator_id, u.handle AS creator_handle, s.variant, s.time_control, s.rated, s.color, s.min_rating, s.max_rating, s.created_at, s.game_id, s.accepted_at
+           SELECT 1 AS result_kind, s.id, s.recipient_id, (SELECT handle FROM users WHERE id = s.recipient_id) AS recipient_handle, s.creator_id, u.handle AS creator_handle, s.variant, s.time_control, s.rated, s.color, s.min_rating, s.max_rating, s.created_at, s.game_id, s.accepted_at
            FROM seeks s
            LEFT JOIN users u ON u.id = s.creator_id
-           WHERE s.game_id IS NULL AND s.created_at > NOW() - $3::interval
+           WHERE s.game_id IS NULL AND (s.recipient_id IS NULL OR s.creator_id = $2 OR s.recipient_id = $2) AND s.created_at > NOW() - $3::interval
            ORDER BY s.created_at ASC, s.id ASC
            LIMIT $1
          )
@@ -795,9 +799,9 @@ export class PgSeekAcceptor implements SeekAcceptor {
         `WITH updated AS (
            UPDATE seeks SET game_id = $1, accepted_at = NOW()
            WHERE id = $2 AND game_id IS NULL AND created_at > NOW() - $3::interval
-           RETURNING id, creator_id, variant, time_control, rated, color, min_rating, max_rating, created_at, game_id, accepted_at
+           RETURNING id, recipient_id, creator_id, variant, time_control, rated, color, min_rating, max_rating, created_at, game_id, accepted_at
          )
-         SELECT u_seek.id, u_seek.creator_id, u.handle AS creator_handle, u_seek.variant, u_seek.time_control, u_seek.rated, u_seek.color, u_seek.min_rating, u_seek.max_rating, u_seek.created_at, u_seek.game_id, u_seek.accepted_at
+         SELECT u_seek.id, u_seek.recipient_id, (SELECT handle FROM users WHERE id = u_seek.recipient_id) AS recipient_handle, u_seek.creator_id, u.handle AS creator_handle, u_seek.variant, u_seek.time_control, u_seek.rated, u_seek.color, u_seek.min_rating, u_seek.max_rating, u_seek.created_at, u_seek.game_id, u_seek.accepted_at
          FROM updated u_seek
          LEFT JOIN users u ON u.id = u_seek.creator_id`,
         [gameId, seekId, SEEK_TTL_INTERVAL],

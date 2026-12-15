@@ -36,6 +36,8 @@ export interface RequestSpec {
   readonly headers?: Readonly<Record<string, string>>;
   /** JSON-encodable request body; omit for bodyless requests. */
   readonly body?: unknown;
+  /** Override the default for a bounded long-running operation. */
+  readonly timeoutMs?: number;
   /** Caller cancellation signal (in addition to the client's own timeout). */
   readonly signal?: AbortSignal;
   /** Override the method-based retry-safety decision. */
@@ -126,11 +128,12 @@ export class HttpClient {
 
   private async sendOnce(method: HttpMethod, url: string, spec: RequestSpec): Promise<HttpResponse> {
     const controller = new AbortController();
+    const timeoutMs = spec.timeoutMs ?? this.timeoutMs;
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
       controller.abort();
-    }, this.timeoutMs);
+    }, timeoutMs);
 
     const external = spec.signal;
     const onExternalAbort = (): void => controller.abort();
@@ -153,7 +156,7 @@ export class HttpClient {
     try {
       response = await this.transport.send(request);
     } catch (error) {
-      if (timedOut) throw new TimeoutError(this.timeoutMs, error);
+      if (timedOut) throw new TimeoutError(timeoutMs, error);
       if (external?.aborted) throw new RequestAbortedError('request aborted by caller', error);
       if (isAbortLike(error)) throw new RequestAbortedError('request aborted', error);
       throw new NetworkError('network request failed', error);

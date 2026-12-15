@@ -9,5 +9,5 @@ These SVG piece images are the **Cburnett** set by Colin M. L. Burnett.
   **GFDL**. Used here under the GPL, which is compatible with this project's
   AGPL-3.0-or-later license.
 
-The two kings (wK.svg and bK.svg) have a rounded crown adapted for Morphy Chess.
-The ten other files are unmodified copies. If you redistribute them, keep this notice.
+The twelve files (`w{K,Q,R,B,N,P}.svg`, `b{K,Q,R,B,N,P}.svg`) are unmodified
+copies of the upstream artwork. If you redistribute them, keep this notice.

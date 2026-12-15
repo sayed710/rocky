@@ -455,6 +455,7 @@ export class InMemorySeeksRepository implements SeeksRepository {
     }
     const row: SeekRow = {
       id: seek.id,
+      ...(seek.recipientId ? { recipientId: seek.recipientId, recipientHandle: seek.recipientHandle ?? seek.recipientId } : {}),
       creatorId: seek.creatorId,
       creatorHandle,
       variant: seek.variant,
@@ -508,7 +509,7 @@ export class InMemorySeeksRepository implements SeeksRepository {
     const fiveMinsAgo = now - 5 * 60 * 1000;
     const rows = [...this.byId.values()];
     const open = rows
-      .filter((s) => s.gameId === null && now - s.createdAt.getTime() < SEEK_TTL_MS)
+      .filter((s) => s.gameId === null && (!s.recipientId || s.recipientId === creatorId || s.creatorId === creatorId) && now - s.createdAt.getTime() < SEEK_TTL_MS)
       .sort((a, b) => (this.order.get(a.id) ?? 0) - (this.order.get(b.id) ?? 0))
       .slice(0, limit);
 

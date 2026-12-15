@@ -2511,7 +2511,7 @@
     },
     "/v1/seeks/{id}": {
       "delete": {
-        "summary": "Cancel a seek (owner or moderator)",
+        "summary": "Cancel or decline a seek (creator, recipient or moderator)",
         "tags": [
           "seeks"
         ],
@@ -2823,6 +2823,16 @@
               }
             }
           },
+          "202": {
+            "description": "Continue the review with the returned batch cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameReviewProgress"
+                }
+              }
+            }
+          },
           "400": {
             "description": "Bad request",
             "content": {
@@ -2853,8 +2863,18 @@
               }
             }
           },
+          "409": {
+            "description": "Invalid or expired review cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
-            "description": "The request carried a body, or the game uses an unsupported variant, has no moves, or exceeds the instant-review limit",
+            "description": "The request carried a body, or the game uses an unsupported variant, has no moves, or uses an invalid scope",
             "content": {
               "application/json": {
                 "schema": {
@@ -2897,6 +2917,28 @@
             "description": "Game id",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "batch",
+            "in": "query",
+            "required": false,
+            "description": "Use start, then the returned next value until HTTP 200",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "description": "Include both players or only the caller",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "mine",
+                "both"
+              ]
             }
           }
         ]
@@ -14219,6 +14261,9 @@
             "type": "string",
             "format": "uuid"
           },
+          "recipientHandle": {
+            "type": "string"
+          },
           "creatorHandle": {
             "type": [
               "string",
@@ -15126,6 +15171,10 @@
           "timeControl"
         ],
         "properties": {
+          "opponent": {
+            "type": "string",
+            "minLength": 1
+          },
           "variant": {
             "type": "string",
             "enum": [
@@ -19337,6 +19386,27 @@
           }
         },
         "additionalProperties": false
+      },
+      "GameReviewProgress": {
+        "type": "object",
+        "required": [
+          "next",
+          "analyzed",
+          "total"
+        ],
+        "properties": {
+          "next": {
+            "type": "string"
+          },
+          "analyzed": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
       },
       "GameReviewResponse": {
         "oneOf": [

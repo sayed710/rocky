@@ -529,6 +529,22 @@ test('games.createVsBot posts to /v1/games/bot with auth and returns summary', a
   assert.deepEqual(JSON.parse(t.calls[1]!.body as string), req);
 });
 
+test('review follows batch cursors in sequence and stops on stalled progress', async () => {
+  const t = new FakeTransport(
+    () => json(200, auth('tok-A')),
+    () => json(202, { next: 'second', analyzed: 16, total: 95 }),
+    () => json(202, { next: 'third', analyzed: 32, total: 95 }),
+    () => json(202, { next: 'third', analyzed: 32, total: 95 }),
+  );
+  const c = make(t);
+  await c.auth.login({ handle: 'alice', password: 'pw' });
+  const counts: number[] = [];
+  await assert.rejects(c.games.review('id', undefined, true, (n) => counts.push(n)), /Invalid review progress/);
+  assert.deepEqual(counts, [16,32]);
+  assert.deepEqual(t.calls.slice(1).map(r=>new URL(r.url).searchParams.get('batch')), ['start','second','third']);
+  assert.ok(t.calls.slice(1).every(r=>new URL(r.url).searchParams.get('scope') === 'both'));
+});
+
 test('games.review posts to the completed-game review endpoint with authentication', async () => {
   const review: GameReviewResponse = {
     gameId: 'game 1', variant: 'standard', playerColor: 'white', result: '1-0', termination: 'resignation',

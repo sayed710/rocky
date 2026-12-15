@@ -136,6 +136,25 @@ test('atomic matching flow: Player A creates a seek, Player B accepts', async ({
     await expect(whitePage.locator('#status')).toHaveText(/black to move/i, { timeout: 5_000 });
     await expect(blackPage.locator('#status')).toHaveText(/your move/i, { timeout: 5_000 });
 
+    await blackPage.click('#action-resign');
+    await blackPage.click('#confirm-resign-yes');
+    await expect(whitePage.locator('#status')).toHaveText(/resignation/i);
+    const gamePath = new URL(page1.url()).pathname;
+    await page1.goto('/');
+    const archive = page1.getByText('Archive & favorites');
+    await archive.click();
+    const panel = page1.locator('#training-panel');
+    await expect(panel.locator('[aria-pressed=false]')).toHaveCount(1);
+    await panel.locator('[aria-pressed=false]').click();
+    await page1.reload();
+    await archive.click();
+    await panel.locator('select').selectOption({ label: 'Favorites' });
+    await expect(panel.locator('[aria-pressed=true]')).toHaveCount(1);
+    await expect(panel.locator('a')).toHaveAttribute('href', gamePath);
+    await panel.locator('a').click();
+    await expect(page1).toHaveURL(gameUrl);
+    await expect(page1.locator('#status')).toHaveText(/resignation/i);
+
   } finally {
     await ctx1.close();
     await ctx2.close();
