@@ -17,6 +17,10 @@ test('two browsers sync a saved line and reject an outdated overwrite',async({br
     await p.getByText('Save line',{exact:true}).click();
   }
   try{
+    await a.goto('/');
+    await open(a);
+    await save(a,'Guest line');
+    await expect(a.getByText('Guest line',{exact:true})).toBeVisible();
     for(const p of [a,b]){
       if(p===b)await verifyTestUser(p.request,name);
       await p.goto('/');
@@ -45,5 +49,13 @@ test('two browsers sync a saved line and reject an outdated overwrite',async({br
     await expect(a.locator('#auth-logout')).toBeVisible();
     await open(a);
     await expect(a.getByText('Italian game',{exact:true})).toHaveCount(0);
+    await expect(a.getByText('Guest line',{exact:true})).toHaveCount(0);
+    a.once('dialog',d=>d.accept());
+    await a.getByText('Import guest lines').click();
+    await expect(a.getByText('Guest line',{exact:true})).toBeVisible();
+    await b.reload();
+    await expect(b.locator('#auth-logout')).toBeVisible();
+    await open(b);
+    await expect(b.getByText('Guest line',{exact:true})).toBeVisible();
   }finally{await a.close();await b.close();}
 });

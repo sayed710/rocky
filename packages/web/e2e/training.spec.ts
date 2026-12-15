@@ -2,6 +2,40 @@ import { test, expect } from '@playwright/test';
 import { Position } from '@chess-platform/core';
 import { openSettings } from './open-settings.js';
 import { combinations } from '../src/app/combinations.js';
+import { lessons } from '../src/app/lessons.js';
+
+test('appearance is changed from settings and survives reload',async({page})=>{
+  await page.goto('/');
+  await openSettings(page);
+  const dark=()=>page.locator('html').evaluate(e=>e.classList.contains('dark'));
+  const original=await dark();
+  await page.locator('#settings-theme').click();
+  expect(await dark()).toBe(!original);
+  await page.reload();
+  await expect(page.locator('html')).toHaveClass(original?/light/:/dark/);
+});
+
+test('guided lessons retain keyboard focus and completed exercises',async({page})=>{
+  await page.goto('/');
+  const open=()=>page.locator('[data-practice=lessons]').click();
+  const panel=page.locator('#training-panel');
+  const square=(id:string)=>panel.locator('[data-square='+id+']');
+  await open();
+  await square('e2').press('Enter');
+  await expect(square('e2')).toBeFocused();
+  await square('e3').click();
+  await expect(panel).toContainText('Legal move');
+  await panel.getByText('Hint',{exact:true}).click();
+  for(const [index,lesson] of lessons.entries()){
+    if(index)await panel.getByText('Next lesson').click();
+    if(index)await square(lesson[5].slice(0,2)).click();
+    await square(lesson[5].slice(2,4)).click();
+    await expect(panel).toContainText('Lesson complete');
+  }
+  await page.reload();
+  await open();
+  await expect(panel).toContainText('Lessons completed 8 of 8');
+});
 
 test('save a line mid-game, restore the cursor and continuation, then delete it',async({page})=>{
   await page.goto('/');

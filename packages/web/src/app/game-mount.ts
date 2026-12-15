@@ -212,6 +212,8 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   // from browser history: the server owns the finished event stream and verifies player ownership.
   const gameReviewSectionEl = doc.getElementById('game-review');
   const bothSides = doc.getElementById('review-both') as HTMLInputElement | null;
+  let requestedBoth = false;
+  let reviewedBoth = false;
   const gameReviewRunBtn = doc.getElementById('game-review-run') as HTMLButtonElement | null;
   const gameReviewNoteEl = doc.getElementById('game-review-note');
   const gameReviewErrorEl = doc.getElementById('game-review-error');
@@ -1614,7 +1616,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
       gameReviewSummaryEl.hidden = false;
       if (reviewTotal) {
         reviewTotal.hidden = false;
-        const label = bothSides?.checked ? i18n.t('game.review.everyone') : i18n.t('game.review.mine');
+        const label = reviewedBoth ? i18n.t('game.review.everyone') : i18n.t('game.review.mine');
         reviewTotal.textContent = label + ' ' + review.moves.length + ' / ' + (review.totalPlayerMoves ?? review.moves.length);
       }
     }
@@ -1625,7 +1627,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         const annotation = gameReviewAnnotation(move.classification);
         row.className = `panel-row game-review-move game-review-${annotation.tone}`;
         const moveLabel = doc.createElement('span');
-        moveLabel.textContent = bothSides?.checked
+        moveLabel.textContent = reviewedBoth
           ? `${Math.ceil(move.ply / 2)}${move.ply % 2 ? '.' : '...'} ${move.san}`
           : `${move.ply}. ${move.san}`;
         applyLtrIsolation(moveLabel);
@@ -1682,11 +1684,14 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   const gameReviewController = new GameReviewController({
     gameId,
     sessionId: gameReviewSessionId,
-    requestReview: (requestedGameId, signal) => deps.client.games.review(requestedGameId, signal, bothSides?.checked === true, (done, total) => {
+    requestReview: (requestedGameId, signal) => {
+      requestedBoth = bothSides?.checked === true;
+      return deps.client.games.review(requestedGameId, signal, requestedBoth, (done, total) => {
       if (!signal.aborted && gameReviewNoteEl) {
         gameReviewNoteEl.textContent = i18n.t('game.review.reviewingMoves') + ' ' + done + ' / ' + total;
       }
-    }),
+      });
+    },
     callbacks: {
       onPhase: (phase) => {
         gameReviewPending = phase === 'loading';
@@ -1694,7 +1699,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         currentReviewNoteKey = phase === 'loading' ? 'game.review.reviewingMoves' : null;
         refreshGameReview();
       },
-      onResult: renderGameReview,
+      onResult: result => { reviewedBoth = requestedBoth; renderGameReview(result); },
       onFailure: () => {
         currentReviewErrorKey = 'game.review.unavailableError';
         if (gameReviewErrorEl) {

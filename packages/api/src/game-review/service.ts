@@ -173,6 +173,9 @@ export class GameReviewService {
       const start = reviewed.length;
       const startedAt = Date.now();
       for (const move of analyzedMoves.slice(start)) {
+        // Legacy clients cannot submit a cursor. Return the partial result while
+        // there is still budget to serialize it instead of losing all the moves.
+        if (!input.batch && reviewed.length && Date.now() - startedAt >= this.deadlineMs * 0.75) break;
         // Bound each round trip and keep progress even on a slow engine.
         if (input.batch && reviewed.length > start &&
             (reviewed.length - start >= 16 || Date.now() - startedAt >= this.deadlineMs / 2)) break;

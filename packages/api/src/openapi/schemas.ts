@@ -185,6 +185,8 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
   PlayerCollection: {
     type: 'object', required: ['revision','items'],
     properties: {
+      removeNames: { type:'array', maxItems:250, items:{type:'string', maxLength:60},
+        description:'Library writes only. When present, merge supplied lines by name and remove listed previous names.' },
       revision: { type: 'integer', minimum: 0 },
       items: { type: 'array', items: { oneOf: [
         { type: 'string', format: 'uuid' },

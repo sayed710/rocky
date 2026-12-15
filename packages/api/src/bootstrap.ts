@@ -146,6 +146,37 @@ export function createPgRepositories(
 ): Repositories {
   return {
     events,
+    reviewCheckpoints: {
+      async claim(owner,cursor,lease) {
+        // Match the cursor as text so an invalid client value cannot cause a UUID cast failure.
+        await pool.query('DELETE FROM review_checkpoints WHERE expires_at <= now()');
+        const result=await pool.query<{progress:import('./game-review/service').GameReviewOutcome}>(
+          `UPDATE review_checkpoints SET lease_id=$3, leased_until=now()+interval '150 seconds'
+            WHERE owner_key=$1 AND ($2::text IS NULL OR cursor_id::text=$2)
+              AND expires_at>now() AND (leased_until IS NULL OR leased_until<=now())
+            RETURNING progress`,[owner,cursor,lease]);
+        return result.rows[0]?.progress??null;
+      },
+      async save(owner,lease,next,result) {
+        const args=[owner,next,JSON.stringify(result)];
+        const saved=lease===null
+          ? await pool.query(
+            `INSERT INTO review_checkpoints(owner_key,cursor_id,progress,expires_at)
+             SELECT $1,$2,$3,now()+interval '10 minutes'
+             WHERE (SELECT count(*) FROM review_checkpoints)<128
+             ON CONFLICT DO NOTHING`,args)
+          : await pool.query(
+            `UPDATE review_checkpoints SET cursor_id=$2,progress=$3,expires_at=now()+interval '10 minutes',
+               lease_id=NULL,leased_until=NULL WHERE owner_key=$1 AND lease_id=$4`,[...args,lease]);
+        return saved.rowCount===1;
+      },
+      async release(owner,lease,complete) {
+        await pool.query(complete
+          ? 'DELETE FROM review_checkpoints WHERE owner_key=$1 AND lease_id=$2'
+          : 'UPDATE review_checkpoints SET lease_id=NULL,leased_until=NULL WHERE owner_key=$1 AND lease_id=$2',
+          [owner,lease]);
+      },
+    },
     users: new PgUsersRepository(pool),
     sessions: new PgSessionsRepository(pool),
     ratings: new PgRatingsRepository(pool),

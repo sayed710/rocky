@@ -48,6 +48,7 @@ import type { AnalysisService } from './analysis/service';
 
 /** The full set of repositories the API consumes. */
 export interface Repositories {
+  readonly reviewCheckpoints?: import('./game-review/batches').ReviewCheckpointStore;
   readonly events: EventStore;
   readonly users: UsersRepository;
   readonly sessions: SessionsRepository;

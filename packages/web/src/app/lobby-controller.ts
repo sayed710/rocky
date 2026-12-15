@@ -102,7 +102,7 @@ export class LobbyController {
     const viewer = this.client.session?.current?.user.id;
     try {
       const seeks = await this.client.seeks.list();
-      if (!this.isCurrent(generation) || (viewer && viewer !== this.client.session?.current?.user.id)) return;
+      if (!this.isCurrent(generation) || viewer !== this.client.session?.current?.user.id) return;
 
       const openSeeks = seeks.filter((s) => s.gameId === null);
       const namesMap = new Map<string, SocialPlayer>();

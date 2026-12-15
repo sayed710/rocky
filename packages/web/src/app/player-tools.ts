@@ -2,6 +2,7 @@ import type { GambitClient } from '../api/client.js';
 import { playerActions, type Action } from '../api/actions.js';
 
 const arFields:Record<string,string> = {
+  after:'مؤشر الصفحة التالية',
   initialFen:'الوضع الابتدائي FEN',currentFen:'الوضع الحالي FEN',version:'الإصدار',turnCount:'عدد النقلات',turns:'النقلات',
   id:'المعرّف',playerId:'معرّف اللاعب',subjectId:'معرّف اللاعب المبلّغ عنه',userId:'معرّف المستخدم',name:'الاسم',title:'العنوان',description:'الوصف',
   visibility:'الخصوصية',variant:'نوع الشطرنج',chapterId:'معرّف الفصل',chapterIds:'ترتيب معرّفات الفصول',lessonIds:'ترتيب معرّفات الدروس',

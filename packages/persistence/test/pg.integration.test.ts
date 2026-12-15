@@ -660,6 +660,22 @@ test('postgres seek acceptance: optimistic concurrency', { skip }, async () => {
 
     const gameId1 = uuidv7();
     const gameId2 = uuidv7();
+    const invite = uuidv7();
+    await seeks.create({
+      id: invite, creatorId, recipientId: p2Id, variant: 'standard',
+      timeControl: { initialMs: 180000, incrementMs: 2000, delayMs: 0, kind: 'increment' },
+      rated: false, color: 'random', minRating: null, maxRating: null,
+    });
+    assert.equal((await pool.query('SELECT id FROM seeks WHERE id = $1', [invite])).rowCount, 0);
+    assert.equal((await seeks.listOpen(1, p2Id))[0]?.id, invite);
+    assert.equal((await seeks.listOpen(1, p3Id))[0]?.id, seekId);
+    await pool.query('INSERT INTO social_blocks (blocker_id, blocked_id, blocked_at) VALUES ($1, $2, NOW())', [p2Id, creatorId]);
+    assert.equal(await acceptor.accept(invite, gameId1, [], {
+      id: gameId1, variant: 'standard', speed: 'blitz', rated: false,
+      startedAt: new Date(), whiteId: creatorId, blackId: p2Id,
+    }), null);
+    assert.equal(await seeks.remove(invite), true);
+    await pool.query('DELETE FROM social_blocks WHERE blocker_id = $1 AND blocked_id = $2', [p2Id, creatorId]);
     const startedAt1 = Date.now();
     const startedAt2 = startedAt1 + 1;
     const { events: events1 } = Game.create({

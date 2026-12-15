@@ -594,7 +594,7 @@ export class AuthApi {
 }
 
 export class UsersApi {
-  collection<T>(kind:'library'|'stars',update?:{revision:number;items:T[]}){
+  collection<T>(kind:'library'|'stars',update?:{revision:number;items:T[];removeNames?:string[]}){
     return this.execute<{revision:number;items:T[]}>({
       method:update?'POST':'GET',path:'/v1/me/collections/'+kind,auth:true,
       ...(update?{body:update}:{}),

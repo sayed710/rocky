@@ -254,7 +254,7 @@ const MAX_SEARCH_LIMIT = 100;
 /** Build the fully-wired router. */
 export function buildRouter(deps: RouteDeps): Router {
   const router = new Router();
-  const reviewBatches = new ReviewBatches();
+  const reviewBatches = new ReviewBatches(deps.repos.reviewCheckpoints);
   const { auth, repos, clock, ids, chess960Starts, info, rateLimiter, config } = deps;
   const assistanceGuard = new LiveGameAssistanceGuard(repos.events);
   /** Capacity exhaustion is a temporary service refusal, not an internal HTTP 500. */
@@ -948,7 +948,7 @@ export function buildRouter(deps: RouteDeps): Router {
   }), AUTHED, async ctx => {
     const {userId}=requireAuth(ctx);
     const kind=collectionKind(ctx.params['kind']!);
-    const body=strictObject(ctx.body,['items','revision']);
+    const body=strictObject(ctx.body,['items','revision','removeNames']);
     const revision=optInt(body,'revision',{min:0,max:2147483646});
     const items=body['items'];
     if (revision===undefined || !Array.isArray(items) || items.length>(kind==='stars'?4000:250))
@@ -970,6 +970,21 @@ export function buildRouter(deps: RouteDeps): Router {
       }
     }
     if(keys.size!==items.length)throw HttpError.badRequest('duplicate entry');
+    // With removeNames present, only new lines cross the request size limit.
+    // The final CAS still rejects changes made after the read below.
+    const remove=body['removeNames'];
+    if(remove!==undefined){
+      if(kind!=='library'||!Array.isArray(remove)||remove.length>250||
+          remove.some(n=>typeof n!=='string'||!n.trim()||n.length>60))
+        throw HttpError.badRequest('invalid removal');
+      const previous=await repos.users.readCollection(userId,kind);
+      if(previous.revision!==revision)throw HttpError.conflict('collection changed');
+      const excluded=new Set([...remove,...keys]);
+      for(const entry of previous.items){
+        if(!excluded.has((entry as {name:string}).name))items.push(entry);
+      }
+      if(items.length>250)throw HttpError.badRequest('library full');
+    }
     if(!await repos.users.saveCollection(userId,kind,revision,items))throw HttpError.conflict('collection changed');
     return json(200,{revision:revision+1,items},{'Cache-Control':'private, no-store'});
   });

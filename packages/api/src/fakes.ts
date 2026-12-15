@@ -522,7 +522,7 @@ export class InMemorySeeksRepository implements SeeksRepository {
     const rows = [...this.byId.values()];
     const open = rows
       .filter((s) => s.gameId === null && (!s.recipientId || s.recipientId === creatorId || s.creatorId === creatorId) && now - s.createdAt.getTime() < SEEK_TTL_MS)
-      .sort((a, b) => (this.order.get(a.id) ?? 0) - (this.order.get(b.id) ?? 0))
+      .sort((a, b) => Number(!!b.recipientId) - Number(!!a.recipientId) || (this.order.get(a.id) ?? 0) - (this.order.get(b.id) ?? 0))
       .slice(0, limit);
 
     const candidatesToEnrich = [...open];

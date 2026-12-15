@@ -613,6 +613,7 @@ export function mountLobby(deps: LobbyMountDependencies): MountedLobby {
     if (routeActive) {
       renderedSeeks = renderedSeeks.filter(s => !s.recipientHandle);
       renderCurrentSeeks();
+      void lobby.refresh();
     }
   }
 

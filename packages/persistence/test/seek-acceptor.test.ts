@@ -51,10 +51,10 @@ test('PgSeeksRepository listOpen explicitly orders receipts before deterministic
   assert.match(sql, /SELECT 0 AS result_kind/);
   assert.match(sql, /ORDER BY s\.accepted_at DESC, s\.created_at DESC, s\.id DESC LIMIT 1/);
   assert.match(sql, /SELECT 1 AS result_kind/);
-  assert.match(sql, /ORDER BY s\.created_at ASC, s\.id ASC LIMIT \$1/);
+  assert.match(sql, /ORDER BY \(s\.recipient_id IS NOT NULL\) DESC, s\.created_at ASC, s\.id ASC LIMIT \$1/);
   assert.match(
     sql,
-    /\) AS ordered_seeks ORDER BY result_kind ASC, created_at ASC, id ASC$/,
+    /\) AS ordered_seeks ORDER BY result_kind ASC, \(recipient_id IS NOT NULL\) DESC, created_at ASC, id ASC$/,
     'the outer query must define the order of the UNION ALL result',
   );
 });

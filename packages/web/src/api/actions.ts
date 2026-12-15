@@ -86,7 +86,7 @@ director('بدء البطولة|Start','POST','tournaments/:id/start');
 director('نتيجة الجولة|Round result','POST','tournaments/:id/rounds/:roundIndex/results','pairingIndex result=white_win,black_win,draw');
 director('نتيجة المباراة|Game result','POST','tournaments/:id/games/:gameId/result','result=white_win,black_win,draw');
 const mod = group('الإشراف|Moderation','moderator');
-mod('البلاغات|Reports','GET','moderation/player-reports','status=open,reviewing,resolved,dismissed subjectId?');
+mod('البلاغات|Reports','GET','moderation/player-reports','status=open,reviewing,resolved,dismissed subjectId? after?');
 mod('تفاصيل البلاغ|Report details','GET','moderation/player-reports/:id');
 mod('معالجة بلاغ|Process report','POST','moderation/player-reports/:id/transition','action=claim,resolve,dismiss expectedVersion note?');
 for (const mode of ['anti-cheat','bot-detection']) {

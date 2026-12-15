@@ -232,7 +232,7 @@ export function bootstrap(
   void applyNavCapabilities(doc, app.api);
 
   // --- Theme toggle (always wired) ---
-  const themeButtonEl = doc.getElementById('theme-toggle');
+  const themeButtonEl = doc.getElementById('settings-theme') ?? doc.getElementById('theme-toggle');
   const theme = new ThemeToggle({
     callbacks: {
       onTheme: (t) => {
@@ -240,7 +240,7 @@ export function bootstrap(
         doc.documentElement.classList.toggle('light', t === 'light');
         if (themeButtonEl) {
           const labelKey = t === 'dark' ? 'shell.themeToggle.toLight' : 'shell.themeToggle.toDark';
-          themeButtonEl.textContent = t === 'dark' ? '☀️' : '🌙';
+          themeButtonEl.textContent = themeButtonEl.id === 'settings-theme' ? app.i18n.t(labelKey) : t === 'dark' ? '☀️' : '🌙';
           themeButtonEl.setAttribute('aria-label', app.i18n.t(labelKey));
           themeButtonEl.setAttribute('title', app.i18n.t(labelKey));
         }
@@ -253,6 +253,8 @@ export function bootstrap(
     ...(preferenceStorage ? { storage: preferenceStorage } : {}),
   });
   theme.emit();
+  const changeTheme = () => theme.toggle();
+  themeButtonEl?.addEventListener('click', changeTheme);
   const unsubThemeLocale = app.i18n.onLocaleChange(() => {
     theme.emit();
   });
@@ -313,6 +315,7 @@ export function bootstrap(
       tools.dispose();
       training.dispose();
       unsubThemeLocale();
+      themeButtonEl?.removeEventListener('click', changeTheme);
       shellLocalizationHandle.dispose();
     },
   };

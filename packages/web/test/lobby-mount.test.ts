@@ -627,7 +627,7 @@ test('lobby variant filter (1): canonical options, default all, order preserved,
   assert.ok(rows[1]?.querySelector('.seek-accept'), 'opponent atomic seek must be acceptable');
 });
 
-test('lobby variant filter (2): auth session switches preserve filter selection without extra fetch and update ownership affordances', async () => {
+test('lobby variant filter (2): auth switches refresh private offers and preserve filter and ownership affordances', async () => {
   const { doc, elements } = createTestDoc();
   const seekA = makeSeek({ id: 'seek-a', creatorId: 'user-a', variant: 'standard' });
   const seekB = makeSeek({ id: 'seek-b', creatorId: 'user-b', variant: 'atomic' });
@@ -668,7 +668,7 @@ test('lobby variant filter (2): auth session switches preserve filter selection 
   (fake.client.session as unknown as { current: unknown }).current = { user: { id: 'user-b', handle: 'bob' } };
   mounted.onSessionChange();
 
-  assert.equal(fake.getListCalls(), initialFetchCount, 'onSessionChange must cause zero network I/O');
+  assert.equal(fake.getListCalls(), initialFetchCount+1);
   assert.equal(select.value, 'atomic', 'route-local choice survives session change');
 
   rows = seekList.querySelectorAll<FakeDOMElement>('.seek-row');
@@ -682,7 +682,7 @@ test('lobby variant filter (2): auth session switches preserve filter selection 
   (fake.client.session as unknown as { current: unknown }).current = { user: { id: 'user-a', handle: 'alice' } };
   mounted.onSessionChange();
 
-  assert.equal(fake.getListCalls(), initialFetchCount);
+  assert.equal(fake.getListCalls(), initialFetchCount+2);
   rows = seekList.querySelectorAll<FakeDOMElement>('.seek-row');
   assert.equal(rows.length, 3, 'own nonmatching seek-a becomes visible alongside matching opponents');
   assert.equal(rows[0]?.dataset.seekId, 'seek-a');
@@ -698,7 +698,7 @@ test('lobby variant filter (2): auth session switches preserve filter selection 
   (fake.client.session as unknown as { current: unknown }).current = null;
   mounted.onSessionChange();
 
-  assert.equal(fake.getListCalls(), initialFetchCount);
+  assert.equal(fake.getListCalls(), initialFetchCount+3);
   rows = seekList.querySelectorAll<FakeDOMElement>('.seek-row');
   assert.equal(rows.length, 2);
   assert.ok(rows[0]?.querySelector('.seek-accept'));
