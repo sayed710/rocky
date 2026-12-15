@@ -96,6 +96,30 @@ test('solve all forced mates and replay missed tactics without a hint',async({pa
   await expect(page.locator('[data-practice=retry]')).toHaveCount(0);
 });
 
+test('switch variations and keep both continuations when replaying a move',async({page})=>{
+  await page.goto('/');
+  await page.locator('[data-practice=board]').click();
+  const panel=page.locator('#training-panel');
+  const step=(name:string)=>panel.getByText(name,{exact:true}).click();
+  const play=async(...squares:string[])=>{
+    for(const sq of squares)await panel.locator('[data-square='+sq+']').click();
+  };
+  await panel.getByLabel('Openings').selectOption({label:'Italian'});
+  const italian=await panel.locator('textarea').inputValue();
+  for(let i=0;i<4;i++)await step('Back');
+  await play('c7','c5','g1','f3','d7','d6');
+  const sicilian=await panel.locator('textarea').inputValue();
+  for(let i=0;i<3;i++)await step('Back');
+  const choices=panel.getByRole('group',{name:'Variations'});
+  await choices.getByText('e5',{exact:true}).click();
+  for(let i=0;i<3;i++)await step('Next');
+  await expect(panel.locator('textarea')).toHaveValue(italian);
+  for(let i=0;i<4;i++)await step('Back');
+  await play('c7','c5','g1','f3');
+  await step('Next');
+  await expect(panel.locator('textarea')).toHaveValue(sicilian);
+});
+
 test('rehearse either side without overwriting the chosen line', async ({page})=>{
   await page.goto('/');
   await page.locator('[data-practice=board]').click();

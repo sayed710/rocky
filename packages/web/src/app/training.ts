@@ -177,6 +177,44 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     const hint=el('button',t('تلميح','Hint'));
     hint.type='button';
     const pos=()=>line[index]!;
+    // Position identity distinguishes transpositions reached by different paths.
+    // Keep siblings at the fork, swapping the active continuation when selected.
+    const forks=new WeakMap<Position,Map<string,Position[]>>();
+    const choices=el('div','','practice-controls');
+    const forkLabel=t('التفريعات','Variations');
+    choices.setAttribute('role','group');
+    choices.setAttribute('aria-label',forkLabel);
+    function rememberContinuation(){
+      const parent=pos(),child=line[index+1];
+      if(!child)return;
+      const siblings=forks.get(parent)??new Map<string,Position[]>();
+      siblings.set(child.fen(),line.slice(index+1));
+      forks.set(parent,siblings);
+    }
+    function renderFork(){
+      choices.replaceChildren();
+      choices.hidden=true;
+      const parent=pos(),siblings=forks.get(parent);
+      if(drill||!siblings?.size)return;
+      const current=line[index+1]?.fen();
+      choices.append(el('small',t('التفريعات · الحفظ للخط الحالي فقط','Variations · Save stores the current line only')));
+      for(const move of parent.legalMoves()){
+        const key=parent.play(move).fen();
+        if(key!==current&&!siblings.has(key))continue;
+        const option=button(parent.toSan(move),()=>{
+          const continuation=siblings.get(key);
+          if(continuation){
+            rememberContinuation();
+            siblings.delete(key);
+            line=line.slice(0,index+1).concat(continuation);
+          }
+          index++;selected='';feedback.textContent='';draw();
+        });
+        option.setAttribute('aria-pressed',String(key===current));
+        choices.append(option);
+      }
+      choices.hidden=false;
+    }
     const notation=(position:Position,uci:string)=>position.toSan(position.legalMoves().find(m=>position.toUci(m)===uci)!);
     const names=Array.from({length:64},(_,i)=>'abcdefgh'[i%8]!+String(8-Math.floor(i/8)));
     const duration=mode==='three'?180:mode==='five'?300:coordinates?30:0;
@@ -260,7 +298,13 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
           feedback.textContent=drill?'✓':t('أحسنت، أتممت الخط','Line completed');
           draw();return;
         }
-        line=line.slice(0,index+1);line.push(after);index++;feedback.textContent=state.over?state.reason:after.isCheck()?t('كش','Check'):'';
+        if(line[index+1]?.fen()!==after.fen()){
+          rememberContinuation();
+          const siblings=forks.get(pos());
+          line=line.slice(0,index+1).concat(siblings?.get(after.fen())??[after]);
+          siblings?.delete(after.fen());
+        }
+        index++;feedback.textContent=state.over?state.reason:after.isCheck()?t('كش','Check'):'';
         draw();return;
       }
       if(state.over&&state.reason==='checkmate'){
@@ -312,6 +356,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
         hint.hidden=ended;
       }
       if(free){
+        renderFork();
         hint.hidden=!drill;
         if(drill)note.textContent=t('تدريب · ','Practice · ')+color;
         fen.value=pos().fen();
@@ -368,7 +413,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
       const drills=el('div','','practice-controls');
       drills.append(button(t('تدرّب بالأبيض','Practice as White'),()=>rehearse('w')),
                     button(t('تدرّب بالأسود','Practice as Black'),()=>rehearse('b')));
-      side.append(openings,drills);
+      side.append(openings,choices,drills);
       const library=el('details');
       const title=el('input'),entries=el('div');
       title.maxLength=60;title.placeholder=t('اسم الخط','Line name');
