@@ -1341,6 +1341,16 @@
               "type": "integer",
               "minimum": 1
             }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "description": "Return older games after this game ID, exclusive.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ]
       }

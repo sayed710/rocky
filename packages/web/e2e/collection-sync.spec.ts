@@ -4,6 +4,37 @@ import { verifyTestUser } from './verify-test-user.js';
 
 test.skip(!process.env['GAMBIT_E2E_BACKEND'],'requires running backend');
 
+test('archive keeps filters and reaches the oldest game beyond the first fifty',async({page})=>{
+  const handle='Archive'+randomUUID().slice(0,8);
+  const registration=await page.request.post('/v1/auth/register',{data:{
+    handle,password:randomUUID()+'Z!',email:handle+'@example.test',
+  }});
+  expect(registration.ok()).toBeTruthy();
+  const auth=await registration.json();
+  const ids:string[]=[];
+  for(let i=0;i<51;i++){
+    const res=await page.request.post('/v1/games/bot',{
+      headers:{authorization:'Bearer '+auth.tokens.accessToken},
+      data:{level:'novice',variant:'standard',color:'white',
+        timeControl:{kind:'increment',initialMs:300000,incrementMs:3000,delayMs:0}},
+    });
+    expect(res.status()).toBe(200);
+    ids.push((await res.json()).id);
+  }
+  await page.addInitScript(user=>localStorage.setItem('gambit-session',JSON.stringify(user)),{handle,userId:auth.user.id});
+  await page.goto('/');
+  await page.getByText('Archive & favorites').click();
+  const panel=page.locator('#training-panel');
+  await expect(panel.locator('a')).toHaveCount(50);
+  const query=panel.getByLabel('Date, variant or result');
+  await query.fill('standard');
+  await panel.getByText('Load older games').click();
+  await expect(query).toHaveValue('standard');
+  await expect(panel.locator('a')).toHaveCount(51);
+  await expect(panel.getByText('Load older games')).toBeHidden();
+  expect(await panel.locator('a').evaluateAll(links=>links.map(a=>a.pathname.slice(6)).sort())).toEqual(ids.sort());
+});
+
 test('two browsers sync a saved line and reject an outdated overwrite',async({browser})=>{
   const a=await browser.newPage(),b=await browser.newPage();
   const name='Study'+randomUUID().slice(0,8), password=randomUUID()+'Z!';

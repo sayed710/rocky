@@ -79,15 +79,20 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     const status=el('p',t('جارٍ التحميل…','Loading…'));
     dialog!.append(status);
     try{
-      const [games,favorites]=await Promise.all([api.users.games(player.handle,{limit:50}),
+      const handle=player.handle,pageSize=50;
+      const [first,favorites]=await Promise.all([api.users.games(handle,{limit:pageSize+1}),
         collection('stars',read('stars').split(',').filter(Boolean),s=>s).catch(()=>null)]);
       if(token!==generation||!player)return;
       const id=player.userId;
+      const games=first.slice(0,pageSize);
+      const summarize=()=>{
       const done=games.filter(g=>g.result && ['1-0','0-1','1/2-1/2'].includes(g.result));
       const wins=done.filter(g=>(g.whiteId===id&&g.result==='1-0')||(g.blackId===id&&g.result==='0-1')).length;
       const draws=done.filter(g=>g.result==='1/2-1/2').length;
       const losses=done.length-wins-draws;
-      status.textContent=t('آخر ٥٠ مباراة','Last 50 games')+' · '+wins+t(' فوز',' wins')+' · '+draws+t(' تعادل',' draws')+' · '+losses+t(' خسارة',' losses');
+      status.textContent=t('المباريات المحمّلة ','Games loaded ')+games.length+' · '+wins+t(' فوز',' wins')+' · '+draws+t(' تعادل',' draws')+' · '+losses+t(' خسارة',' losses');
+      };
+      summarize();
       if(!favorites||favorites.importFailed)dialog!.append(el('p',syncError()));
       const starred=new Set(favorites?.items);
       let saving=false;
@@ -125,7 +130,25 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
         }
         if(!list.childElementCount)list.append(el('p',t('لا توجد نتائج','No results')));
       };
-      filter.onchange=draw;search.oninput=draw;dialog!.append(search,filter,list);draw();
+      const more=button(t('تحميل مباريات أقدم','Load older games'),async()=>{
+        const before=games.at(-1)?.id;
+        if(!before||more.disabled)return;
+        more.disabled=true;
+        try{
+          const next=await api.users.games(handle,{limit:pageSize+1,before});
+          if(token!==generation)return;
+          const speeds=new Set(games.map(g=>g.speed));
+          for(const game of next.slice(0,pageSize)){
+            games.push(game);
+            if(!speeds.has(game.speed)){filter.append(el('option',game.speed));speeds.add(game.speed);}
+          }
+          more.hidden=next.length<=pageSize;
+          summarize();draw();
+        }catch{if(token===generation)status.textContent=t('تعذّر تحميل المباريات الأقدم. حاول مجددًا.','Could not load older games. Try again.');}
+        finally{more.disabled=false;}
+      });
+      more.hidden=first.length<=pageSize;
+      filter.onchange=draw;search.oninput=draw;dialog!.append(search,filter,list,more);draw();
     }catch{if(token===generation)status.textContent=t('تعذّر تحميل الأرشيف','Could not load archive');}
   }
   function practice(mode:string,label:string,reviewLine?:Position[]){

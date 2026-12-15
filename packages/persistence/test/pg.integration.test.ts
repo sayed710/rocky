@@ -632,6 +632,25 @@ test('postgres games repository treats a malformed public id as not found', { sk
   }
 });
 
+test('archive pagination breaks time ties and only accepts cursors from this player', { skip }, async () => {
+  await withTestDatabase(async ({pool})=>{
+    await migrate(pool, join(process.cwd(),'migrations'));
+    const games=new PgGamesRepository(pool);
+    const user=uuidv7();
+    await new PgUsersRepository(pool).createWithPasswordAndRole({id:user,handle:'archiver'},'hash','user');
+    const ids=[uuidv7(),uuidv7(),uuidv7()].sort().reverse();
+    await pool.query(`INSERT INTO games (id,variant,rated,speed,white_id,black_id,started_at)
+      VALUES ($1,'standard',false,'blitz',$4,NULL,now()),
+             ($2,'standard',false,'blitz',NULL,$4,now()),
+             ($3,'standard',false,'blitz',$4,NULL,now()),
+             ($5,'standard',false,'blitz',NULL,NULL,now()+interval '1 day')`,
+      [...ids,user,'ffffffff-ffff-4fff-8fff-ffffffffffff']);
+    assert.deepEqual((await games.recentForUser(user,2)).map(g=>g.id),ids.slice(0,2));
+    assert.deepEqual((await games.recentForUser(user,2,ids[1])).map(g=>g.id),ids.slice(2));
+    assert.deepEqual(await games.recentForUser(user,2,'ffffffff-ffff-4fff-8fff-ffffffffffff'),[]);
+  },isolated);
+});
+
 test('postgres seek acceptance: optimistic concurrency', { skip }, async () => {
   await withTestDatabase(async ({ pool }) => {
     await migrate(pool, join(process.cwd(), 'migrations'));

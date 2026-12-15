@@ -620,11 +620,11 @@ export class UsersApi {
     });
   }
 
-  games(handle: string, opts: { limit?: number } = {}): Promise<GameSummary[]> {
+  games(handle: string, opts: { limit?: number; before?: string } = {}): Promise<GameSummary[]> {
     return this.execute<GameSummary[]>({
       method: 'GET',
       path: `/v1/users/${encodeURIComponent(handle)}/games`,
-      ...(opts.limit !== undefined ? { query: { limit: opts.limit } } : {}),
+      ...(opts.limit !== undefined || opts.before ? { query: {...opts} } : {}),
     });
   }
 }

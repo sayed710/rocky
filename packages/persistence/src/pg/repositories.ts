@@ -618,11 +618,15 @@ export class PgGamesRepository implements GamesRepository {
     return res.rows[0] ? toGame(res.rows[0]) : null;
   }
 
-  async recentForUser(userId: string, limit: number): Promise<GameSummaryRow[]> {
+  async recentForUser(userId: string, limit: number, before?: string): Promise<GameSummaryRow[]> {
     const res = await this.pool.query<GameDbRow>(
       `SELECT ${GAME_COLS} FROM games
-       WHERE white_id = $1 OR black_id = $1 ORDER BY started_at DESC LIMIT $2`,
-      [userId, limit],
+       WHERE (white_id = $1 OR black_id = $1)
+         AND ($3::uuid IS NULL OR (started_at, id) < (
+           SELECT started_at, id FROM games WHERE id = $3 AND (white_id = $1 OR black_id = $1)
+         ))
+       ORDER BY started_at DESC, id DESC LIMIT $2`,
+      [userId, limit, before ?? null],
     );
     return res.rows.map(toGame);
   }

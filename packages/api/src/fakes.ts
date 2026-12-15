@@ -372,8 +372,6 @@ export class InMemoryRatingsRepository implements RatingsRepository {
 
 export class InMemoryGamesRepository implements GamesRepository {
   private readonly byId = new Map<string, GameSummaryRow>();
-  private seq = 0;
-  private readonly order = new Map<string, number>();
 
   async start(game: GameStart): Promise<void> {
     const row: GameSummaryRow = {
@@ -391,7 +389,6 @@ export class InMemoryGamesRepository implements GamesRepository {
       endedAt: null,
     };
     this.byId.set(row.id, row);
-    this.order.set(row.id, this.seq++);
   }
 
   /** In-memory stand-in for the PostgreSQL event-log projector's terminal write (ADR-0147). */
@@ -413,17 +410,21 @@ export class InMemoryGamesRepository implements GamesRepository {
     return this.byId.get(id) ?? null;
   }
 
-  async recentForUser(userId: string, limit: number): Promise<GameSummaryRow[]> {
+  async recentForUser(userId: string, limit: number, before?: string): Promise<GameSummaryRow[]> {
+    const anchor=before ? this.byId.get(before) : undefined;
+    if(before && (!anchor || (anchor.whiteId!==userId && anchor.blackId!==userId)))return [];
+    const order=(a:GameSummaryRow,b:GameSummaryRow)=>
+      b.startedAt.getTime()-a.startedAt.getTime() || b.id.localeCompare(a.id);
     return [...this.byId.values()]
       .filter((g) => g.whiteId === userId || g.blackId === userId)
-      .sort((a, b) => (this.order.get(b.id) ?? 0) - (this.order.get(a.id) ?? 0))
+      .filter(g=>!anchor||order(g,anchor)>0)
+      .sort(order)
       .slice(0, limit);
   }
 
   /** Test/local-dev transaction compensation used by the in-memory seek acceptor. */
   _remove(id: string): void {
     this.byId.delete(id);
-    this.order.delete(id);
   }
 }
 

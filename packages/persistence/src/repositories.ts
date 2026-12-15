@@ -332,7 +332,7 @@ export interface GameFinish {
  */
 export interface GamesRepository {
   findById(id: string): Promise<GameSummaryRow | null>;
-  recentForUser(userId: string, limit: number): Promise<GameSummaryRow[]>;
+  recentForUser(userId: string, limit: number, before?: string): Promise<GameSummaryRow[]>;
 }
 
 // --- Seeks / lobby ---------------------------------------------------------

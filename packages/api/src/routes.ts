@@ -1043,14 +1043,17 @@ export function buildRouter(deps: RouteDeps): Router {
     doc({
       summary: "Get a user's recent games",
       tags: ['users', 'games'],
-      params: [pathParam('handle', 'User handle'), limitParam()],
+      params: [pathParam('handle', 'User handle'), limitParam(),
+        {name:'before',in:'query',required:false,description:'Return older games after this game ID, exclusive.',schema:{type:'string',format:'uuid'}}],
       responses: { 200: ['GameList', 'Recent games'], 404: ['Error', 'No such user'] },
     }),
     PUBLIC,
     async (ctx) => {
       const user = await findUserByHandle(repos, ctx.params['handle']!);
       const limit = parseLimit(ctx.query, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT);
-      const games = await repos.games.recentForUser(user.id, limit);
+      const before=ctx.query.get('before');
+      if(before!==null&&!UUID_PATTERN.test(before))throw HttpError.badRequest('invalid game cursor');
+      const games = await repos.games.recentForUser(user.id, limit, before??undefined);
       return json(200, games.map(gameSummaryView));
     },
   );
