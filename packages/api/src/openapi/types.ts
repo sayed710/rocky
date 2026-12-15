@@ -34,6 +34,7 @@ export interface JsonSchema {
   readonly maximum?: number;
   readonly minLength?: number;
   readonly maxLength?: number;
+  readonly minItems?: number;
   readonly pattern?: string;
   /** Array bound. Published so a caller learns a server ceiling from the contract, not from a 422. */
   readonly maxItems?: number;

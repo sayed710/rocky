@@ -242,6 +242,23 @@ async function rollback(client: PoolClient): Promise<void> {
 export class PgUsersRepository implements UsersRepository {
   constructor(private readonly pool: Pool) {}
 
+  async readCollection(userId:string, kind:'stars'|'library') {
+    const result = await this.pool.query<{revision:number;items:unknown[]}>(
+      'SELECT revision, items FROM player_collections WHERE user_id=$1 AND kind=$2', [userId,kind]);
+    return result.rows[0] ?? {revision:0,items:[]};
+  }
+
+  async saveCollection(userId:string, kind:'stars'|'library', revision:number, items:unknown[]) {
+    const args = [userId,kind,JSON.stringify(items)];
+    const result = revision === 0
+      ? await this.pool.query(
+        'INSERT INTO player_collections(user_id, kind, items, revision) VALUES($1,$2,$3,1) ON CONFLICT DO NOTHING', args)
+      : await this.pool.query(
+        'UPDATE player_collections SET items=$3, revision=revision+1 WHERE user_id=$1 AND kind=$2 AND revision=$4',
+        [...args,revision]);
+    return result.rowCount === 1;
+  }
+
   async create(user: NewUser): Promise<UserRow> {
     const res = await this.pool.query<UserDbRow>(
       `INSERT INTO users (id, handle, email, email_hash, country)

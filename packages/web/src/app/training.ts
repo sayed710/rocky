@@ -22,6 +22,29 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
   const key=(name:string)=>'morphy.practice.'+(player?.userId??'guest')+'.'+name;
   function read(k:string){try{return localStorage.getItem(key(k))??'';}catch{return '';}}
   function save(k:string,v:string){try{localStorage.setItem(key(k),v);}catch{/* browser storage unavailable */}}
+  const syncError=()=>t('تعذّرت المزامنة. أعد فتح النافذة لتحميل أحدث نسخة.','Could not sync. Reopen to load the latest version.');
+  // Keep pre-sync local data intact. Import once per device, never on subsequent reloads.
+  async function collection<T>(kind:'library'|'stars',local:T[],id:(entry:T)=>string){
+    const owner=player?.userId;
+    if(!owner)throw new Error('sign in required');
+    const check=()=>{if(owner!==player?.userId||owner!==api.session.current?.user.id)throw new Error('account changed');};
+    const marker=kind+'.imported';
+    check();
+    let snapshot=await api.users.collection<T>(kind);
+    check();
+    const write=async(items:T[])=>{
+      check();
+      snapshot=await api.users.collection(kind,{revision:snapshot.revision,items});
+      check();
+    };
+    if(!read(marker)){
+      const keys=new Set(snapshot.items.map(id));
+      const extra=local.filter(item=>!keys.has(id(item)));
+      if(extra.length)await write([...snapshot.items,...extra]);
+      save(marker,'1');
+    }
+    return {items:snapshot.items,write};
+  }
   function clear(){
     generation++;clearInterval(timer);dialog!.replaceChildren();
   }
@@ -40,7 +63,8 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     const status=el('p',t('جارٍ التحميل…','Loading…'));
     dialog!.append(status);
     try{
-      const games=await api.users.games(player.handle,{limit:50});
+      const [games,favorites]=await Promise.all([api.users.games(player.handle,{limit:50}),
+        collection('stars',read('stars').split(',').filter(Boolean),s=>s)]);
       if(token!==generation||!player)return;
       const id=player.userId;
       const done=games.filter(g=>g.result && ['1-0','0-1','1/2-1/2'].includes(g.result));
@@ -48,7 +72,8 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
       const draws=done.filter(g=>g.result==='1/2-1/2').length;
       const losses=done.length-wins-draws;
       status.textContent=t('آخر ٥٠ مباراة','Last 50 games')+' · '+wins+t(' فوز',' wins')+' · '+draws+t(' تعادل',' draws')+' · '+losses+t(' خسارة',' losses');
-      const starred=new Set(read('stars').split(',').filter(Boolean));
+      const starred=new Set(favorites.items);
+      let saving=false;
       const list=el('div'),filter=el('select'),search=el('input');
       search.placeholder=t('بحث بالتاريخ أو النوع أو النتيجة','Date, variant or result');
       search.setAttribute('aria-label',search.placeholder);
@@ -62,9 +87,18 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
           if(!label.toLowerCase().includes(search.value.trim().toLowerCase()))continue;
           const row=el('div','','practice-top');
           const link=el('a',label);link.href='/game/'+encodeURIComponent(g.id);link.dir='ltr';
-          const star=button(starred.has(g.id)?'★':'☆',()=>{
-            if(starred.has(g.id))starred.delete(g.id);else starred.add(g.id);
-            save('stars',[...starred].join(','));draw();
+          const star=button(starred.has(g.id)?'★':'☆',async()=>{
+            if(saving)return;
+            saving=true;star.disabled=true;
+            const next=new Set(starred);
+            if(next.has(g.id))next.delete(g.id);else next.add(g.id);
+            try{
+              await favorites.write([...next]);
+              if(token!==generation)return;
+              if(next.has(g.id))starred.add(g.id);else starred.delete(g.id);
+              draw();
+            }catch{status.textContent=syncError();}
+            finally{saving=false;star.disabled=false;}
           });
           star.setAttribute('aria-pressed',String(starred.has(g.id)));
           star.setAttribute('aria-label',t('المفضلة','Favorite')+' '+label);
@@ -270,7 +304,21 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
         if(Array.isArray(raw))saved=raw.filter(e=>e&&typeof e.name==='string'&&Array.isArray(e.positions)
           &&e.positions.length>0&&e.positions.length<=1501&&Number.isInteger(e.cursor));
       }catch{/* Malformed browser data must not prevent board use. */}
-      function persist(next:Entry[]){
+      const account=player!==null;
+      const opened=generation;
+      let write:((items:Entry[])=>Promise<void>)|undefined;
+      let busy=false;
+      async function persist(next:Entry[]){
+        if(account){
+          if(!write||busy)return false;
+          busy=true;
+          try{
+            await write(next);
+            if(opened!==generation)return false;
+            saved=next;renderEntries();return true;
+          }catch{feedback.textContent=syncError();return false;}
+          finally{busy=false;}
+        }
         const encoded=JSON.stringify(next);
         save('library',encoded);
         if(read('library')!==encoded){feedback.textContent=t('تعذّر الحفظ على الجهاز','Device storage unavailable');return false;}
@@ -292,16 +340,24 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
           row.append(load,remove);entries.append(row);
         }
       }
-      const storeLine=button(t('حفظ الخط','Save line'),()=>{
+      const storeLine=button(t('حفظ الخط','Save line'),async()=>{
         const name=title.value.trim();
         if(!name){title.focus();return;}
         if(saved.some(e=>e.name===name)){feedback.textContent=t('اختر اسمًا مختلفًا','Choose a different name');return;}
-        if(persist([{name,positions:line.map(p=>p.fen()),cursor:index},...saved])){
-          title.value='';feedback.textContent=t('تم الحفظ على الجهاز','Saved on this device');
+        if(await persist([{name,positions:line.map(p=>p.fen()),cursor:index},...saved])){
+          title.value='';feedback.textContent=account?t('تم الحفظ في حسابك','Saved to account'):t('تم الحفظ على الجهاز','Saved on this device');
         }
       });
-      library.append(el('summary',t('مكتبتي على الجهاز','My library on this device')),title,storeLine,entries);
-      renderEntries();side.append(library);
+      library.append(el('summary',account?t('مكتبتي','My library'):t('مكتبتي على الجهاز','My library on this device')),title,storeLine,entries);
+      if(account){
+        storeLine.disabled=true;
+        entries.textContent=t('جارٍ التحميل…','Loading…');
+        void collection('library',saved,item=>item.name).then(data=>{
+          if(opened!==generation)return;
+          saved=data.items;write=data.write;storeLine.disabled=false;renderEntries();
+        }).catch(()=>{entries.textContent=syncError();});
+      }else renderEntries();
+      side.append(library);
     }else if(tactics){
       hint.onclick=()=>{
         const puzzle=rounds[round]!;

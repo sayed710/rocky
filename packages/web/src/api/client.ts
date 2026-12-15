@@ -594,6 +594,12 @@ export class AuthApi {
 }
 
 export class UsersApi {
+  collection<T>(kind:'library'|'stars',update?:{revision:number;items:T[]}){
+    return this.execute<{revision:number;items:T[]}>({
+      method:update?'POST':'GET',path:'/v1/me/collections/'+kind,auth:true,
+      ...(update?{body:update}:{}),
+    });
+  }
   private readonly execute: Execute;
   constructor(execute: Execute) {
     this.execute = execute;

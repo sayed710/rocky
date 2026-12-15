@@ -929,6 +929,50 @@ export function buildRouter(deps: RouteDeps): Router {
   );
 
   // --- Users ---------------------------------------------------------------
+  function collectionKind(kind:string) {
+    if (kind !== 'stars' && kind !== 'library') throw HttpError.notFound('unknown collection');
+    return kind;
+  }
+  router.get('/v1/me/collections/:kind', doc({
+    summary:'Read private game favorites or saved practice lines', tags:['users'], security:'bearer',
+    params:[pathParam('kind','stars or library')], responses:{200:['PlayerCollection','Current revision']},
+  }), AUTHED, async ctx => {
+    const {userId}=requireAuth(ctx);
+    const kind=collectionKind(ctx.params['kind']!);
+    return json(200,await repos.users.readCollection(userId,kind),{'Cache-Control':'private, no-store'});
+  });
+  router.post('/v1/me/collections/:kind', doc({
+    summary:'Save a private collection if its revision still matches',tags:['users'],security:'bearer',
+    params:[pathParam('kind','stars or library')],requestSchema:'PlayerCollection',
+    responses:{200:['PlayerCollection','Saved revision'],409:['Error','Stale revision']},
+  }), AUTHED, async ctx => {
+    const {userId}=requireAuth(ctx);
+    const kind=collectionKind(ctx.params['kind']!);
+    const body=strictObject(ctx.body,['items','revision']);
+    const revision=optInt(body,'revision',{min:0,max:2147483646});
+    const items=body['items'];
+    if (revision===undefined || !Array.isArray(items) || items.length>(kind==='stars'?4000:250))
+      throw HttpError.badRequest('invalid collection');
+    const keys=new Set<string>();
+    for(const item of items){
+      if(kind==='stars'){
+        if(typeof item!=='string'||!UUID_PATTERN.test(item))throw HttpError.badRequest('invalid game id');
+        keys.add(item);
+      }else{
+        const entry=strictObject(item,['name','positions','cursor']);
+        const name=reqString(entry,'name',{trim:true,max:60});
+        const list=entry['positions'];
+        if(!name||!Array.isArray(list)||!list.length||list.length>1501||
+          list.some(f=>typeof f!=='string'||f.length>150||!/^[prnbqkPRNBQK1-8/]+ [wb] [KQkq-]+ [a-h36-]+ \d+ \d+$/.test(f))||
+          optInt(entry,'cursor',{min:0,max:list.length-1})===undefined)
+          throw HttpError.badRequest('invalid practice line');
+        keys.add(name);
+      }
+    }
+    if(keys.size!==items.length)throw HttpError.badRequest('duplicate entry');
+    if(!await repos.users.saveCollection(userId,kind,revision,items))throw HttpError.conflict('collection changed');
+    return json(200,{revision:revision+1,items},{'Cache-Control':'private, no-store'});
+  });
   router.get(
     '/v1/users/me',
     doc({

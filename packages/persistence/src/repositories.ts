@@ -39,6 +39,8 @@ export interface NewUser {
 }
 
 export interface UsersRepository {
+  readCollection(userId: string, kind: 'stars'|'library'): Promise<{revision:number; items:unknown[]}>;
+  saveCollection(userId: string, kind: 'stars'|'library', revision:number, items:unknown[]): Promise<boolean>;
   create(user: NewUser): Promise<UserRow>;
   /** Atomically create the user, password credential, and initial role. */
   createWithPasswordAndRole(user: NewUser, secretHash: string, role: Role): Promise<UserRow>;

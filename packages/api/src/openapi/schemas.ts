@@ -182,6 +182,20 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
     },
   },
 
+  PlayerCollection: {
+    type: 'object', required: ['revision','items'],
+    properties: {
+      revision: { type: 'integer', minimum: 0 },
+      items: { type: 'array', items: { oneOf: [
+        { type: 'string', format: 'uuid' },
+        { type: 'object', required: ['name','positions','cursor'], properties: {
+          name: {type:'string',maxLength:60},
+          positions: {type:'array',items:{type:'string'},minItems:1,maxItems:1501},
+          cursor: {type:'integer',minimum:0},
+        } },
+      ] } },
+    },
+  },
   SeekView: {
     type: 'object',
     required: [

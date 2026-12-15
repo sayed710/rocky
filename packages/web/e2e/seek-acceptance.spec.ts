@@ -12,6 +12,7 @@
  */
 import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
+import { verifyTestUser } from './verify-test-user.js';
 
 test.skip(!process.env['GAMBIT_E2E_BACKEND'], 'requires running backend — M6 acceptance gate');
 
@@ -146,6 +147,17 @@ test('atomic matching flow: Player A creates a seek, Player B accepts', async ({
     const panel = page1.locator('#training-panel');
     await expect(panel.locator('[aria-pressed=false]')).toHaveCount(1);
     await panel.locator('[aria-pressed=false]').click();
+    await expect(panel.locator('[aria-pressed=true]')).toHaveCount(1);
+    const secondDevice = await browser.newPage();
+    try {
+      await verifyTestUser(secondDevice.request,handle1);
+      await secondDevice.goto('/');
+      await secondDevice.fill('#auth-handle',handle1);
+      await secondDevice.fill('#auth-password',password);
+      await secondDevice.click('#auth-submit');
+      await secondDevice.getByText('Archive & favorites').click();
+      await expect(secondDevice.locator('#training-panel [aria-pressed=true]')).toHaveCount(1);
+    } finally { await secondDevice.close(); }
     await page1.reload();
     await archive.click();
     await panel.locator('select').selectOption({ label: 'Favorites' });
