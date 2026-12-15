@@ -449,6 +449,7 @@ export class InMemorySeeksRepository implements SeeksRepository {
     private readonly clock: Clock = systemClock,
     private readonly games?: GamesRepository,
     private readonly users?: UsersRepository,
+    private readonly events?: InMemoryEventStore,
   ) {}
 
   /**
@@ -549,7 +550,9 @@ export class InMemorySeeksRepository implements SeeksRepository {
           break;
         }
         const game = await this.games.findById(match.gameId!);
-        if (game && game.endedAt !== null) {
+        // Match the PG GameEnded guard while the games projection catches up.
+        if ((game && game.endedAt !== null) ||
+            (await this.events?.load(match.gameId!))?.some(row=>row.event.type==='GameEnded')) {
           continue;
         }
         latestCandidate = match;
@@ -1074,8 +1077,8 @@ export interface InMemoryRepositories extends Repositories {
 export function createInMemoryRepositories(clock: Clock = systemClock): InMemoryRepositories {
   const games = new InMemoryGamesRepository();
   const users = new InMemoryUsersRepository(clock);
-  const seeks = new InMemorySeeksRepository(clock, games, users);
   const events = new InMemoryEventStore(() => clock.now());
+  const seeks = new InMemorySeeksRepository(clock, games, users, events);
   const audit = new InMemoryAuditRepository();
   // A transition and its audit row land together, as they do in one Postgres transaction.
   const playerReports = new InMemoryPlayerReportsRepository(({ transition: t, before, report }) => {

@@ -299,7 +299,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
       selected='';
       if(coordinates)target=names[Math.floor(Math.random()*64)]!;
       else if(guided){
-        const fen=lessons[round]![4];
+        const [,,,,fen]=lessons[round]!;
         line=[fen==='start'?Position.initial():Position.fromFen(fen)];
         flip=pos().turn==='b';
       }
