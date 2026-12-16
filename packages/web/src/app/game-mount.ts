@@ -102,6 +102,7 @@ import {
 import { formatClock, formatTimeControl } from './render-helpers.js';
 import type { AuthSession } from './auth-controller.js';
 import { gameReviewAnnotation } from './game-review-annotation.js';
+import { mountReviewGuide } from './review-guide.js';
 import { GameReviewController } from './game-review-controller.js';
 import { mountGamePgnExport } from './game-pgn-export.js';
 import { mountGameLinkShare } from './game-link-share.js';
@@ -218,6 +219,10 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   const gameReviewNoteEl = doc.getElementById('game-review-note');
   const gameReviewErrorEl = doc.getElementById('game-review-error');
   const gameReviewSummaryEl = doc.getElementById('game-review-summary');
+  const guideEl = doc.getElementById('review-guide');
+  let guide: ReturnType<typeof mountReviewGuide> | undefined;
+  let activeReviewIndex = -1;
+  let activeReviewButton: HTMLButtonElement | undefined;
   const reviewTotal = doc.getElementById('review-total');
   const gameReviewMovesEl = doc.getElementById('game-review-moves');
   const gameReviewReturnFinalBtn = doc.getElementById('game-review-return-final');
@@ -279,6 +284,10 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
 
   /** Remove all private review nodes from persistent route DOM. */
   const clearGameReview = (): void => {
+    guide?.dispose();
+    guide=undefined;
+    activeReviewIndex=-1;
+    activeReviewButton=undefined;
     if (practiceReviewBtn) practiceReviewBtn.hidden = true;
     lastReviewResult = null;
     currentReviewNoteKey = null;
@@ -1194,6 +1203,10 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
 
   /** End borrowed review ownership even when its FEN matches the restored authoritative position. */
   const clearReviewSelection = (): void => {
+    guide?.select(-1);
+    activeReviewIndex=-1;
+    activeReviewButton?.removeAttribute('aria-current');
+    activeReviewButton=undefined;
     selectedReviewPresentation = null;
     if (selectedReviewFen !== null) {
       selectedReviewFen = null;
@@ -1586,6 +1599,9 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
 
   /** Render a controller-approved review and its navigable pre-move positions. */
   const renderGameReview = (review: Awaited<ReturnType<GambitClient['games']['review']>>): void => {
+    guide?.dispose();
+    guide=undefined;
+    if(lastReviewResult!==review)activeReviewIndex=-1;
     lastReviewResult = review;
     currentReviewNoteKey = null;
     currentReviewErrorKey = null;
@@ -1609,7 +1625,13 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         const name = doc.createElement('span');
         name.textContent = `${symbol} ${label}`;
         const value = doc.createElement('strong');
-        value.textContent = String(count);
+        if(guideEl && reviewedBoth){
+          const whites=review.moves.filter(m=>m.classification===tone && m.fenBefore.split(' ')[1]==='w').length;
+          value.textContent='○ '+whites+'   ● '+(count-whites);
+          value.dir='ltr';
+          value.setAttribute('aria-label',i18n.locale==='ar'?('الأبيض '+whites+' الأسود '+(count-whites)):('White '+whites+' Black '+(count-whites)));
+        }else value.textContent = String(count);
+        if(guideEl && !count)stat.hidden=true;
         stat.replaceChildren(name, value);
         return stat;
       }));
@@ -1621,7 +1643,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
       }
     }
     if (gameReviewMovesEl) {
-      gameReviewMovesEl.replaceChildren(...review.moves.map((move) => {
+      gameReviewMovesEl.replaceChildren(...review.moves.map((move,index) => {
         const row = doc.createElement('button');
         row.type = 'button';
         const annotation = gameReviewAnnotation(move.classification);
@@ -1644,6 +1666,13 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         row.addEventListener('click', () => {
           if (analysisDisposed || disposed || lastReviewResult !== review
             || !gameOver || !isGamePlayer || gameReviewSessionId === null) return;
+          if(guideEl){
+            activeReviewButton?.removeAttribute('aria-current');
+            row.setAttribute('aria-current','step');
+            activeReviewButton=row;
+            activeReviewIndex=index;
+            guide?.select(index);
+          }
           selectedReviewFen = move.fenBefore;
           selectedReviewPresentation = {
             san: move.san,
@@ -1664,6 +1693,13 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         });
         return row;
       }));
+      if(guideEl && review.moves.length){
+        const rowAt=(index:number)=>gameReviewMovesEl.children[index] as HTMLButtonElement|undefined;
+        guide=mountReviewGuide(guideEl,review,i18n.locale==='ar',classificationLabel,i=>rowAt(i)?.click());
+        activeReviewButton=rowAt(activeReviewIndex);
+        activeReviewButton?.setAttribute('aria-current','step');
+        guide.select(activeReviewIndex);
+      }
     }
     if (gameReviewNoteEl) {
       if (review.isPartial) {
@@ -1699,7 +1735,11 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         currentReviewNoteKey = phase === 'loading' ? 'game.review.reviewingMoves' : null;
         refreshGameReview();
       },
-      onResult: result => { reviewedBoth = requestedBoth; renderGameReview(result); },
+      onResult: result => {
+        reviewedBoth = requestedBoth;
+        renderGameReview(result);
+        if(guideEl && !guideEl.hidden)guideEl.scrollIntoView({block:'nearest'});
+      },
       onFailure: () => {
         currentReviewErrorKey = 'game.review.unavailableError';
         if (gameReviewErrorEl) {
@@ -1875,6 +1915,8 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
     dispose: (): void => {
       if (disposed) return;
       disposed = true;
+      guide?.dispose();
+      guide=undefined;
       gameRouteActive = false;
       refreshReturnFinalVisibility();
       connectivityTarget?.removeEventListener('offline', onOffline);

@@ -23,9 +23,12 @@ function reviewMove(ply: number, fenBefore: string): GameReviewMove {
 
 const REVIEW: GameReviewResponse = {
   gameId: GAME_ID, variant: 'standard', playerColor: 'white', result: '1-0', termination: 'checkmate',
-  moves: [reviewMove(1, START), reviewMove(3, FINAL)], isPartial: false,
-  summary: { brilliant: 0, great: 0, best: 2, excellent: 0, good: 0, book: 0,
-    inaccuracy: 0, mistake: 0, miss: 0, blunder: 0, missed_win: 0 },
+  moves: [reviewMove(1, START), {...reviewMove(2, FINAL),san:'a6',move:'a7a6',classification:'mistake',
+    assessment:{...reviewMove(2,FINAL).assessment,move:'a7a6',bestMove:'e7e5',centipawnLoss:150,
+      after:{kind:'evaluation',evalKind:'cp',evalValue:-130,evalLabel:'-1.30'}}}], isPartial: false,
+  totalPlayerMoves:2,analyzedPlayerMoves:2,
+  summary: { brilliant: 0, great: 0, best: 1, excellent: 0, good: 0, book: 0,
+    inaccuracy: 0, mistake: 1, miss: 0, blunder: 0, missed_win: 0 },
 };
 
 for (const locale of ['en', 'ar'] as const) {
@@ -89,6 +92,20 @@ for (const locale of ['en', 'ar'] as const) {
     const rows = page.locator('#game-review-moves button');
     await expect(rows).toHaveCount(2);
     await expect(page.locator('#game-review-summary')).toBeVisible();
+    const guide=page.locator('#review-guide');
+    await expect(guide.locator('.rg-scores strong')).toHaveText(['100%','0%']);
+    const marker=guide.locator('circle');
+    expect(Number(await marker.getAttribute('cy'))).toBeLessThan(40);
+    await guide.getByRole('button',{name:locale==='ar'?'النقلة الحرجة التالية':'Next critical move'}).click();
+    await expect(guide.locator('.rg-coach')).toContainText('e5');
+    await guide.locator('.rg-coach summary').click();
+    await expect(guide.locator('.rg-coach p')).toContainText('1.50');
+    await expect(rows.last()).toHaveAttribute('aria-current','step');
+    await guide.locator('input').press('Home');
+    await expect(rows.first()).toHaveAttribute('aria-current','step');
+    await guide.getByRole('button',{name:locale==='ar'?'تشغيل النقلات':'Play moves'}).click();
+    await expect(rows.last()).toHaveAttribute('aria-current','step');
+    await returnFinal.click();
     await expect(returnFinal).toBeHidden();
     await rows.first().focus();
     await page.keyboard.press('Enter');

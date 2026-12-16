@@ -1559,6 +1559,33 @@ a.game-row:focus-visible {
   background: var(--panel);
 }
 .game-review-stat strong { font-feature-settings: 'tnum'; }
+#review-guide:not([hidden]) {
+  display:grid; gap:10px; margin:12px 0; grid-template-columns:minmax(0,1fr);
+  font-variant-numeric:tabular-nums;
+}
+.rg-scores,.rg-nav {display:flex;gap:5px}
+.rg-scores > div {flex:1;display:grid;gap:3px;padding:9px;background:var(--panel-strong);border-radius:10px}
+.rg-scores strong {font-size:1.35rem;direction:ltr;text-align:match-parent}
+#review-guide summary {font-size:.8rem;cursor:pointer}
+.rg-graph {position:relative;height:76px;border-radius:8px;overflow:hidden;background:#193a33;cursor:crosshair}
+.rg-graph svg {width:100%;height:100%;display:block}
+.rg-graph input {position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:crosshair}
+.rg-graph:focus-within {outline:3px solid var(--sel);outline-offset:3px}
+.rg-coach {border-inline-start:3px solid var(--sel);padding:8px 10px;background:var(--panel-strong);border-radius:6px;display:grid;gap:5px;overflow-wrap:anywhere}
+.rg-coach small,.rg-scores small {font-size:.78rem}
+.rg-nav .button {flex:1;min-width:0;padding:4px;min-height:40px;font-size:1.2rem}
+#game-review .game-review-stat[hidden], #review-guide [hidden] {display:none}
+#game-review-summary:not([hidden]) {grid-template-columns:1fr;gap:3px}
+#game-review-summary strong {white-space:pre}
+#game-review-moves [aria-current] {background:var(--panel-strong);box-shadow:inset 0 0 0 2px var(--sel)}
+@media (min-width: 860px) {
+  .game:has(#review-guide:not([hidden])) {grid-template-columns:minmax(320px,1fr) clamp(305px,31vw,390px)}
+}
+#game-review-moves {max-height:19rem;overflow-y:auto}
+#game-review-summary .game-review-stat {padding:5px 10px}
+.rg-coach details p {margin:.4rem 0}
+.rg-coach details div {font-weight:600;font-size:.85rem;line-height:1.7}
+#review-guide {scroll-margin-top:12px}
 .game-review-move strong {
   white-space: nowrap;
 }
