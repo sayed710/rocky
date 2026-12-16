@@ -593,7 +593,19 @@ export class AuthApi {
   }
 }
 
+export interface RaceState {
+  missed?:string[];
+  code:string; phase:'waiting'|'countdown'|'playing'|'finished'; fen:string;
+  index:number; score:number; errors:number; rivalScore:number; rivalErrors:number; remainingMs:number;
+}
+
 export class UsersApi {
+  createRace(){return this.execute<RaceState>({method:'POST',path:'/v1/puzzle-races',auth:true});}
+  readRace(code:string){return this.execute<RaceState>({method:'GET',path:'/v1/puzzle-races/'+encodeURIComponent(code),auth:true});}
+  joinRace(code:string){return this.execute<RaceState>({method:'POST',path:'/v1/puzzle-races/'+encodeURIComponent(code)+'/join',auth:true});}
+  answerRace(code:string,index:number,move:string){
+    return this.execute<RaceState>({method:'POST',path:'/v1/puzzle-races/'+encodeURIComponent(code)+'/move',auth:true,body:{index,move}});
+  }
   collection<T>(kind:'library'|'stars',update?:{revision:number;items:T[];removeNames?:string[]}){
     return this.execute<{revision:number;items:T[]}>({
       method:update?'POST':'GET',path:'/v1/me/collections/'+kind,auth:true,

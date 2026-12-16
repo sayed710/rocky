@@ -8,6 +8,7 @@
  */
 
 import type { Pool } from 'pg';
+import {postgresRaces} from './pg-races';
 import { ArenaService } from './tournament/arena.service';
 import { ArenaDeadlineWorker } from './tournament/arena-deadline-worker';
 import { uuidv7 } from '@chess-platform/persistence';
@@ -196,6 +197,7 @@ export function createPgRepositories(
       },
     },
     users: new PgUsersRepository(pool),
+    races: postgresRaces(pool),
     sessions: new PgSessionsRepository(pool),
     ratings: new PgRatingsRepository(pool),
     games: new PgGamesRepository(pool),

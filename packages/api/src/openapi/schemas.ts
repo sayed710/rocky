@@ -236,6 +236,19 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
     },
   },
 
+  PuzzleRaceMove: {
+    type:'object',required:['index','move'],additionalProperties:false,
+    properties:{index:{type:'integer',minimum:0},move:{type:'string',pattern:'^([a-h][1-8]){2}$'}},
+  },
+  PuzzleRace: {
+    type:'object',required:['code','phase','index','score','errors','rivalScore','rivalErrors','remainingMs','fen'],
+    properties:{
+      code:{type:'string',format:'uuid'},phase:{type:'string',enum:['waiting','countdown','playing','finished']},
+      missed:{type:'array',maxItems:3,items:{type:'string'}},
+      index:{type:'integer'},score:{type:'integer'},errors:{type:'integer'},rivalScore:{type:'integer'},
+      rivalErrors:{type:'integer'},remainingMs:{type:'integer'},fen:{type:'string'},
+    },
+  },
   GameRecord: {
     type:'object',required:['wins','draws','losses'],
     properties:{wins:{type:'integer'},draws:{type:'integer'},losses:{type:'integer'}},

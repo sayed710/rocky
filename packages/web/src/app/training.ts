@@ -5,6 +5,7 @@ import { parsePlacement } from '../core/position.js';
 import { edgeMate, parseLine } from './practice.js';
 import { combinations } from './combinations.js';
 import { lessons } from './lessons.js';
+import { mountPuzzleRace } from './puzzle-race.js';
 
 type Player = {userId:string;handle:string}|null;
 
@@ -65,7 +66,9 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     }
     return {items:snapshot.items,write,current:()=>snapshot.items};
   }
+  let disposeRace:(()=>void)|undefined;
   function clear(){
+    disposeRace?.();disposeRace=undefined;
     generation++;clearInterval(timer);dialog!.replaceChildren();
   }
   const today=()=>{const d=new Date();return Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000;};
@@ -668,6 +671,22 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
       const retry=button(label,()=>practice('retry',label));retry.dataset.practice='retry';grid.append(retry);
     }
     grid.append(button(historyLabel(),puzzleHistory));
+    if(player){
+      const title=t('سباق الألغاز','Puzzle race');
+      const race=button(title,()=>{
+        if(!player)return;
+        open(title);
+        disposeRace=mountPuzzleRace(dialog!,api,t,read('race'),code=>save('race',code),fen=>{
+          const pos=Position.fromFen(fen);
+          const mate=pos.legalMoves().find(m=>{
+            const s=pos.play(m).status();
+            return s.over&&s.reason==='checkmate';
+          });
+          if(mate)practice('board',t('كش مات في نقلة','Mate in one'),[pos,pos.play(mate)]);
+        });
+      });
+      race.dataset.practice='race';grid.append(race);
+    }
     if(player)grid.append(button(t('الأرشيف والمفضلة','Archive & favorites'),()=>void history()));
     hub!.append(grid);
   }
