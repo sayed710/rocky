@@ -1050,12 +1050,26 @@ export function buildRouter(deps: RouteDeps): Router {
     },
   );
 
+  const opponentParam = {name:'opponent',in:'query',required:false,description:'Exact opponent handle',schema:{type:'string'}} as const;
+  router.get(
+    '/v1/users/:handle/record',
+    doc({summary:'Completed game results across the archive',tags:['users','games'],
+      params:[pathParam('handle','User handle'),opponentParam],
+      responses:{200:['GameRecord','Completed results'],404:['Error','No such user']}}),
+    PUBLIC,
+    async ctx=>{
+      const user=await findUserByHandle(repos,ctx.params['handle']!);
+      const opponent=ctx.query.get('opponent')?.trim();
+      const other=opponent?await findUserByHandle(repos,opponent):null;
+      return json(200,await repos.games.recordForUser(user.id,other?.id));
+    },
+  );
   router.get(
     '/v1/users/:handle/games',
     doc({
       summary: "Get a user's recent games",
       tags: ['users', 'games'],
-      params: [pathParam('handle', 'User handle'), limitParam(),
+      params: [pathParam('handle', 'User handle'), limitParam(),opponentParam,
         {name:'before',in:'query',required:false,description:'Return older games after this game ID, exclusive.',schema:{type:'string',format:'uuid'}}],
       responses: { 200: ['GameList', 'Recent games'], 404: ['Error', 'No such user'] },
     }),
@@ -1065,8 +1079,13 @@ export function buildRouter(deps: RouteDeps): Router {
       const limit = parseLimit(ctx.query, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT);
       const before=ctx.query.get('before');
       if(before!==null&&!UUID_PATTERN.test(before))throw HttpError.badRequest('invalid game cursor');
-      const games = await repos.games.recentForUser(user.id, limit, before??undefined);
-      return json(200, games.map(gameSummaryView));
+      const opponent=ctx.query.get('opponent')?.trim();
+      const other=opponent?await findUserByHandle(repos,opponent):null;
+      const games = await repos.games.recentForUser(user.id, limit, before??undefined,other?.id);
+      const ids=games.map(g=>g.whiteId===user.id?g.blackId:g.whiteId);
+      const unique=[...new Set(ids.filter((id):id is string=>id!==null))];
+      const names=new Map((unique.length?await repos.users.findByIds(unique):[]).map(u=>[u.id,u.handle]));
+      return json(200, games.map((game,i)=>({...gameSummaryView(game),opponentHandle:names.get(ids[i]??'')??null})));
     },
   );
 

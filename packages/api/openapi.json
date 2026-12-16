@@ -1294,6 +1294,68 @@
         ]
       }
     },
+    "/v1/users/{handle}/record": {
+      "get": {
+        "summary": "Completed game results across the archive",
+        "tags": [
+          "users",
+          "games"
+        ],
+        "operationId": "get_v1_users_by_handle_record",
+        "responses": {
+          "200": {
+            "description": "Completed results",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "handle",
+            "in": "path",
+            "required": true,
+            "description": "User handle",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "opponent",
+            "in": "query",
+            "required": false,
+            "description": "Exact opponent handle",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
     "/v1/users/{handle}/games": {
       "get": {
         "summary": "Get a user's recent games",
@@ -1352,6 +1414,15 @@
             "schema": {
               "type": "integer",
               "minimum": 1
+            }
+          },
+          {
+            "name": "opponent",
+            "in": "query",
+            "required": false,
+            "description": "Exact opponent handle",
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -14551,6 +14622,25 @@
           }
         }
       },
+      "GameRecord": {
+        "type": "object",
+        "required": [
+          "wins",
+          "draws",
+          "losses"
+        ],
+        "properties": {
+          "wins": {
+            "type": "integer"
+          },
+          "draws": {
+            "type": "integer"
+          },
+          "losses": {
+            "type": "integer"
+          }
+        }
+      },
       "GameSummary": {
         "type": "object",
         "required": [
@@ -14603,6 +14693,12 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "opponentHandle": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "result": {
             "type": [

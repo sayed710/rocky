@@ -410,13 +410,26 @@ export class InMemoryGamesRepository implements GamesRepository {
     return this.byId.get(id) ?? null;
   }
 
-  async recentForUser(userId: string, limit: number, before?: string): Promise<GameSummaryRow[]> {
+  async recordForUser(userId: string, opponentId?: string) {
+    const totals={wins:0,draws:0,losses:0};
+    for(const g of await this.recentForUser(userId,this.byId.size,undefined,opponentId)){
+      if(g.result==='1/2-1/2')totals.draws++;
+      else if(g.result==='1-0'||g.result==='0-1'){
+        if((g.whiteId===userId)===(g.result==='1-0'))totals.wins++;
+        else totals.losses++;
+      }
+    }
+    return totals;
+  }
+
+  async recentForUser(userId: string, limit: number, before?: string, opponentId?: string): Promise<GameSummaryRow[]> {
     const anchor=before ? this.byId.get(before) : undefined;
     if(before && (!anchor || (anchor.whiteId!==userId && anchor.blackId!==userId)))return [];
     const order=(a:GameSummaryRow,b:GameSummaryRow)=>
       b.startedAt.getTime()-a.startedAt.getTime() || b.id.localeCompare(a.id);
     return [...this.byId.values()]
-      .filter((g) => g.whiteId === userId || g.blackId === userId)
+      .filter((g) => (g.whiteId === userId && (!opponentId || g.blackId===opponentId))
+        || (g.blackId === userId && (!opponentId || g.whiteId===opponentId)))
       .filter(g=>!anchor||order(g,anchor)>0)
       .sort(order)
       .slice(0, limit);

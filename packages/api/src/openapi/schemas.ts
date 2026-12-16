@@ -236,6 +236,10 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
     },
   },
 
+  GameRecord: {
+    type:'object',required:['wins','draws','losses'],
+    properties:{wins:{type:'integer'},draws:{type:'integer'},losses:{type:'integer'}},
+  },
   GameSummary: {
     type: 'object',
     required: [
@@ -258,6 +262,7 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
       speed: { type: 'string' },
       whiteId: nullable({ type: 'string', format: 'uuid' }),
       blackId: nullable({ type: 'string', format: 'uuid' }),
+      opponentHandle: nullableString,
       result: nullableString,
       termination: nullableString,
       plyCount: { type: 'integer' },

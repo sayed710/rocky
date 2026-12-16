@@ -200,6 +200,7 @@ export interface LeaderboardEntry {
 }
 
 export interface GameSummary {
+  readonly opponentHandle?: string | null;
   readonly id: string;
   readonly variant: Variant;
   readonly rated: boolean;

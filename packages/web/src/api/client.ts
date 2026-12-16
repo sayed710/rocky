@@ -621,11 +621,16 @@ export class UsersApi {
     });
   }
 
-  games(handle: string, opts: { limit?: number; before?: string } = {}): Promise<GameSummary[]> {
+  record(handle:string,opponent?:string):Promise<{wins:number;draws:number;losses:number}> {
+    return this.execute({method:'GET',path:`/v1/users/${encodeURIComponent(handle)}/record`,
+      ...(opponent?{query:{opponent}}:{})});
+  }
+
+  games(handle: string, opts: { limit?: number; before?: string; opponent?:string } = {}): Promise<GameSummary[]> {
     return this.execute<GameSummary[]>({
       method: 'GET',
       path: `/v1/users/${encodeURIComponent(handle)}/games`,
-      ...(opts.limit !== undefined || opts.before ? { query: {...opts} } : {}),
+      ...(opts.limit !== undefined || opts.before || opts.opponent ? { query: {...opts} } : {}),
     });
   }
 }

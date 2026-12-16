@@ -172,4 +172,10 @@ test('full game vs. bot — DOM clicks, bot resigns, terminal state shown', asyn
   const gameOver = await waitForTerminalState(page, status, 30_000);
 
   expect(gameOver).toBe(true);
+  await page.goto('/');
+  await page.getByText('Archive & favorites').click();
+  const archive = page.locator('#training-panel');
+  await expect(archive.locator('a')).toHaveAttribute('href', '/game/' + gameId);
+  await expect(archive.locator('a')).toContainText('1-0');
+  await expect(archive).toContainText('1 wins · 0 draws · 0 losses');
 });
