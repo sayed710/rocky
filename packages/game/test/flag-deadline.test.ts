@@ -5,8 +5,8 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { Variant } from '@chess-platform/core';
-import { canMate, canMateV1 } from '../src/game';
+import { Position, type Variant } from '@chess-platform/core';
+import { canMate, canMateV1, forcedDeadPosition } from '../src/game';
 import { Game, flagDeadline, hasFlagged, initClock, type GameEvent, type TimeControl } from '../src';
 
 const T0 = 1_700_000_000_000;
@@ -198,6 +198,55 @@ test('forced stalemate ends play before a flag can be claimed, including resumed
   const resumed = Game.fromEvents([created.event]);
   assert.equal(resumed.status.over, false);
   assert.deepEqual(resumed.playMove('b6b7', T0 + 200).events, [{ ...draw, at: T0 + 200 }]);
+});
+
+for (const variant of ['standard','chess960'] as const) {
+  for (const [fen, winner, moves] of [
+    ['8/8/8/8/8/2k5/n7/Kn6 w - - 0 2','b',['a1a2','a1b1']],
+    ['kN6/N7/2K5/8/8/8/8/8 b - - 0 2','w',['a8a7','a8b8']],
+  ] as const) {
+    test(variant+' every legal capture leaves a lone knight for '+winner, () => {
+      const root=Position.fromFen(fen,variant);
+      assert.deepEqual(root.legalMoves().map(m=>root.toUci(m)).sort(),moves);
+      for(const m of root.legalMoves()){
+        assert.deepEqual(root.play(m).status(),{over:true,reason:'insufficient_material'});
+      }
+      assert.equal(forcedDeadPosition(root),true);
+      assert.equal(canMate(fen,winner,variant),false);
+      // Chess960 creation requires a numbered start, not an arbitrary FEN.
+      if(variant==='chess960')return;
+      const created=Game.create({gameId:'two-captures',variant,initialFen:fen,timeControl:SUDDEN,
+        players:{white:'w',black:'b'},at:T0});
+      assert.equal(created.game.status.over,true);
+      assert.equal(created.game.flagDeadline,null);
+    });
+  }
+}
+
+test('a single live capture among two prevents a premature draw',()=>{
+  const fen='8/8/8/8/8/2k5/r7/Kn6 w - - 0 2';
+  const root=Position.fromFen(fen);
+  assert.deepEqual(root.legalMoves().map(m=>root.toUci(m)).sort(),['a1a2','a1b1']);
+  assert.equal(root.play('a1a2').status().over,true);
+  assert.equal(root.play('a1b1').status().over,false);
+  assert.equal(forcedDeadPosition(root),false);
+  assert.equal(canMate(fen,'b','standard'),true);
+  assert.equal(create(SUDDEN,{fen}).status.over,false);
+});
+
+test('a quiet escape keeps two knights live until the king closes the last square',async()=>{
+  const fen='8/8/8/8/2k5/8/n7/Kn6 w - - 0 1';
+  const live=create(SUDDEN,{fen});
+  assert.equal(live.status.over,false);
+  assert.equal(live.playMove('a1b2',T0+100).game.status.over,false);
+  const before=create(SUDDEN,{fen:fen.replace(' w ',' b ')});
+  const reached=before.playMove('c4c3',T0+200);
+  const draw={type:'GameEnded',result:'1/2-1/2',termination:'insufficient_material',winner:null};
+  assert.deepEqual(reached.events[1],{...draw,at:T0+200});
+  const legacy=before.withEvents([reached.events[0]!]);
+  const at=T0+60200;
+  assert.deepEqual(legacy.claimFlag(at).events,[{...draw,at}]);
+  assert.deepEqual((await legacy.claimFlagAsync(at,async()=>{})).events,[{...draw,at}]);
 });
 
 test('an alternative king escape prevents a premature stalemate draw', () => {

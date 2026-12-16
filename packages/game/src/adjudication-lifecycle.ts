@@ -35,7 +35,7 @@ import type {
 } from './events';
 import { charge, resumeClockSameTurn, validateDeadline, validateTimestamp, type ClockState, type TimeControl } from './clock';
 import { GameError } from './clock';
-import { canMateV1, forcedStalemate, type Game, type RepetitionHistory } from './game';
+import { canMateV1, forcedDeadPosition, type Game, type RepetitionHistory } from './game';
 import { resolveLegalMove, type PreparedIntent, type PreparedOperation } from './prepared-command';
 import {
   getRegisteredEvidence,
@@ -254,7 +254,7 @@ function resolveCheapDeadEnding(pos: Position, at: number): GameEndedEvent | nul
   if (isFrozenDeadPosition(pos.snapshot())) {
     return { type: 'GameEnded', result: '1/2-1/2', termination: 'dead_position', winner: null, at };
   }
-  if (forcedStalemate(pos)) {
+  if (forcedDeadPosition(pos)) {
     return { type: 'GameEnded', result: '1/2-1/2', termination: 'insufficient_material', winner: null, at };
   }
   return null;
