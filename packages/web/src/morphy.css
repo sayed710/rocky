@@ -36,6 +36,15 @@ body{font-family:Manrope,MorphyArabic,sans-serif}
 .practice-cell .file{right:2px;bottom:2px}
 .practice-cell .rank{left:2px;top:2px}
 .practice-cell .cb-piece{cursor:pointer;pointer-events:none}
+.daily-calendar{display:grid;gap:.6rem;border-block-start:1px solid var(--line);padding-block-start:.8rem}
+.daily-controls{display:flex;flex-wrap:wrap;gap:.35rem}
+.daily-controls .button{padding:.4rem .55rem;font-size:.86rem}
+.daily-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;text-align:center}
+.daily-grid button{position:relative;background:none;border:1px solid transparent;border-radius:6px;color:inherit;font:inherit;font-size:.88rem;padding:0;min-height:34px;cursor:pointer}
+.daily-grid button:disabled{opacity:.35;cursor:default}
+.daily-grid button[aria-current],.daily-grid button:enabled:hover{border-color:currentColor}
+.daily-grid button[aria-pressed=true]{background:var(--fg);color:var(--bg)}
+.daily-grid sup{position:absolute;inset-inline-end:1px;top:0;font-size:.65rem}
 .practice-side{display:grid;gap:.7rem;min-width:0}
 .practice-side details{min-width:0;border-block-start:1px solid var(--line);padding-block:.55rem}
 .practice-side summary{cursor:pointer;font-weight:600}
