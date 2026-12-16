@@ -191,6 +191,10 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     note.setAttribute('role','status');feedback.setAttribute('aria-live','polite');
     board.dir='ltr';side.append(note,summary,feedback,controls);layout.append(board,side);dialog!.append(layout);
     let score=0,errors=0,ended=false,selected='',target='',flip=false;
+    let prompt='',attempts=0;
+    const vision=el('select'),orientation=el('select'),labels=el('input');
+    labels.type='checkbox';labels.checked=true;
+    const bestKey=()=>coordinates&&vision.value!=='squares'?mode+'.'+vision.value:mode;
     let line=reviewLine??[Position.initial()],index=0;
     let drill=!!reviewLine;
     if(reviewLine)flip=line[0]!.turn==='b';
@@ -239,7 +243,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     const notation=(position:Position,uci:string)=>position.toSan(position.legalMoves().find(m=>position.toUci(m)===uci)!);
     const names=Array.from({length:64},(_,i)=>'abcdefgh'[i%8]!+String(8-Math.floor(i/8)));
     const duration=mode==='three'?180:mode==='five'?300:coordinates?30:0;
-    const end=Date.now()+duration*1000;
+    let end=Date.now()+duration*1000;
     const promotion=el('select');
     promotion.setAttribute('aria-label',t('الترقية','Promotion'));
     for(const [v,ar,en] of [['q','وزير','Queen'],['r','رخ','Rook'],['b','فيل','Bishop'],['n','حصان','Knight']] as const){
@@ -259,16 +263,18 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
       const time=Math.max(0,Math.ceil((end-Date.now())/1000));
       if(duration&&!time)ended=true;
       if(ended)clearInterval(timer);
-      const best=Math.max(Number(read(mode))||0,score);
-      if(best>Number(read(mode)))save(mode,String(best));
+      const best=Math.max(Number(read(bestKey()))||0,score);
+      if(best>Number(read(bestKey())))save(bestKey(),String(best));
       summary.textContent=daily?t('أيام متتالية ','Day streak ')+(Number(read('streak'))||0)
         :[t('النقاط ','Score ')+score, t('الأفضل ','Best ')+best,coordinates?'':t('الأخطاء ','Errors ')+errors+t(' من 3','/3'),duration?time+t(' ث',' s'):''].filter(Boolean).join(' · ');
       if(ended&&!daily)note.textContent=t('انتهت الجولة','Round complete');
+      if(coordinates&&attempts)summary.textContent+=' · '+t('الدقة ','Accuracy ')+Math.round(score/attempts*100)+'%';
     };
     const fen=el('textarea');fen.dir='ltr';fen.setAttribute('aria-label','FEN / PGN');
     const play=(sq:string)=>{
       scoreline();if(ended)return;
       if(coordinates){
+        attempts++;
         if(sq===target){score++;feedback.textContent='✓';}else{feedback.textContent='× '+target;}
         next();return;
       }
@@ -363,13 +369,15 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
         if(selected===sq)b.classList.add('selected');
         if(targets.includes(sq))b.classList.add('target');
         if(piece)b.append(el('span','','cb-piece cb-p-'+piece.color+piece.role));
-        if(i%8===0)b.append(el('small',sq[1]!,'rank'));
-        if(i>=56)b.append(el('small',sq[0]!,'file'));
+        if(!coordinates||labels.checked){
+          if(i%8===0)b.append(el('small',sq[1]!,'rank'));
+          if(i>=56)b.append(el('small',sq[0]!,'file'));
+        }
         board.append(b);
       }
       if(focused)board.querySelector<HTMLElement>('[data-square="'+focused+'"]')?.focus({preventScroll:true});
       const color=pos().turn==='w'?t('الأبيض','White'):t('الأسود','Black');
-      note.textContent=coordinates?t('حدّد المربع ','Find ')+target:color+(free?'':t(' · مات في نقلة',' · Mate in one'));
+      note.textContent=coordinates?t('حدّد المربع ','Find ')+prompt:color+(free?'':t(' · مات في نقلة',' · Mate in one'));
       if(guided){
         note.textContent=ended?t('أتممت الدرس','Lesson complete'):color;
         lessonChoice.selectedIndex=round;
@@ -393,7 +401,13 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     }
     function next(){
       selected='';
-      if(coordinates)target=names[Math.floor(Math.random()*64)]!;
+      if(coordinates){
+        flip=orientation.value==='black'||(orientation.value==='random'&&Math.random()<0.5);
+        const options=names.filter(square=>square!==target);
+        target=options[Math.floor(Math.random()*options.length)]!;
+        const useMove=vision.value==='moves'||(vision.value==='mixed'&&attempts%2===0);
+        prompt=useMove?'KQRBN'[Math.floor(Math.random()*5)]!+target:target;
+      }
       else if(guided){
         const [,,,,fen]=lessons[round]!;
         line=[fen==='start'?Position.initial():Position.fromFen(fen)];
@@ -408,7 +422,28 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
       }
       draw();scoreline();
     }
-    controls.append(button(t('قلب الرقعة','Flip'),()=>{flip=!flip;draw();}));
+    function resetVision(){
+      clearInterval(timer);
+      score=errors=attempts=0;ended=false;feedback.textContent='';
+      end=Date.now()+duration*1000;
+      next();timer=setInterval(scoreline,250);
+    }
+    if(coordinates){
+      vision.setAttribute('aria-label',t('نوع التدريب','Training mode'));
+      orientation.setAttribute('aria-label',t('اتجاه الرقعة','Board orientation'));
+      for(const [value,ar,en] of [['squares','مربعات','Squares'],['moves','نقلات','Moves'],['mixed','مختلط','Mixed']] as const){
+        const item=el('option',t(ar,en));item.value=value;vision.append(item);
+      }
+      for(const [value,ar,en] of [['white','الأبيض','White'],['black','الأسود','Black'],['random','عشوائي','Random']] as const){
+        const item=el('option',t(ar,en));item.value=value;orientation.append(item);
+      }
+      const toggle=el('label');
+      toggle.append(labels,t(' إظهار الإحداثيات',' Show coordinates'));
+      vision.onchange=resetVision;
+      orientation.onchange=resetVision;
+      labels.onchange=()=>{draw();scoreline();};
+      controls.append(vision,orientation,toggle);
+    }else controls.append(button(t('قلب الرقعة','Flip'),()=>{flip=!flip;draw();}));
     if(free){
       const step=(n:number)=>{drill=false;index=Math.max(0,Math.min(line.length-1,n));selected='';feedback.textContent='';draw();};
       controls.append(button(t('السابق','Back'),()=>step(index-1)),button(t('التالي','Next'),()=>step(index+1)));
@@ -552,6 +587,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
       }));
     }
     controls.append(button(t('ابدأ من جديد','Restart'),()=>{
+      if(coordinates){resetVision();return;}
       dialog!.close();
       if(mode==='retry'&&!missed.size){render();return;}
       practice(mode,label,reviewLine);
