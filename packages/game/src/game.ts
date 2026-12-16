@@ -233,15 +233,23 @@ function certifiedWall(pos: Position): boolean {
   return analyzeDeadPosition(state, { useCooperativeSearch: false }).isDead === true;
 }
 
-// Both sides must have exactly one legal move at every step. A branch,
-// checkmate or exhausted horizon proves nothing. Never use an evaluation or
-// a claimable draw (e.g. the 50-move rule) as evidence of impossibility.
-export function forcedStalemate(pos: Position): boolean {
+// Follow forced moves for four plies. At a fork, only accept a small set
+// of captures that ALL immediately preclude mate. Clock and repetition
+// draws cannot prove that mate is impossible.
+export function forcedDeadPosition(pos: Position): boolean {
   if (pos.variant !== 'standard' && pos.variant !== 'chess960') return false;
   let cursor = pos;
   for (let ply = 0; ply < 4; ply++) {
     const moves = cursor.legalMoves();
-    if (moves.length !== 1) return false;
+    if (moves.length === 0 || moves.length > 4) return false;
+    if (moves.length > 1) {
+      if (!moves.every(move => move.captured)) return false;
+      return moves.every(move => {
+        const status = cursor.play(move).status();
+        return status.over && (status.reason === 'insufficient_material' ||
+          status.reason === 'stalemate' || status.reason === 'dead_position');
+      });
+    }
     cursor = cursor.play(moves[0]!);
     if (cursor.legalMoves().length === 0) return !cursor.isCheck();
   }
@@ -250,7 +258,7 @@ export function forcedStalemate(pos: Position): boolean {
 
 function deadEnding(pos: Position, at: number): GameEndedEvent | null {
   const frozen = isFrozenDeadPosition(pos.snapshot());
-  if (!frozen && !certifiedWall(pos) && !forcedStalemate(pos)) return null;
+  if (!frozen && !certifiedWall(pos) && !forcedDeadPosition(pos)) return null;
   const status = pos.status();
   if (status.over ? status.reason === 'dead_position' : !frozen) {
     return { type: 'GameEnded', result: '1/2-1/2', termination: frozen ? 'dead_position' : 'insufficient_material', winner: null, at };
@@ -715,7 +723,7 @@ export class Game {
     const posStatus = nextPos.status();
     if (posStatus.over) {
       events.push(this.terminalEventFor(posStatus, at));
-    } else if (certifiedWall(nextPos) || forcedStalemate(nextPos)) {
+    } else if (certifiedWall(nextPos) || forcedDeadPosition(nextPos)) {
       events.push({ type: 'GameEnded', result: '1/2-1/2', termination: 'insufficient_material', winner: null, at });
     } else {
       const repKey = repetitionKey(nextPos.snapshot());
@@ -2039,7 +2047,7 @@ function* matingProof(fen: string, winner: Color, variant: Variant): Generator<v
   // the only pieces left are bishops. Never run graph search on every move.
   if (variant !== 'standard' && variant !== 'chess960') return true;
   const position = Position.fromFen(fen, variant);
-  if (forcedStalemate(position)) return false;
+  if (forcedDeadPosition(position)) return false;
   if (variant !== 'standard') return true;
   const state = position.snapshot();
   if (state.board.some(p => p && /[rnq]/i.test(p)) || !validateAdmittedProofState(state).ok) return true;
