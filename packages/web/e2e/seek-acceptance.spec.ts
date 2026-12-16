@@ -154,7 +154,11 @@ test('atomic matching flow: Player A creates a seek, Player B accepts', async ({
     await opponent.press('Enter');
     await expect(panel.locator('a')).toHaveAttribute('href',gamePath);
     await expect(panel).toContainText('Against '+handle2+' · '+(creatorMovesFirst?'1 wins · 0 draws · 0 losses':'0 wins · 0 draws · 1 losses'));
+    const previousViewport = page1.viewportSize();
+    await page1.setViewportSize({width: 320, height: 720});
+    await expect.poll(() => panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
     await panel.getByText('Show all').click();
+    if (previousViewport) await page1.setViewportSize(previousViewport);
     await expect(panel.locator('[aria-pressed=false]')).toHaveCount(1);
     await panel.locator('[aria-pressed=false]').click();
     await expect(panel.locator('[aria-pressed=true]')).toHaveCount(1);
