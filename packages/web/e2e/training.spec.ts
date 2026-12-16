@@ -4,6 +4,32 @@ import { openSettings } from './open-settings.js';
 import { combinations } from '../src/app/combinations.js';
 import { lessons } from '../src/app/lessons.js';
 
+test('vision drill alternates destinations, hides labels and keeps settings on restart',async({page})=>{
+  await page.goto('/');
+  await page.locator('[data-practice=coordinates]').click();
+  const panel=page.locator('#training-panel');
+  const prompt=panel.locator('strong');
+  const mode=panel.getByLabel('Training mode');
+  await mode.selectOption('moves');
+  await expect(prompt).toHaveText(/^Find [KQRBN][a-h][1-8]$/);
+  await panel.getByLabel('Board orientation').selectOption('black');
+  await expect(panel.locator('.practice-cell').first()).toHaveAttribute('data-square','h1');
+  await panel.getByLabel('Show coordinates').uncheck();
+  await expect(panel.locator('.practice-cell small')).toHaveCount(0);
+  await mode.selectOption('mixed');
+  const square=(await prompt.innerText()).slice(-2);
+  await panel.locator('[data-square='+square+']').click();
+  await expect(prompt).toHaveText(/^Find [a-h][1-8]$/);
+  await expect(panel).toContainText('Accuracy 100%');
+  await panel.locator('[data-square='+square+']').click();
+  await expect(prompt).toHaveText(/^Find [KQRBN][a-h][1-8]$/);
+  await expect(panel).toContainText('Accuracy 50%');
+  await panel.getByText('Restart').click();
+  await expect(panel).toContainText('Score 0');
+  await expect(mode).toHaveValue('mixed');
+  await expect(panel.getByLabel('Show coordinates')).not.toBeChecked();
+});
+
 test('appearance is changed from settings and survives reload',async({page})=>{
   await page.goto('/');
   await openSettings(page);
