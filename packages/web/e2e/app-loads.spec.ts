@@ -1,5 +1,5 @@
 /**
- * Static e2e smoke test: the Rookzen app loads and the lobby is visible.
+ * Static e2e smoke test: the Morphy Chess app loads and the lobby is visible.
  *
  * `/` routes to the lobby view (see `bootstrap.ts`); the board only mounts
  * for `/game/{id}` routes, which is covered by the vs-bot/vs-human specs.
@@ -22,40 +22,14 @@ test('lobby is accessible via nav', async ({ page }) => {
   await expect(lobbyLink).toBeVisible();
 });
 
-test('theme toggle button is present', async ({ page }) => {
+test('no theme switch in the topbar and saved theme survives reload', async ({ page }) => {
   await page.goto('/');
-  const toggle = page.locator('#theme-toggle');
-  await expect(toggle).toBeVisible();
-});
-
-test('theme toggle changes the actual colour scheme and exposes the next action', async ({ page }) => {
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await page.goto('/');
-
-  const toggle = page.locator('#theme-toggle');
-  await expect(page.locator('html')).toHaveClass(/dark/);
-  await expect(toggle).toHaveAttribute('aria-label', 'Switch to light theme');
-  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(36, 34, 36)');
-
-  await toggle.click();
-
-  await expect(page.locator('html')).toHaveClass(/light/);
-  await expect(toggle).toHaveAttribute('aria-label', 'Switch to dark theme');
-  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(245, 241, 237)');
-});
-
-test('dark-first default ignores a light OS preference and a saved choice survives reload', async ({ page }) => {
-  await page.emulateMedia({ colorScheme: 'light' });
-  await page.goto('/');
-
-  await expect(page.locator('html')).toHaveClass(/dark/);
-  await page.locator('#theme-toggle').click();
-  await expect(page.locator('html')).toHaveClass(/light/);
-  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#F5F1ED');
-
+  await expect(page.locator('#theme-toggle')).toHaveCount(0);
+  await page.evaluate(() => localStorage.setItem('gambit-theme', 'light'));
   await page.reload();
   await expect(page.locator('html')).toHaveClass(/light/);
-  await expect(page.locator('#theme-toggle')).toHaveAttribute('aria-label', 'Switch to dark theme');
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(249, 246, 239)');
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#F9F6EF');
 });
 
 test('unknown paths render the 404 surface without mounting the hidden board and recover by keyboard', async ({ page }) => {

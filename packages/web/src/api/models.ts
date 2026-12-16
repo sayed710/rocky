@@ -306,6 +306,7 @@ export interface CapabilitiesResponse {
 
 /** A seek (open game offer) in the lobby. */
 export interface SeekView {
+  readonly recipientHandle?: string;
   readonly id: string;
   readonly creatorId: string;
   /**
@@ -328,6 +329,7 @@ export interface SeekView {
 }
 
 export interface CreateSeekRequest {
+  readonly opponent?: string;
   readonly variant: Variant;
   readonly timeControl: TimeControl;
   readonly rated?: boolean;

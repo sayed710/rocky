@@ -1,3 +1,4 @@
+import { openSettings } from './open-settings.js';
 import { test, expect, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 
@@ -45,6 +46,7 @@ test('EN/AR live game, lobby/create game and profile remain contained at all rel
       if (width !== 1440) await navigate(`/game/${game.gameId}`);
       await expect(page.locator('#auth-status')).toContainText(handle);
       await expect(page.locator('.cb-board [data-square]')).toHaveCount(64);
+      await openSettings(page);
       await page.locator('#locale-select').selectOption('en');
       await expect(page.locator('#status')).toHaveText(/your move/i);
       const before = await geometry(page);
@@ -53,6 +55,7 @@ test('EN/AR live game, lobby/create game and profile remain contained at all rel
       expect(before[7]!.x).toBeCloseTo(7, 1);
       expect(before[56]!.square).toBe('a1');
       expect(before[56]!.y).toBeCloseTo(7, 1);
+      await openSettings(page);
       await page.locator('#locale-select').focus();
       await page.locator('#locale-select').selectOption('ar');
       await expect(page.locator('#locale-select')).toBeFocused();
@@ -65,6 +68,7 @@ test('EN/AR live game, lobby/create game and profile remain contained at all rel
       });
       // The connected black player's orientation has its own canonical geometry, in both locales.
       await opponentPage.setViewportSize({ width, height: width >= 768 ? 900 : 844 });
+      await openSettings(opponentPage);
       await opponentPage.locator('#locale-select').selectOption('en');
       await expect(opponentPage.locator('.cb-board [data-square]').first()).toHaveAttribute('data-square', 'h1');
       const blackBefore = await geometry(opponentPage);
@@ -72,6 +76,7 @@ test('EN/AR live game, lobby/create game and profile remain contained at all rel
       expect(blackBefore[7]!.x).toBeCloseTo(7, 1);
       expect(blackBefore[56]!.square).toBe('h8');
       expect(blackBefore[56]!.y).toBeCloseTo(7, 1);
+      await openSettings(opponentPage);
       await opponentPage.locator('#locale-select').focus();
       await opponentPage.locator('#locale-select').selectOption('ar');
       await expect(opponentPage.locator('#locale-select')).toBeFocused();
@@ -103,6 +108,7 @@ test('EN/AR live game, lobby/create game and profile remain contained at all rel
       await expect(page.locator('#auth-status bdi')).toHaveText(handle);
       if (process.env['ROOKZEN_CAPTURE_EVIDENCE'] && [1440, 390].includes(width)) {
         for (const locale of ['en', 'ar']) {
+          await openSettings(page);
           await page.locator('#locale-select').selectOption(locale);
           await page.screenshot({ path: `../../docs/audits/arabic-rtl-evidence/live-game-${locale}-${width}.png`, fullPage: true });
         }
@@ -114,6 +120,7 @@ test('EN/AR live game, lobby/create game and profile remain contained at all rel
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       if (process.env['ROOKZEN_CAPTURE_EVIDENCE'] && [1440, 390].includes(width)) {
         for (const locale of ['en', 'ar']) {
+          await openSettings(page);
           await page.locator('#locale-select').selectOption(locale);
           await expect(page.locator('#create-game-form')).toBeVisible();
           await page.screenshot({ path: `../../docs/audits/arabic-rtl-evidence/lobby-${locale}-${width}.png`, fullPage: true });
@@ -133,10 +140,12 @@ test('EN/AR live game, lobby/create game and profile remain contained at all rel
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       if (process.env['ROOKZEN_CAPTURE_EVIDENCE'] && [1440, 390].includes(width)) {
         for (const locale of ['en', 'ar']) {
+          await openSettings(page);
           await page.locator('#locale-select').selectOption(locale);
           await page.screenshot({ path: `../../docs/audits/arabic-rtl-evidence/profile-${locale}-${width}.png`, fullPage: true });
         }
       }
+      await openSettings(page);
       await page.locator('#locale-select').selectOption('ar');
     }
   } finally { await context.close(); await opponentContext.close(); }

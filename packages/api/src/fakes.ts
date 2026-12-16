@@ -52,6 +52,18 @@ import { systemClock } from './ports/clock';
 import type { Repositories } from './deps';
 
 export class InMemoryUsersRepository implements UsersRepository {
+  private readonly collections = new Map<string,{revision:number;items:unknown[]}>();
+
+  async readCollection(userId:string, kind:'stars'|'library') {
+    return structuredClone(this.collections.get(userId+'/'+kind) ?? {revision:0,items:[]});
+  }
+
+  async saveCollection(userId:string, kind:'stars'|'library', revision:number, items:unknown[]) {
+    const key = userId+'/'+kind;
+    if ((this.collections.get(key)?.revision ?? 0) !== revision) return false;
+    this.collections.set(key,{revision:revision+1,items:structuredClone(items)});
+    return true;
+  }
   private readonly byId = new Map<string, UserRow>();
   private readonly passwords = new Map<string, string>();
   private readonly roles = new Map<string, Set<Role>>();
@@ -360,8 +372,6 @@ export class InMemoryRatingsRepository implements RatingsRepository {
 
 export class InMemoryGamesRepository implements GamesRepository {
   private readonly byId = new Map<string, GameSummaryRow>();
-  private seq = 0;
-  private readonly order = new Map<string, number>();
 
   async start(game: GameStart): Promise<void> {
     const row: GameSummaryRow = {
@@ -379,7 +389,6 @@ export class InMemoryGamesRepository implements GamesRepository {
       endedAt: null,
     };
     this.byId.set(row.id, row);
-    this.order.set(row.id, this.seq++);
   }
 
   /** In-memory stand-in for the PostgreSQL event-log projector's terminal write (ADR-0147). */
@@ -401,17 +410,21 @@ export class InMemoryGamesRepository implements GamesRepository {
     return this.byId.get(id) ?? null;
   }
 
-  async recentForUser(userId: string, limit: number): Promise<GameSummaryRow[]> {
+  async recentForUser(userId: string, limit: number, before?: string): Promise<GameSummaryRow[]> {
+    const anchor=before ? this.byId.get(before) : undefined;
+    if(before && (!anchor || (anchor.whiteId!==userId && anchor.blackId!==userId)))return [];
+    const order=(a:GameSummaryRow,b:GameSummaryRow)=>
+      b.startedAt.getTime()-a.startedAt.getTime() || b.id.localeCompare(a.id);
     return [...this.byId.values()]
       .filter((g) => g.whiteId === userId || g.blackId === userId)
-      .sort((a, b) => (this.order.get(b.id) ?? 0) - (this.order.get(a.id) ?? 0))
+      .filter(g=>!anchor||order(g,anchor)>0)
+      .sort(order)
       .slice(0, limit);
   }
 
   /** Test/local-dev transaction compensation used by the in-memory seek acceptor. */
   _remove(id: string): void {
     this.byId.delete(id);
-    this.order.delete(id);
   }
 }
 
@@ -437,6 +450,7 @@ export class InMemorySeeksRepository implements SeeksRepository {
     private readonly clock: Clock = systemClock,
     private readonly games?: GamesRepository,
     private readonly users?: UsersRepository,
+    private readonly events?: InMemoryEventStore,
   ) {}
 
   /**
@@ -455,6 +469,7 @@ export class InMemorySeeksRepository implements SeeksRepository {
     }
     const row: SeekRow = {
       id: seek.id,
+      ...(seek.recipientId ? { recipientId: seek.recipientId, recipientHandle: seek.recipientHandle ?? seek.recipientId } : {}),
       creatorId: seek.creatorId,
       creatorHandle,
       variant: seek.variant,
@@ -508,8 +523,8 @@ export class InMemorySeeksRepository implements SeeksRepository {
     const fiveMinsAgo = now - 5 * 60 * 1000;
     const rows = [...this.byId.values()];
     const open = rows
-      .filter((s) => s.gameId === null && now - s.createdAt.getTime() < SEEK_TTL_MS)
-      .sort((a, b) => (this.order.get(a.id) ?? 0) - (this.order.get(b.id) ?? 0))
+      .filter((s) => s.gameId === null && (!s.recipientId || s.recipientId === creatorId || s.creatorId === creatorId) && now - s.createdAt.getTime() < SEEK_TTL_MS)
+      .sort((a, b) => Number(!!b.recipientId) - Number(!!a.recipientId) || (this.order.get(a.id) ?? 0) - (this.order.get(b.id) ?? 0))
       .slice(0, limit);
 
     const candidatesToEnrich = [...open];
@@ -536,7 +551,9 @@ export class InMemorySeeksRepository implements SeeksRepository {
           break;
         }
         const game = await this.games.findById(match.gameId!);
-        if (game && game.endedAt !== null) {
+        // Match the PG GameEnded guard while the games projection catches up.
+        if ((game && game.endedAt !== null) ||
+            (await this.events?.load(match.gameId!))?.some(row=>row.event.type==='GameEnded')) {
           continue;
         }
         latestCandidate = match;
@@ -1061,8 +1078,8 @@ export interface InMemoryRepositories extends Repositories {
 export function createInMemoryRepositories(clock: Clock = systemClock): InMemoryRepositories {
   const games = new InMemoryGamesRepository();
   const users = new InMemoryUsersRepository(clock);
-  const seeks = new InMemorySeeksRepository(clock, games, users);
   const events = new InMemoryEventStore(() => clock.now());
+  const seeks = new InMemorySeeksRepository(clock, games, users, events);
   const audit = new InMemoryAuditRepository();
   // A transition and its audit row land together, as they do in one Postgres transaction.
   const playerReports = new InMemoryPlayerReportsRepository(({ transition: t, before, report }) => {

@@ -102,6 +102,7 @@ import {
 import { formatClock, formatTimeControl } from './render-helpers.js';
 import type { AuthSession } from './auth-controller.js';
 import { gameReviewAnnotation } from './game-review-annotation.js';
+import { mountReviewGuide } from './review-guide.js';
 import { GameReviewController } from './game-review-controller.js';
 import { mountGamePgnExport } from './game-pgn-export.js';
 import { mountGameLinkShare } from './game-link-share.js';
@@ -120,6 +121,7 @@ const DEFAULT_ANALYSIS_LINES = 3;
 
 /** Dependencies required to mount the game route. */
 interface GameMountDependencies {
+  readonly rehearse?: (fen:string,moves:readonly string[])=>void;
   readonly doc: Document;
   readonly boardEl: HTMLElement;
   readonly gameId: string;
@@ -210,12 +212,21 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   // Post-game review is deliberately separate from the live engine tools. It is not constructed
   // from browser history: the server owns the finished event stream and verifies player ownership.
   const gameReviewSectionEl = doc.getElementById('game-review');
+  const bothSides = doc.getElementById('review-both') as HTMLInputElement | null;
+  let requestedBoth = false;
+  let reviewedBoth = false;
   const gameReviewRunBtn = doc.getElementById('game-review-run') as HTMLButtonElement | null;
   const gameReviewNoteEl = doc.getElementById('game-review-note');
   const gameReviewErrorEl = doc.getElementById('game-review-error');
   const gameReviewSummaryEl = doc.getElementById('game-review-summary');
+  const guideEl = doc.getElementById('review-guide');
+  let guide: ReturnType<typeof mountReviewGuide> | undefined;
+  let activeReviewIndex = -1;
+  let activeReviewButton: HTMLButtonElement | undefined;
+  const reviewTotal = doc.getElementById('review-total');
   const gameReviewMovesEl = doc.getElementById('game-review-moves');
   const gameReviewReturnFinalBtn = doc.getElementById('game-review-return-final');
+  const practiceReviewBtn = doc.getElementById('practice-review');
   // Public and engine-free, so it is offered to players and spectators alike once the game is over.
   const pgnExport = mountGamePgnExport({
     doc,
@@ -249,6 +260,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   const refreshGameReview = (): void => {
     const variantSupported = gameReviewSupportsVariant(gameReviewCapabilities, currentVariant);
     if (gameReviewSectionEl) gameReviewSectionEl.hidden = !gameOver || !isGamePlayer || !variantSupported;
+    if (bothSides) bothSides.disabled = gameReviewPending;
     if (gameReviewRunBtn) {
       gameReviewRunBtn.disabled = !gameOver
         || !isGamePlayer
@@ -272,6 +284,11 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
 
   /** Remove all private review nodes from persistent route DOM. */
   const clearGameReview = (): void => {
+    guide?.dispose();
+    guide=undefined;
+    activeReviewIndex=-1;
+    activeReviewButton=undefined;
+    if (practiceReviewBtn) practiceReviewBtn.hidden = true;
     lastReviewResult = null;
     currentReviewNoteKey = null;
     currentReviewErrorKey = null;
@@ -284,6 +301,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
     }
     if (gameReviewSummaryEl) {
       gameReviewSummaryEl.hidden = true;
+      if (reviewTotal) reviewTotal.hidden = true;
       gameReviewSummaryEl.replaceChildren();
     }
     gameReviewMovesEl?.replaceChildren();
@@ -1185,6 +1203,10 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
 
   /** End borrowed review ownership even when its FEN matches the restored authoritative position. */
   const clearReviewSelection = (): void => {
+    guide?.select(-1);
+    activeReviewIndex=-1;
+    activeReviewButton?.removeAttribute('aria-current');
+    activeReviewButton=undefined;
     selectedReviewPresentation = null;
     if (selectedReviewFen !== null) {
       selectedReviewFen = null;
@@ -1577,6 +1599,9 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
 
   /** Render a controller-approved review and its navigable pre-move positions. */
   const renderGameReview = (review: Awaited<ReturnType<GambitClient['games']['review']>>): void => {
+    guide?.dispose();
+    guide=undefined;
+    if(lastReviewResult!==review)activeReviewIndex=-1;
     lastReviewResult = review;
     currentReviewNoteKey = null;
     currentReviewErrorKey = null;
@@ -1600,20 +1625,33 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         const name = doc.createElement('span');
         name.textContent = `${symbol} ${label}`;
         const value = doc.createElement('strong');
-        value.textContent = String(count);
+        if(guideEl && reviewedBoth){
+          const whites=review.moves.filter(m=>m.classification===tone && m.fenBefore.split(' ')[1]==='w').length;
+          value.textContent='○ '+whites+'   ● '+(count-whites);
+          value.dir='ltr';
+          value.setAttribute('aria-label',i18n.locale==='ar'?('الأبيض '+whites+' الأسود '+(count-whites)):('White '+whites+' Black '+(count-whites)));
+        }else value.textContent = String(count);
+        if(guideEl && !count)stat.hidden=true;
         stat.replaceChildren(name, value);
         return stat;
       }));
       gameReviewSummaryEl.hidden = false;
+      if (reviewTotal) {
+        reviewTotal.hidden = false;
+        const label = reviewedBoth ? i18n.t('game.review.everyone') : i18n.t('game.review.mine');
+        reviewTotal.textContent = label + ' \u2066' + review.moves.length + ' / ' + (review.totalPlayerMoves ?? review.moves.length)+'\u2069';
+      }
     }
     if (gameReviewMovesEl) {
-      gameReviewMovesEl.replaceChildren(...review.moves.map((move) => {
+      gameReviewMovesEl.replaceChildren(...review.moves.map((move,index) => {
         const row = doc.createElement('button');
         row.type = 'button';
         const annotation = gameReviewAnnotation(move.classification);
         row.className = `panel-row game-review-move game-review-${annotation.tone}`;
         const moveLabel = doc.createElement('span');
-        moveLabel.textContent = `${move.ply}. ${move.san}`;
+        moveLabel.textContent = reviewedBoth
+          ? `${Math.ceil(move.ply / 2)}${move.ply % 2 ? '.' : '...'} ${move.san}`
+          : `${move.ply}. ${move.san}`;
         applyLtrIsolation(moveLabel);
         const verdict = doc.createElement('strong');
         verdict.textContent = `${annotation.symbol} ${classificationLabel(annotation.label)}`;
@@ -1628,6 +1666,13 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         row.addEventListener('click', () => {
           if (analysisDisposed || disposed || lastReviewResult !== review
             || !gameOver || !isGamePlayer || gameReviewSessionId === null) return;
+          if(guideEl){
+            activeReviewButton?.removeAttribute('aria-current');
+            row.setAttribute('aria-current','step');
+            activeReviewButton=row;
+            activeReviewIndex=index;
+            guide?.select(index);
+          }
           selectedReviewFen = move.fenBefore;
           selectedReviewPresentation = {
             san: move.san,
@@ -1638,6 +1683,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
           board.setPosition(move.fenBefore);
           board.setTurn(false);
           if (move.move.length >= 4) board.setLastMove(move.move.slice(0, 2), move.move.slice(2, 4));
+          if(guideEl)board.view.setReviewSuggestion(move.assessment.bestMove);
           if (statusEl) {
             renderInterpolatedText(statusEl, i18n.t('game.review.statusReviewing'), {
               san: move.san,
@@ -1648,6 +1694,13 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         });
         return row;
       }));
+      if(guideEl && review.moves.length){
+        const rowAt=(index:number)=>gameReviewMovesEl.children[index] as HTMLButtonElement|undefined;
+        guide=mountReviewGuide(guideEl,review,i18n.locale==='ar',classificationLabel,i=>rowAt(i)?.click());
+        activeReviewButton=rowAt(activeReviewIndex);
+        activeReviewButton?.setAttribute('aria-current','step');
+        guide.select(activeReviewIndex);
+      }
     }
     if (gameReviewNoteEl) {
       if (review.isPartial) {
@@ -1668,7 +1721,14 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   const gameReviewController = new GameReviewController({
     gameId,
     sessionId: gameReviewSessionId,
-    requestReview: (requestedGameId, signal) => deps.client.games.review(requestedGameId, signal),
+    requestReview: (requestedGameId, signal) => {
+      requestedBoth = bothSides?.checked === true;
+      return deps.client.games.review(requestedGameId, signal, requestedBoth, (done, total) => {
+      if (!signal.aborted && gameReviewNoteEl) {
+        gameReviewNoteEl.textContent = i18n.t('game.review.reviewingMoves') + ' \u2066' + done + ' / ' + total+'\u2069';
+      }
+      });
+    },
     callbacks: {
       onPhase: (phase) => {
         gameReviewPending = phase === 'loading';
@@ -1676,7 +1736,11 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         currentReviewNoteKey = phase === 'loading' ? 'game.review.reviewingMoves' : null;
         refreshGameReview();
       },
-      onResult: renderGameReview,
+      onResult: result => {
+        reviewedBoth = requestedBoth;
+        renderGameReview(result);
+        if(guideEl && !guideEl.hidden)guideEl.scrollIntoView({block:'nearest'});
+      },
       onFailure: () => {
         currentReviewErrorKey = 'game.review.unavailableError';
         if (gameReviewErrorEl) {
@@ -1852,6 +1916,8 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
     dispose: (): void => {
       if (disposed) return;
       disposed = true;
+      guide?.dispose();
+      guide=undefined;
       gameRouteActive = false;
       refreshReturnFinalVisibility();
       connectivityTarget?.removeEventListener('offline', onOffline);
@@ -1891,6 +1957,11 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
     && !analysisDisposed;
 
   refreshReturnFinalVisibility = (): void => {
+    if (practiceReviewBtn) {
+      practiceReviewBtn.textContent = i18n.t('game.review.practice');
+      practiceReviewBtn.hidden = !canReturnToFinal() || lastReviewResult?.variant !== 'standard'
+        || !selectedReviewPresentation?.bestMove || !deps.rehearse;
+    }
     if (gameReviewReturnFinalBtn) {
       gameReviewReturnFinalBtn.hidden = !canReturnToFinal();
     }
@@ -1914,6 +1985,13 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   };
 
   bindClick(gameReviewReturnFinalBtn, handleReturnFinal);
+  bindClick(practiceReviewBtn, () => {
+    if (!canReturnToFinal() || !selectedReviewFen || lastReviewResult?.variant !== 'standard') return;
+    const assessment = lastReviewResult.moves.find(m => m.fenBefore === selectedReviewFen)?.assessment;
+    if (!assessment?.bestMove) return;
+    const moves = assessment.bestLine?.[0] === assessment.bestMove ? assessment.bestLine : [assessment.bestMove];
+    deps.rehearse?.(selectedReviewFen, moves);
+  });
 
   if (token !== undefined) {
     gameSync.start();

@@ -97,7 +97,7 @@ test('deployment refreshes mutable runtime assets while preserving immutable and
     for (const path of mutable) expect(await fetchText(path)).toContain('build C');
     expect(await fetchText(hashed)).toBe(immutableA);
     await page.goto(`http://127.0.0.1:${address.port}/about`);
-    await expect(page.locator('h1')).toContainText('Rookzen');
+    await expect(page.locator('h1')).toContainText('Morphy Chess');
   } finally {
     await context.close();
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));

@@ -632,6 +632,36 @@ test('postgres games repository treats a malformed public id as not found', { sk
   }
 });
 
+test('archive pagination breaks time ties and only accepts cursors from this player', { skip }, async () => {
+  await withTestDatabase(async ({pool})=>{
+    await migrate(pool, join(process.cwd(),'migrations'));
+    const games=new PgGamesRepository(pool);
+    const user=uuidv7();
+    const users=new PgUsersRepository(pool);
+    await users.createWithPasswordAndRole({id:user,handle:'archiver'},'hash','user');
+    assert.equal(await users.mergeLibrary(user,0,[{name:' A '},{name:'B'}],[]),'saved');
+    assert.equal(await users.mergeLibrary(user,1,[{name:'A'}],['A']),'saved');
+    assert.equal(await users.mergeLibrary(user,1,[],['A']),'stale');
+    assert.deepEqual(await users.readCollection(user,'library'),{revision:2,items:[{name:'A'},{name:'B'}]});
+    assert.equal(await users.mergeLibrary(user,2,[],['B']),'saved');
+    assert.deepEqual(await users.readCollection(user,'library'),{revision:3,items:[{name:'A'}]});
+    const additions=Array.from({length:250},(_,i)=>({name:String(i)}));
+    assert.equal(await users.mergeLibrary(user,3,additions,[]),'full');
+    assert.equal(await users.mergeLibrary(user,3,[],['A']),'saved');
+    assert.equal(await users.mergeLibrary(user,3,additions,[]),'stale');
+    const ids=[uuidv7(),uuidv7(),uuidv7()].sort().reverse();
+    await pool.query(`INSERT INTO games (id,variant,rated,speed,white_id,black_id,started_at)
+      VALUES ($1,'standard',false,'blitz',$4,NULL,now()),
+             ($2,'standard',false,'blitz',NULL,$4,now()),
+             ($3,'standard',false,'blitz',$4,NULL,now()),
+             ($5,'standard',false,'blitz',NULL,NULL,now()+interval '1 day')`,
+      [...ids,user,'ffffffff-ffff-4fff-8fff-ffffffffffff']);
+    assert.deepEqual((await games.recentForUser(user,2)).map(g=>g.id),ids.slice(0,2));
+    assert.deepEqual((await games.recentForUser(user,2,ids[1])).map(g=>g.id),ids.slice(2));
+    assert.deepEqual(await games.recentForUser(user,2,'ffffffff-ffff-4fff-8fff-ffffffffffff'),[]);
+  },isolated);
+});
+
 test('postgres seek acceptance: optimistic concurrency', { skip }, async () => {
   await withTestDatabase(async ({ pool }) => {
     await migrate(pool, join(process.cwd(), 'migrations'));
@@ -660,6 +690,22 @@ test('postgres seek acceptance: optimistic concurrency', { skip }, async () => {
 
     const gameId1 = uuidv7();
     const gameId2 = uuidv7();
+    const invite = uuidv7();
+    await seeks.create({
+      id: invite, creatorId, recipientId: p2Id, variant: 'standard',
+      timeControl: { initialMs: 180000, incrementMs: 2000, delayMs: 0, kind: 'increment' },
+      rated: false, color: 'random', minRating: null, maxRating: null,
+    });
+    assert.equal((await pool.query('SELECT id FROM seeks WHERE id = $1', [invite])).rowCount, 0);
+    assert.equal((await seeks.listOpen(1, p2Id))[0]?.id, invite);
+    assert.equal((await seeks.listOpen(1, p3Id))[0]?.id, seekId);
+    await pool.query('INSERT INTO social_blocks (blocker_id, blocked_id, blocked_at) VALUES ($1, $2, NOW())', [p2Id, creatorId]);
+    assert.equal(await acceptor.accept(invite, gameId1, [], {
+      id: gameId1, variant: 'standard', speed: 'blitz', rated: false,
+      startedAt: new Date(), whiteId: creatorId, blackId: p2Id,
+    }), null);
+    assert.equal(await seeks.remove(invite), true);
+    await pool.query('DELETE FROM social_blocks WHERE blocker_id = $1 AND blocked_id = $2', [p2Id, creatorId]);
     const startedAt1 = Date.now();
     const startedAt2 = startedAt1 + 1;
     const { events: events1 } = Game.create({

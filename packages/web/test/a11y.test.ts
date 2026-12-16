@@ -5,7 +5,7 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * Accessibility (a11y) tests for the Rookzen web frontend.
+ * Accessibility (a11y) tests for the Morphy Chess web frontend.
  *
  * These tests validate the ARIA structure, keyboard navigation support,
  * and semantic HTML in the real index.html — not a hand-maintained copy.
@@ -107,7 +107,7 @@ test('seek list has role=list', () => {
 });
 
 test('buttons have aria-label or text content', () => {
-  assert.ok(HTML_TEMPLATE.includes('aria-label="Toggle light/dark theme"'));
+  assert.ok(!HTML_TEMPLATE.includes('id="theme-toggle"'));
   assert.ok(HTML_TEMPLATE.includes('aria-label="Flip board"'));
   assert.ok(HTML_TEMPLATE.includes('aria-label="Sign out"'));
 });

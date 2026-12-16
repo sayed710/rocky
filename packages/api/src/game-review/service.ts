@@ -18,10 +18,8 @@ import {
   type ReviewAlternative,
 } from './classification.js';
 
-/** A full instant review is intentionally bounded to keep one request within the engine budget. */
-export const MAX_REVIEWED_PLAYER_MOVES = 40;
 
-/** Total engine-work ceiling for one accepted review, independent of client connection lifetime. */
+/** Engine-work ceiling for one request within a review, independent of client connection lifetime. */
 export const DEFAULT_GAME_REVIEW_DEADLINE_MS = 120_000;
 
 /** Exact evidence policy required to compare the played move with one alternative. */
@@ -52,10 +50,9 @@ export interface GameReviewMove {
 }
 
 /**
- * Why a review covers fewer than all of the player's moves: the {@link MAX_REVIEWED_PLAYER_MOVES} cap,
- * or a stored pre-#127 atomic move that today's rules reject and no engine can assess (#127).
+ * A stored pre-#127 atomic move that today's rules reject and no engine can assess (#127).
  */
-export type GameReviewCutoffReason = 'move_limit' | 'historical_move';
+export type GameReviewCutoffReason = 'historical_move' | 'move_limit';
 
 /**
  * The complete outcome of one engine-grounded player review.
@@ -93,9 +90,8 @@ export interface GameReviewServiceOptions {
 /**
  * Produces a player's engine-grounded review only after a game is durable and over.
  *
- * For long games exceeding the engine move budget, the service returns a bounded partial review
- * with explicit partial-review metadata, ensuring callers never mistake an incomplete set of
- * findings for a complete assessment. A cancelled or unavailable engine operation fails the
+ * Review all eligible moves in archive order, under a single engine deadline.
+ * A cancelled or unavailable engine operation fails the
  * request, so callers never mistake an interrupted engine run for an assessment.
  */
 export class GameReviewService {
@@ -127,12 +123,11 @@ export class GameReviewService {
    * Produce one ownership-checked, quota-admitted review.
    *
    * `onAccepted` runs exactly once after ownership, variant, and non-empty-game validation but
-   * before engine work. Games over the move budget return the first
-   * {@link MAX_REVIEWED_PLAYER_MOVES} player moves with explicit partial-review metadata;
+   * before engine work. Review every eligible move.
    * cancellation or deadline failures return no interrupted engine result.
    */
   async review(
-    input: { readonly gameId: string; readonly userId: string; readonly signal: AbortSignal },
+    input: { readonly batch?: { previous: GameReviewOutcome | undefined }; readonly both?: boolean; readonly gameId: string; readonly userId: string; readonly signal: AbortSignal },
     onAccepted: () => Promise<void>,
   ): Promise<GameReviewOutcome> {
     throwIfReviewCancelled(input.signal);
@@ -146,16 +141,14 @@ export class GameReviewService {
       throw HttpError.validation('unsupported variant', { variant: 'unsupported variant' });
     }
 
-    const moves = game.moves.filter((move) => move.by === (playerColor === 'white' ? 'w' : 'b'));
+    const moves = input.both ? game.moves : game.moves.filter((move) => move.by === (playerColor === 'white' ? 'w' : 'b'));
     if (moves.length === 0) throw HttpError.validation('game has no moves to review');
 
     const totalPlayerMoves = moves.length;
-    // A stored pre-#127 atomic move is never assessed: today's rules reject it, so no engine can. It is
-    // always the game's last move, so it lies past the cutoff whenever the move limit applies.
-    const reviewable = moves.filter((move) => move.historical !== true);
+    // Legacy atomic moves no longer accepted by today's rules cannot be scored.
+    const analyzedMoves = moves.filter((move) => move.historical !== true);
     const cutoffReason: GameReviewCutoffReason | null =
-      reviewable.length > MAX_REVIEWED_PLAYER_MOVES ? 'move_limit' : reviewable.length < totalPlayerMoves ? 'historical_move' : null;
-    const analyzedMoves = reviewable.slice(0, MAX_REVIEWED_PLAYER_MOVES);
+      analyzedMoves.length < totalPlayerMoves ? 'historical_move' : null;
 
     // Archive/ownership/length validation is complete before quota is spent. One accepted review
     // consumes one quota unit even though it contains several fixed-policy engine assessments.
@@ -170,9 +163,22 @@ export class GameReviewService {
       const reviewSignal = AbortSignal.any([input.signal, deadline.signal]);
       const scoped = new RequestScopedAnalysis(this.analysis, reviewSignal);
       const assessor = this.createMoveAssessment(scoped);
-      const reviewed: GameReviewMove[] = [];
-      const summary = emptyGameReviewSummary();
-      for (const move of analyzedMoves) {
+      const previous = input.batch?.previous;
+      if (previous && (previous.totalPlayerMoves !== totalPlayerMoves || previous.playerColor !== playerColor ||
+          previous.gameId !== game.gameId || previous.variant !== game.variant)) {
+        throw HttpError.conflict('review identity changed');
+      }
+      const reviewed: GameReviewMove[] = previous ? [...previous.moves] : [];
+      const summary = previous ? { ...previous.summary } : emptyGameReviewSummary();
+      const start = reviewed.length;
+      const startedAt = Date.now();
+      for (const move of analyzedMoves.slice(start)) {
+        // Legacy clients cannot submit a cursor. Return the partial result while
+        // there is still budget to serialize it instead of losing all the moves.
+        if (!input.batch && reviewed.length && Date.now() - startedAt >= this.deadlineMs * 0.75) break;
+        // Bound each round trip and keep progress even on a slow engine.
+        if (input.batch && reviewed.length > start &&
+            (reviewed.length - start >= 16 || Date.now() - startedAt >= this.deadlineMs / 2)) break;
         throwIfReviewCancelled(input.signal, deadline.signal);
         // The review owns this fixed two-line pre-move search. Passing the same evidence into the
         // predictor preserves the normal mistake verdict while avoiding a duplicate first search.
@@ -218,6 +224,7 @@ export class GameReviewService {
         analyzedPlayerMoves: reviewed.length,
       };
 
+      if (reviewed.length < analyzedMoves.length) return { ...base, isPartial: true, cutoffReason: 'move_limit' };
       return cutoffReason !== null
         ? { ...base, isPartial: true, cutoffReason }
         : { ...base, isPartial: false };

@@ -145,6 +145,14 @@ test('a permanent status does not disable retries for other failures', async () 
   assert.equal(t.calls.length, 2);
 });
 
+test('request deadline overrides the default without changing the next request', async () => {
+  const client = new HttpClient({ baseUrl: 'https://api.test', transport: abortableHang(), timeoutMs: 25 });
+  for (const ms of [65, 25]) {
+    await assert.rejects(client.request({ method: 'POST', path: '/v1/x',
+      ...(ms === 65 ? { timeoutMs: ms } : {}) }), (err) => err instanceof TimeoutError && err.timeoutMs === ms);
+  }
+});
+
 test('client timeout produces a TimeoutError', async () => {
   const c = new HttpClient({
     baseUrl: 'https://api.test',

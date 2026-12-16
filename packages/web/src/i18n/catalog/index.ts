@@ -1,7 +1,7 @@
 import { enMessages } from './en.js';
 
 /**
- * Union of all canonical message keys supported in Rookzen.
+ * Union of all canonical message keys supported in Morphy Chess.
  * Strongly typed and derived from the canonical English catalog.
  */
 export type MessageKey = keyof typeof enMessages;

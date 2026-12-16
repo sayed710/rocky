@@ -1,3 +1,4 @@
+import { submitAction, type Action } from './actions.js';
 /**
  * Typed API layer — the frontend's single entry point to the M4 REST contract.
  *
@@ -184,6 +185,9 @@ export interface GambitClientOptions {
 }
 
 export class GambitClient {
+  runPlayerAction(action: Action, values: Record<string,string>, signal: AbortSignal) {
+    return submitAction(this.execute, action, values, signal);
+  }
   readonly session: SessionManager;
   readonly auth: AuthApi;
   readonly users: UsersApi;
@@ -590,6 +594,13 @@ export class AuthApi {
 }
 
 export class UsersApi {
+  collection<T>(kind:'library'|'stars',update?:{revision:number;items:T[];removeNames?:string[]}){
+    return this.execute<{revision:number;items:T[]}>({
+      method:update?'POST':'GET',path:'/v1/me/collections/'+kind,auth:true,
+      ...(update?.removeNames?{query:{delta:'1'}}:{}),
+      ...(update?{body:update}:{}),
+    });
+  }
   private readonly execute: Execute;
   constructor(execute: Execute) {
     this.execute = execute;
@@ -610,11 +621,11 @@ export class UsersApi {
     });
   }
 
-  games(handle: string, opts: { limit?: number } = {}): Promise<GameSummary[]> {
+  games(handle: string, opts: { limit?: number; before?: string } = {}): Promise<GameSummary[]> {
     return this.execute<GameSummary[]>({
       method: 'GET',
       path: `/v1/users/${encodeURIComponent(handle)}/games`,
-      ...(opts.limit !== undefined ? { query: { limit: opts.limit } } : {}),
+      ...(opts.limit !== undefined || opts.before ? { query: {...opts} } : {}),
     });
   }
 }
@@ -647,13 +658,28 @@ export class GamesApi {
   }
 
   /** Request the authenticated player's completed-game review with caller-owned cancellation. */
-  review(id: string, signal?: AbortSignal): Promise<GameReviewResponse> {
-    return this.execute<GameReviewResponse>({
-      method: 'POST',
-      path: `/v1/games/${encodeURIComponent(id)}/review`,
-      auth: true,
-      ...(signal !== undefined ? { signal } : {}),
-    });
+  async review(id: string, signal?: AbortSignal, both = false,
+    progress?: (done: number, total: number) => void): Promise<GameReviewResponse> {
+    let batch = progress ? 'start' : undefined;
+    let last = 0;
+    for (;;) {
+      signal?.throwIfAborted();
+      const result: GameReviewResponse | {next:string; analyzed:number; total:number} = await this.execute({
+        method: 'POST',
+        path: `/v1/games/${encodeURIComponent(id)}/review`,
+        ...(both || batch ? { query: { ...(both ? { scope: 'both' } : {}), ...(batch ? { batch } : {}) } } : {}),
+        timeoutMs: 135_000, // Each batch has its own server deadline.
+        auth: true,
+        ...(signal !== undefined ? { signal } : {}),
+      });
+      if (!('next' in result)) return result;
+      signal?.throwIfAborted();
+      if (!result.next || !Number.isSafeInteger(result.analyzed) || !Number.isSafeInteger(result.total)
+        || result.analyzed <= last || result.analyzed >= result.total) throw new Error('Invalid review progress');
+      last = result.analyzed;
+      batch = result.next;
+      progress?.(last, result.total);
+    }
   }
 }
 

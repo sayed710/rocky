@@ -1,7 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#242224" rx="96"/>
-  <rect x="128" y="384" width="256" height="40" rx="8" fill="#E9E4DE"/>
-  <path d="M152 384 L176 220 L336 220 L360 384 Z" fill="#E9E4DE"/>
-  <rect x="160" y="204" width="192" height="20" rx="4" fill="#934A54"/>
-  <path d="M144 140 H184 V180 H216 V140 H296 V180 H328 V140 H368 V208 H144 Z" fill="#E9E4DE"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-14 -3 120 120">
+ <rect x="-14" y="-3" width="120" height="120" rx="18" fill="#faf6ec"/><title>Morphy</title>
+ <g fill="#172f28">
+ <path d="M1 26Q1 19 8 19H31V49H1Z M61 19H84Q91 19 91 26V49H61Z M31 49H61V79H31Z M61 79H91V102Q91 109 84 109H61Z"/>
+ </g>
+ <g fill="#c14724">
+ <path fill-rule="evenodd" d="M1 79H31V109H8Q1 109 1 102Z M9 94a7 7 0 1 0 14 0a7 7 0 1 0-14 0Z"/>
+ <path fill-rule="evenodd" d="M34 41Q34 35 42 29Q48 24 47 19L38 26Q36 27 34 25L31 22Q30 21 32 18L39 10L38 3L44 7L48 2L49 8Q61 12 58 31L57 41Z M40 15a2.1 2.1 0 1 0 4.2 0a2.1 2.1 0 1 0-4.2 0Z M32 48L34 43H58L60 48Z"/>
+ </g></svg>

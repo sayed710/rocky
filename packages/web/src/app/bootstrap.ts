@@ -1,3 +1,5 @@
+import { mountPlayerTools } from './player-tools.js';
+import { mountTraining } from './training.js';
 /**
  * DOM entry for the composition root: build the application graph, mount the
  * active route view, and return the wired handles. It is invoked from
@@ -230,7 +232,7 @@ export function bootstrap(
   void applyNavCapabilities(doc, app.api);
 
   // --- Theme toggle (always wired) ---
-  const themeButtonEl = doc.getElementById('theme-toggle');
+  const themeButtonEl = doc.getElementById('settings-theme') ?? doc.getElementById('theme-toggle');
   const theme = new ThemeToggle({
     callbacks: {
       onTheme: (t) => {
@@ -238,19 +240,21 @@ export function bootstrap(
         doc.documentElement.classList.toggle('light', t === 'light');
         if (themeButtonEl) {
           const labelKey = t === 'dark' ? 'shell.themeToggle.toLight' : 'shell.themeToggle.toDark';
-          themeButtonEl.textContent = t === 'dark' ? '☀️' : '🌙';
+          themeButtonEl.textContent = themeButtonEl.id === 'settings-theme' ? app.i18n.t(labelKey) : t === 'dark' ? '☀️' : '🌙';
           themeButtonEl.setAttribute('aria-label', app.i18n.t(labelKey));
           themeButtonEl.setAttribute('title', app.i18n.t(labelKey));
         }
         if ('querySelector' in doc && typeof doc.querySelector === 'function') {
           const themeColor = doc.querySelector('meta[name="theme-color"]');
-          themeColor?.setAttribute('content', t === 'dark' ? '#242224' : '#F5F1ED');
+          themeColor?.setAttribute('content', t === 'dark' ? '#112E26' : '#F9F6EF');
         }
       },
     },
     ...(preferenceStorage ? { storage: preferenceStorage } : {}),
   });
   theme.emit();
+  const changeTheme = () => theme.toggle();
+  themeButtonEl?.addEventListener('click', changeTheme);
   const unsubThemeLocale = app.i18n.onLocaleChange(() => {
     theme.emit();
   });
@@ -273,6 +277,8 @@ export function bootstrap(
   const authRegisterEl = doc.getElementById('auth-register');
   const authPasskeyEl = doc.getElementById('auth-passkey');
   const authLogoutEl = doc.getElementById('auth-logout');
+  const tools = mountPlayerTools(doc, app.api, () => app.i18n.locale);
+  const training = mountTraining(doc, app.api, app.i18n);
   const authStatusEl = doc.getElementById('auth-status');
   const authSectionEl = doc.getElementById('auth');
 
@@ -306,7 +312,10 @@ export function bootstrap(
   const shellLocalization = {
     dispose: () => {
       unsubAuthLocale();
+      tools.dispose();
+      training.dispose();
       unsubThemeLocale();
+      themeButtonEl?.removeEventListener('click', changeTheme);
       shellLocalizationHandle.dispose();
     },
   };
@@ -327,6 +336,8 @@ export function bootstrap(
       onLogoutRequested: () => gameLogoutHandler?.(),
       onSessionChange: (session) => {
         currentAuthSession = session;
+        tools.session(session?.userId);
+        training.session(session);
         if (session !== null) {
           currentAuthError = null;
           if (authErrorEl) authErrorEl.textContent = '';
@@ -436,6 +447,8 @@ export function bootstrap(
   // Set initial auth section visibility from already-known route and auth state
   if (authSectionEl) authSectionEl.hidden = auth.currentSession !== null || hideAuthSection;
   if (authLogoutEl) authLogoutEl.hidden = auth.currentSession === null;
+  tools.session(auth.currentSession?.userId);
+  training.session(auth.currentSession);
 
   applyRouteSurface(doc, route);
 
@@ -464,6 +477,7 @@ export function bootstrap(
   const boardEl = doc.getElementById('board');
   if (boardEl && gameId) {
     const mountedGame = mountGame({
+      rehearse: training.review,
       doc,
       boardEl,
       gameId,

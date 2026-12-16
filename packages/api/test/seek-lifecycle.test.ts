@@ -5,6 +5,35 @@ import { startHarness } from './helpers';
 
 const MATCH_RECEIPT_TTL_MS = 5 * 60 * 1000;
 
+test('only participants see a directed seek and only its target can accept', async () => {
+  const h = await startHarness();
+  try {
+    const a = await h.makeUser('duel_creator');
+    const b = await h.makeUser('duel_recipient');
+    const other = await h.makeUser('duel_other');
+    const offer = (opponent: string) => h.json('POST','/v1/seeks',{token:a.token,body:{
+      variant:'standard',rated:false,opponent,
+      timeControl:{initialMs:300000,incrementMs:0,delayMs:0,kind:'sudden_death'},
+    }});
+    const created = await offer('duel_recipient');
+    assert.equal(created.status,201);
+    const path = '/v1/seeks/'+created.body.id;
+    for(const player of [a,b]){
+      const list = await h.json('GET','/v1/seeks',{token:player.token});
+      assert.equal(list.body[0].recipientHandle,'duel_recipient');
+    }
+    assert.deepEqual((await h.json('GET','/v1/seeks')).body,[]);
+    assert.deepEqual((await h.json('GET','/v1/seeks',{token:other.token})).body,[]);
+    assert.equal((await h.json('POST',path+'/accept',{token:other.token})).status,404);
+    assert.equal((await h.json('DELETE',path,{token:other.token})).status,404);
+    assert.equal((await offer('duel_creator')).status,400);
+    await h.socialGraphRepository!.block(b.userId,a.userId,new Date());
+    assert.equal((await h.json('POST',path+'/accept',{token:b.token})).status,404);
+    assert.equal((await offer('duel_recipient')).status,404);
+    assert.equal((await h.json('DELETE',path,{token:b.token})).status,204);
+  } finally { await h.close(); }
+});
+
 test('seek acceptance returns 503 when game-creation coordination is exhausted', async () => {
   const h = await startHarness();
   try {

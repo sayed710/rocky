@@ -10,7 +10,7 @@ Primary: individual chess players worldwide. Beginners and improving players nee
 
 ## Product Purpose
 
-Rookzen is a complete chess platform for playing, analysing, training, improving, and participating in a community without unnecessary complexity. AI coaching is one useful capability inside that journey, not the product's identity or sole differentiator.
+Morphy Chess is a complete chess platform for playing, analysing, training, improving, and participating in a community without unnecessary complexity. AI coaching is one useful capability inside that journey, not the product's identity or sole differentiator.
 
 ## Positioning
 
@@ -18,7 +18,7 @@ A global, player-first chess platform that keeps the path to play obvious and re
 
 ## Brand Personality
 
-Calm, welcoming, clear, intelligent, and modern. The visual direction is dark-first Burgundy & Stone: warm enough to invite play, restrained enough to keep the board and the player's current task in control.
+Calm, welcoming, clear, intelligent, and modern. The visual direction is dark-first Terracotta & Stone: warm enough to invite play, restrained enough to keep the board and the player's current task in control.
 
 ## Anti-references
 

@@ -114,7 +114,7 @@ function setup(options: SetupOptions = {}) {
         gameReviewVariants, analysisVariants: ['standard'], puzzleVariants: ['standard'],
       });
     }
-    if (request.url.endsWith(`/v1/games/${gameId}/review`)) {
+    if (new URL(request.url).pathname.endsWith(`/v1/games/${gameId}/review`)) {
       return new Promise<HttpResponse>((resolve) => pendingReviews.push({ request, resolve }));
     }
     if (request.url.endsWith('/v1/analysis')) {

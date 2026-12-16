@@ -39,6 +39,10 @@ export interface NewUser {
 }
 
 export interface UsersRepository {
+  readCollection(userId: string, kind: 'stars'|'library'): Promise<{revision:number; items:unknown[]}>;
+  saveCollection(userId: string, kind: 'stars'|'library', revision:number, items:unknown[]): Promise<boolean>;
+  /** Apply line changes in storage without transferring the existing library. */
+  mergeLibrary?(userId:string,revision:number,changes:unknown[],excluded:string[]):Promise<'saved'|'full'|'stale'>;
   create(user: NewUser): Promise<UserRow>;
   /** Atomically create the user, password credential, and initial role. */
   createWithPasswordAndRole(user: NewUser, secretHash: string, role: Role): Promise<UserRow>;
@@ -330,7 +334,7 @@ export interface GameFinish {
  */
 export interface GamesRepository {
   findById(id: string): Promise<GameSummaryRow | null>;
-  recentForUser(userId: string, limit: number): Promise<GameSummaryRow[]>;
+  recentForUser(userId: string, limit: number, before?: string): Promise<GameSummaryRow[]>;
 }
 
 // --- Seeks / lobby ---------------------------------------------------------
@@ -349,6 +353,8 @@ export const SEEK_TTL_MS = 10 * 60 * 1000;
 
 /** Persisted seek plus its optional acceptance receipt and denormalized creator handle. */
 export interface SeekRow {
+  readonly recipientId?: string;
+  readonly recipientHandle?: string;
   readonly id: string;
   readonly creatorId: string;
   /**
@@ -370,6 +376,8 @@ export interface SeekRow {
 
 /** Values required to publish a new open seek before any acceptance receipt exists. */
 export interface NewSeek {
+  readonly recipientId?: string;
+  readonly recipientHandle?: string;
   readonly id: string;
   readonly creatorId: string;
   /** Optional creator handle if known at seek creation time. */

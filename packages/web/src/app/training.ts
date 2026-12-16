@@ -1,0 +1,585 @@
+import { Position } from '@chess-platform/core';
+import type { GambitClient } from '../api/client.js';
+import type { I18n } from '../i18n/index.js';
+import { parsePlacement } from '../core/position.js';
+import { edgeMate, parseLine } from './practice.js';
+import { combinations } from './combinations.js';
+import { lessons } from './lessons.js';
+
+type Player = {userId:string;handle:string}|null;
+
+export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
+  const hub=doc.getElementById('training-hub');
+  const dialog=doc.getElementById('training-panel') as HTMLDialogElement|null;
+  if(!hub||!dialog)return {session(_p:Player){},dispose(){},review(_fen:string,_moves:readonly string[]){}};
+  const t=(ar:string,en:string)=>i18n.locale==='ar'?ar:en;
+  const el=<K extends keyof HTMLElementTagNameMap>(tag:K,text='',cls='')=>{
+    const node=doc.createElement(tag);node.textContent=text;node.className=cls;return node;
+  };
+  const button=(text:string,fn:()=>void,cls='button')=>{
+    const b=el('button',text,cls);b.type='button';b.onclick=fn;return b;
+  };
+  let player:Player=null, timer:ReturnType<typeof setInterval>|undefined, generation=0;
+  const key=(name:string)=>'morphy.practice.'+(player?.userId??'guest')+'.'+name;
+  function read(k:string){try{return localStorage.getItem(key(k))??'';}catch{return '';}}
+  function save(k:string,v:string){try{localStorage.setItem(key(k),v);}catch{/* browser storage unavailable */}}
+  const syncError=()=>t('تعذّرت المزامنة. أعد فتح النافذة لتحميل أحدث نسخة.','Could not sync. Reopen to load the latest version.');
+  // Keep pre-sync local data intact. Import once per device, never on subsequent reloads.
+  async function collection<T>(kind:'library'|'stars',local:T[],id:(entry:T)=>string){
+    const owner=player?.userId;
+    if(!owner)throw new Error('sign in required');
+    const check=()=>{if(owner!==player?.userId||owner!==api.session.current?.user.id)throw new Error('account changed');};
+    const marker=kind+'.imported';
+    check();
+    let snapshot=await api.users.collection<T>(kind);
+    check();
+    const write=async(items:T[])=>{
+      check();
+      if(kind==='library'){
+        if(items.length>250)throw new Error('library full');
+        const keep=new Set(items.map(id));
+        const existing=new Set(snapshot.items.map(id));
+        const removeNames=snapshot.items.map(id).filter(name=>!keep.has(name));
+        const additions=items.filter(entry=>!existing.has(id(entry))).reverse();
+        // A single line fits the request ceiling even at 1501 positions.
+        // Import from oldest to newest so prepending preserves the display order.
+        for(let i=0;i<Math.max(1,additions.length);i++){
+          check();
+          const removed=i===0?removeNames:[];
+          const change=await api.users.collection<T>(kind,{revision:snapshot.revision,
+            items:additions.slice(i,i+1),removeNames:removed});
+          const replace=new Set([...removed,...change.items.map(id)]);
+          snapshot={revision:change.revision,items:[...change.items,...snapshot.items.filter(e=>!replace.has(id(e)))]};
+        }
+      }else snapshot=await api.users.collection(kind,{revision:snapshot.revision,items});
+      check();
+    };
+    if(!read(marker)){
+      const keys=new Set(snapshot.items.map(id));
+      const extra=local.filter(item=>!keys.has(id(item)));
+      if(extra.length){
+        try{await write([...snapshot.items,...extra]);}
+        catch{check();return {items:snapshot.items,write,importFailed:true,current:()=>snapshot.items};}
+      }
+      save(marker,'1');
+    }
+    return {items:snapshot.items,write,current:()=>snapshot.items};
+  }
+  function clear(){
+    generation++;clearInterval(timer);dialog!.replaceChildren();
+  }
+  const today=()=>{const d=new Date();return Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000;};
+  function open(label:string){
+    clear();
+    const header=el('div','','practice-top');
+    const heading=el('h2',label);heading.id='training-title';
+    header.append(heading,button(t('إغلاق','Close'),()=>dialog!.close()));
+    dialog!.append(header);dialog!.showModal();
+  }
+  async function history(){
+    if(!player)return;
+    open(t('أرشيف المباريات','Game archive'));
+    const token=generation;
+    const status=el('p',t('جارٍ التحميل…','Loading…'));
+    dialog!.append(status);
+    try{
+      const handle=player.handle,pageSize=50;
+      const [first,favorites]=await Promise.all([api.users.games(handle,{limit:pageSize+1}),
+        collection('stars',read('stars').split(',').filter(Boolean),s=>s).catch(()=>null)]);
+      if(token!==generation||!player)return;
+      const id=player.userId;
+      const games=first.slice(0,pageSize);
+      const summarize=()=>{
+      const done=games.filter(g=>g.result && ['1-0','0-1','1/2-1/2'].includes(g.result));
+      const wins=done.filter(g=>(g.whiteId===id&&g.result==='1-0')||(g.blackId===id&&g.result==='0-1')).length;
+      const draws=done.filter(g=>g.result==='1/2-1/2').length;
+      const losses=done.length-wins-draws;
+      status.textContent=t('المباريات المحمّلة ','Games loaded ')+games.length+' · '+wins+t(' فوز',' wins')+' · '+draws+t(' تعادل',' draws')+' · '+losses+t(' خسارة',' losses');
+      };
+      summarize();
+      if(!favorites||favorites.importFailed)dialog!.append(el('p',syncError()));
+      const starred=new Set(favorites?.items);
+      let saving=false;
+      const list=el('div'),filter=el('select'),search=el('input');
+      search.placeholder=t('بحث بالتاريخ أو النوع أو النتيجة','Date, variant or result');
+      search.setAttribute('aria-label',search.placeholder);
+      filter.setAttribute('aria-label',t('تصفية المباريات','Filter games'));
+      for(const text of [t('الكل','All'),t('المفضلة','Favorites'),...new Set(games.map(g=>g.speed))])filter.append(el('option',text));
+      const draw=()=>{
+        list.replaceChildren();
+        for(const g of games){
+          if(filter.selectedIndex===1&&!starred.has(g.id)||filter.selectedIndex>1&&filter.value!==g.speed)continue;
+          const label=[g.startedAt.slice(0,10),g.speed,g.variant,g.result??'…'].join(' · ');
+          if(!label.toLowerCase().includes(search.value.trim().toLowerCase()))continue;
+          const row=el('div','','practice-top');
+          const link=el('a',label);link.href='/game/'+encodeURIComponent(g.id);link.dir='ltr';
+          const star=button(starred.has(g.id)?'★':'☆',async()=>{
+            if(saving)return;
+            saving=true;star.disabled=true;
+            const next=new Set(starred);
+            if(next.has(g.id))next.delete(g.id);else next.add(g.id);
+            try{
+              if(!favorites)return;
+              await favorites.write([...next]);
+              if(token!==generation)return;
+              if(next.has(g.id))starred.add(g.id);else starred.delete(g.id);
+              draw();
+            }catch{status.textContent=syncError();}
+            finally{saving=false;star.disabled=false;}
+          });
+          if(!favorites)star.disabled=true;
+          star.setAttribute('aria-pressed',String(starred.has(g.id)));
+          star.setAttribute('aria-label',t('المفضلة','Favorite')+' '+label);
+          row.append(link,star);list.append(row);
+        }
+        if(!list.childElementCount)list.append(el('p',t('لا توجد نتائج','No results')));
+      };
+      const more=button(t('تحميل مباريات أقدم','Load older games'),async()=>{
+        const before=games.at(-1)?.id;
+        if(!before||more.disabled)return;
+        more.disabled=true;
+        try{
+          const next=await api.users.games(handle,{limit:pageSize+1,before});
+          if(token!==generation)return;
+          const speeds=new Set(games.map(g=>g.speed));
+          for(const game of next.slice(0,pageSize)){
+            games.push(game);
+            if(!speeds.has(game.speed)){filter.append(el('option',game.speed));speeds.add(game.speed);}
+          }
+          more.hidden=next.length<=pageSize;
+          summarize();draw();
+        }catch{if(token===generation)status.textContent=t('تعذّر تحميل المباريات الأقدم. حاول مجددًا.','Could not load older games. Try again.');}
+        finally{more.disabled=false;}
+      });
+      more.hidden=first.length<=pageSize;
+      filter.onchange=draw;search.oninput=draw;dialog!.append(search,filter,list,more);draw();
+    }catch{if(token===generation)status.textContent=t('تعذّر تحميل الأرشيف','Could not load archive');}
+  }
+  function practice(mode:string,label:string,reviewLine?:Position[]){
+    open(label);
+    const free=mode==='board',coordinates=mode==='coordinates',daily=mode==='daily';
+    const tactics=mode==='tactics'||mode==='retry';
+    const guided=mode==='lessons';
+    const lessonChoice=el('select');
+    const lessonText=el('p');
+    const finished=new Set(read('lessons').split(',').filter(Boolean));
+    const missed=new Set(read('missed').split(',').filter(Boolean));
+    const rounds=combinations.filter(([fen])=>mode!=='retry'||missed.has(fen));
+    let round=0, assisted=false;
+    if(guided)round=Math.max(0,lessons.findIndex(l=>!finished.has(l[5])));
+    const advance=button(t('اللغز التالي','Next puzzle'),()=>{
+      round++;ended=false;assisted=false;feedback.textContent='';next();
+    });
+    const layout=el('div','','practice-layout'),board=el('div','','practice-board'),side=el('div','','practice-side');
+    const note=el('strong'),summary=el('div'),feedback=el('div'),controls=el('div','','practice-controls');
+    note.setAttribute('role','status');feedback.setAttribute('aria-live','polite');
+    board.dir='ltr';side.append(note,summary,feedback,controls);layout.append(board,side);dialog!.append(layout);
+    let score=0,errors=0,ended=false,selected='',target='',flip=false;
+    let line=reviewLine??[Position.initial()],index=0;
+    let drill=!!reviewLine;
+    if(reviewLine)flip=line[0]!.turn==='b';
+    const hint=el('button',t('تلميح','Hint'));
+    hint.type='button';
+    const pos=()=>line[index]!;
+    // Position identity distinguishes transpositions reached by different paths.
+    // Keep siblings at the fork, swapping the active continuation when selected.
+    const forks=new WeakMap<Position,Map<string,Position[]>>();
+    const choices=el('div','','practice-controls');
+    const forkLabel=t('التفريعات','Variations');
+    choices.setAttribute('role','group');
+    choices.setAttribute('aria-label',forkLabel);
+    function rememberContinuation(){
+      const parent=pos(),child=line[index+1];
+      if(!child)return;
+      const siblings=forks.get(parent)??new Map<string,Position[]>();
+      siblings.set(child.fen(),line.slice(index+1));
+      forks.set(parent,siblings);
+    }
+    function renderFork(){
+      choices.replaceChildren();
+      choices.hidden=true;
+      const parent=pos(),siblings=forks.get(parent);
+      if(drill||!siblings?.size)return;
+      const current=line[index+1]?.fen();
+      choices.append(el('small',t('التفريعات · الحفظ للخط الحالي فقط','Variations · Save stores the current line only')));
+      for(const move of parent.legalMoves()){
+        const key=parent.play(move).fen();
+        if(key!==current&&!siblings.has(key))continue;
+        const option=button(parent.toSan(move),()=>{
+          const continuation=siblings.get(key);
+          if(continuation){
+            rememberContinuation();
+            siblings.delete(key);
+            line=line.slice(0,index+1).concat(continuation);
+          }
+          index++;selected='';feedback.textContent='';draw();
+          board.querySelector<HTMLElement>('[data-square="'+parent.toUci(move).slice(2,4)+'"]')?.focus({preventScroll:true});
+        });
+        option.setAttribute('aria-pressed',String(key===current));
+        choices.append(option);
+      }
+      choices.hidden=false;
+    }
+    const notation=(position:Position,uci:string)=>position.toSan(position.legalMoves().find(m=>position.toUci(m)===uci)!);
+    const names=Array.from({length:64},(_,i)=>'abcdefgh'[i%8]!+String(8-Math.floor(i/8)));
+    const duration=mode==='three'?180:mode==='five'?300:coordinates?30:0;
+    const end=Date.now()+duration*1000;
+    const promotion=el('select');
+    promotion.setAttribute('aria-label',t('الترقية','Promotion'));
+    for(const [v,ar,en] of [['q','وزير','Queen'],['r','رخ','Rook'],['b','فيل','Bishop'],['n','حصان','Knight']] as const){
+      const o=el('option',t(ar,en));o.value=v;promotion.append(o);
+    }
+    const scoreline=()=>{
+      if(free)return;
+      if(guided){
+        summary.textContent=t('الدروس المكتملة ','Lessons completed ')+finished.size+t(' من ',' of ')+lessons.length;
+        return;
+      }
+      if(tactics){
+        summary.textContent=t('اللغز ','Puzzle ')+(round+1)+t(' من ',' of ')+rounds.length+
+          t(' · بدون مساعدة ',' · Unassisted ')+score;
+        return;
+      }
+      const time=Math.max(0,Math.ceil((end-Date.now())/1000));
+      if(duration&&!time)ended=true;
+      if(ended)clearInterval(timer);
+      const best=Math.max(Number(read(mode))||0,score);
+      if(best>Number(read(mode)))save(mode,String(best));
+      summary.textContent=daily?t('أيام متتالية ','Day streak ')+(Number(read('streak'))||0)
+        :[t('النقاط ','Score ')+score, t('الأفضل ','Best ')+best,coordinates?'':t('الأخطاء ','Errors ')+errors+t(' من 3','/3'),duration?time+t(' ث',' s'):''].filter(Boolean).join(' · ');
+      if(ended&&!daily)note.textContent=t('انتهت الجولة','Round complete');
+    };
+    const fen=el('textarea');fen.dir='ltr';fen.setAttribute('aria-label','FEN / PGN');
+    const play=(sq:string)=>{
+      scoreline();if(ended)return;
+      if(coordinates){
+        if(sq===target){score++;feedback.textContent='✓';}else{feedback.textContent='× '+target;}
+        next();return;
+      }
+      const piece=parsePlacement(pos().fen()).get(sq);
+      if(piece?.color===pos().turn){
+        selected=selected===sq?'':sq;draw();return;
+      }
+      if(!selected)return;
+      const options=pos().legalMoves().filter(m=>pos().toUci(m).startsWith(selected+sq));
+      const move=options.find(m=>pos().toUci(m).length===4||pos().toUci(m).endsWith(promotion.value));
+      if(!move){feedback.textContent=t('نقلة غير قانونية','Illegal move');return;}
+      const after=pos().play(move),state=after.status();
+      selected='';
+      if(guided){
+        if(pos().toUci(move)!==lessons[round]![5]){
+          feedback.textContent=t('النقلة قانونية. جرّب تحقيق هدف الدرس.','Legal move. Try the lesson objective.');
+        }else{
+          finished.add(lessons[round]![5]);save('lessons',[...finished].join(','));
+          feedback.textContent='✓ '+pos().toSan(move);
+          line=[after];ended=true;
+        }
+        draw();scoreline();return;
+      }
+      if(tactics){
+        const [fen,first,response]=rounds[round]!;
+        if(!index && pos().toUci(move)===first){
+          line.push(after,after.play(response));index=2;
+          feedback.textContent=t('رد الخصم ','Reply ')+notation(after,response);
+        }else if(state.over && state.reason==='checkmate'){
+          if(!assisted){score++;missed.delete(fen);}
+          line.push(after);index++;ended=true;
+          feedback.textContent='✓ '+line[index-1]!.toSan(move);
+        }else{
+          assisted=true;missed.add(fen);
+          feedback.textContent=t('جرّب نقلة أخرى. اتحفظ اللغز للمراجعة.','Try again. Saved for practice.');
+        }
+        save('missed',[...missed].join(','));
+        draw();scoreline();return;
+      }
+      if(free){
+        if(drill){
+          if(after.fen()!==line[index+1]?.fen()){
+            feedback.textContent=t('نقلة قانونية، جرّب نقلة الخط المختار','Legal move. Try the move from this line.');
+            draw();return;
+          }
+          index=Math.min(index+2,line.length-1);
+          drill=index<line.length-1;
+          feedback.textContent=drill?'✓':t('أحسنت، أتممت الخط','Line completed');
+          draw();return;
+        }
+        if(line[index+1]?.fen()!==after.fen()){
+          rememberContinuation();
+          const siblings=forks.get(pos());
+          line=line.slice(0,index+1).concat(siblings?.get(after.fen())??[after]);
+          siblings?.delete(after.fen());
+        }
+        index++;feedback.textContent=state.over?({
+          checkmate:t('كش مات','Checkmate'),stalemate:t('تعادل بالخنق','Stalemate'),
+          insufficient_material:t('تعادل لعدم كفاية القطع','Insufficient material'),
+          fifty_move:t('تعادل بقاعدة الخمسين نقلة','Fifty-move draw'),
+          threefold:t('تعادل بتكرار الوضعية','Threefold repetition'),
+          variant_win:t('فوز','Win'),variant_draw:t('تعادل','Draw'),
+          dead_position:t('تعادل لاستحالة المات','Dead position'),
+        })[state.reason]:after.isCheck()?t('كش','Check'):'';
+        draw();return;
+      }
+      if(state.over&&state.reason==='checkmate'){
+        score++;feedback.textContent='✓ '+pos().toSan(move);
+        if(daily){
+          if(Number(read('day'))!==today()){
+            save('streak',String(Number(read('day'))===today()-1?Number(read('streak'))+1:1));save('day',String(today()));
+          }
+          line=[after];ended=true;draw();note.textContent=t('أحسنت، حللت لغز اليوم','Daily puzzle solved');scoreline();
+        }else next();
+      }else{
+        errors++;feedback.textContent=t('مش مات. جرّب تاني','Not mate. Try again.');
+        if(!daily&&errors>=3)ended=true;
+        draw();scoreline();
+      }
+    };
+    function draw(){
+      const focused=board.contains(doc.activeElement)?doc.activeElement?.getAttribute('data-square'):null;
+      const pieces=parsePlacement(pos().fen());
+      board.replaceChildren();
+      const targets=selected?pos().legalMoves().map(m=>pos().toUci(m)).filter(s=>s.startsWith(selected)).map(s=>s.slice(2,4)):[];
+      const squares=flip?[...names].reverse():names;
+      for(const [i,sq] of squares.entries()){
+        const piece=coordinates?null:pieces.get(sq);
+        const b=button('',()=>play(sq),'practice-cell');
+        b.dataset.square=sq;b.setAttribute('aria-label',sq+(piece?' '+piece.color+piece.role:''));
+        if((i+Math.floor(i/8))%2)b.classList.add('dark');
+        if(selected===sq)b.classList.add('selected');
+        if(targets.includes(sq))b.classList.add('target');
+        if(piece)b.append(el('span','','cb-piece cb-p-'+piece.color+piece.role));
+        if(i%8===0)b.append(el('small',sq[1]!,'rank'));
+        if(i>=56)b.append(el('small',sq[0]!,'file'));
+        board.append(b);
+      }
+      if(focused)board.querySelector<HTMLElement>('[data-square="'+focused+'"]')?.focus({preventScroll:true});
+      const color=pos().turn==='w'?t('الأبيض','White'):t('الأسود','Black');
+      note.textContent=coordinates?t('حدّد المربع ','Find ')+target:color+(free?'':t(' · مات في نقلة',' · Mate in one'));
+      if(guided){
+        note.textContent=ended?t('أتممت الدرس','Lesson complete'):color;
+        lessonChoice.selectedIndex=round;
+        const lesson=lessons[round]!;
+        lessonText.textContent=t(lesson[3],lesson[2]);
+        hint.hidden=ended;
+        advance.hidden=!ended||round+1===lessons.length;
+      }
+      if(tactics){
+        note.textContent=ended?t('كش مات','Checkmate'):color+(index?t(' · مات في نقلة',' · Mate in one'):t(' · ابدأ بكش يجبر الخصم على رد واحد',' · Find a check with one forced reply'));
+        advance.hidden=!ended||round+1>=rounds.length;
+        hint.hidden=ended;
+      }
+      if(free){
+        renderFork();
+        hint.hidden=!drill;
+        if(drill)note.textContent=t('تدريب · ','Practice · ')+color;
+        fen.value=pos().fen();
+        summary.textContent=i18n.locale==='ar'?'النقلة '+index+' من '+(line.length-1):'Ply '+index+' of '+(line.length-1);
+      }
+    }
+    function next(){
+      selected='';
+      if(coordinates)target=names[Math.floor(Math.random()*64)]!;
+      else if(guided){
+        const [,,,,fen]=lessons[round]!;
+        line=[fen==='start'?Position.initial():Position.fromFen(fen)];
+        flip=pos().turn==='b';
+      }
+      else if(tactics){
+        index=0;line=[Position.fromFen(rounds[round]![0])];flip=pos().turn==='b';
+      }
+      else if(!free){
+        line=[edgeMate(daily?Math.imul(today(),2654435761)>>>0:Math.floor(Math.random()*65536))];
+        flip=pos().turn==='b';
+      }
+      draw();scoreline();
+    }
+    controls.append(button(t('قلب الرقعة','Flip'),()=>{flip=!flip;draw();}));
+    if(free){
+      const step=(n:number)=>{drill=false;index=Math.max(0,Math.min(line.length-1,n));selected='';feedback.textContent='';draw();};
+      controls.append(button(t('السابق','Back'),()=>step(index-1)),button(t('التالي','Next'),()=>step(index+1)));
+      side.append(el('small',t('ترقية البيدق','Pawn promotion')),promotion,el('small',t('أدخل FEN أو خط PGN الرئيسي','Enter FEN or main-line PGN')),fen,
+        button(t('تحميل الوضعية أو المباراة','Load position or game'),()=>{
+          try{
+            const input=fen.value.trim();
+            const parsed=input.split(/\s/)[0]?.includes('/')?[Position.fromFen(input)]:parseLine(input);
+            openings.selectedIndex=0;line=parsed;step(line.length-1);
+          }catch{feedback.textContent=t('راجع الوضعية أو النقلات','Check the position or moves');}
+        }));
+      const openings=el('select');openings.setAttribute('aria-label',t('الافتتاحات','Openings'));
+      for(const [title,moves] of [[t('اختر افتتاحًا','Choose an opening'),''],[t('الإيطالي','Italian'),'e4 e5 Nf3 Nc6 Bc4'],[t('الصقلي','Sicilian'),'e4 c5 Nf3 d6 d4 cxd4 Nxd4'],[t('جامبيت الوزير','Queen’s Gambit'),'d4 d5 c4'],[t('الإسباني','Ruy Lopez'),'e4 e5 Nf3 Nc6 Bb5'],[t('الفرنسي','French'),'e4 e6 d4 d5'],[t('كارو كان','Caro-Kann'),'e4 c6 d4 d5']] as const){
+        const o=el('option',title);o.value=moves;openings.append(o);
+      }
+      openings.onchange=()=>{line=parseLine(openings.value);step(line.length-1);};
+      const rehearse=(color:'w'|'b')=>{
+        const first=line[0]!.turn===color?0:1;
+        if(first>=line.length-1){
+          feedback.textContent=t('اختر افتتاحًا أو حمّل نقلات لهذا اللون','Choose an opening or load moves for this side.');
+          return;
+        }
+        drill=true;index=first;flip=color==='b';selected='';feedback.textContent='';draw();
+      };
+      hint.onclick=()=>{
+        const move=pos().legalMoves().find(m=>pos().play(m).fen()===line[index+1]?.fen());
+        if(move){selected=pos().toUci(move).slice(0,2);feedback.textContent=pos().toSan(move);draw();}
+      };
+      controls.append(hint);
+      const drills=el('div','','practice-controls');
+      drills.append(button(t('تدرّب بالأبيض','Practice as White'),()=>rehearse('w')),
+                    button(t('تدرّب بالأسود','Practice as Black'),()=>rehearse('b')));
+      side.append(openings,choices,drills);
+      const library=el('details');
+      const title=el('input'),entries=el('div');
+      title.maxLength=60;title.placeholder=t('اسم الخط','Line name');
+      title.setAttribute('aria-label',title.placeholder);
+      type Entry={name:string;positions:string[];cursor:number};
+      let saved:Entry[]=[];
+      try{
+        const raw:unknown=JSON.parse(read('library')||'[]');
+        if(Array.isArray(raw))saved=raw.filter(e=>e&&typeof e.name==='string'&&Array.isArray(e.positions)
+          &&e.positions.length>0&&e.positions.length<=1501&&Number.isInteger(e.cursor));
+      }catch{/* Malformed browser data must not prevent board use. */}
+      const account=player!==null;
+      const opened=generation;
+      let write:((items:Entry[])=>Promise<void>)|undefined;
+      let busy=false;
+      async function persist(next:Entry[]){
+        if(account){
+          if(!write||busy)return false;
+          busy=true;
+          try{
+            await write(next);
+            if(opened!==generation)return false;
+            saved=next;renderEntries();return true;
+          }catch{feedback.textContent=syncError();return false;}
+          finally{busy=false;}
+        }
+        const encoded=JSON.stringify(next);
+        save('library',encoded);
+        if(read('library')!==encoded){feedback.textContent=t('تعذّر الحفظ على الجهاز','Device storage unavailable');return false;}
+        saved=next;renderEntries();return true;
+      }
+      function renderEntries(){
+        entries.replaceChildren();
+        for(const item of saved){
+          const row=el('div','','practice-top');
+          const load=button(item.name,()=>{
+            try{
+              line=item.positions.map(f=>Position.fromFen(f));openings.selectedIndex=0;
+              step(item.cursor);
+            }catch{feedback.textContent=t('تعذّر فتح الخط','Cannot open line');}
+          });
+          const remove=button(t('حذف','Delete'),()=>{
+            if(doc.defaultView?.confirm(t('حذف الخط المحفوظ؟','Delete saved line?')))persist(saved.filter(e=>e!==item));
+          });
+          row.append(load,remove);entries.append(row);
+        }
+      }
+      const storeLine=button(t('حفظ الخط','Save line'),async()=>{
+        const name=title.value.trim();
+        if(!name){title.focus();return;}
+        if(saved.some(e=>e.name===name)){feedback.textContent=t('اختر اسمًا مختلفًا','Choose a different name');return;}
+        if(await persist([{name,positions:line.map(p=>p.fen()),cursor:index},...saved])){
+          title.value='';feedback.textContent=account?t('تم الحفظ في حسابك','Saved to account'):t('تم الحفظ على الجهاز','Saved on this device');
+        }
+      });
+      library.append(el('summary',account?t('مكتبتي','My library'):t('مكتبتي على الجهاز','My library on this device')),title,storeLine,entries);
+      if(account){
+        storeLine.disabled=true;
+        entries.textContent=t('جارٍ التحميل…','Loading…');
+        void collection('library',saved,item=>item.name).then(data=>{
+          if(opened!==generation)return;
+          saved=data.items;
+          write=async items=>{
+            try{await data.write(items);}
+            catch(error){
+              if(opened===generation){saved=data.current();renderEntries();}
+              throw error;
+            }
+          };
+          storeLine.disabled=false;renderEntries();
+          if(data.importFailed)feedback.textContent=syncError();
+          try{
+            const guest:unknown=JSON.parse(localStorage.getItem('morphy.practice.guest.library')||'[]');
+            if(Array.isArray(guest)&&guest.length){
+              const importGuest=button(t('استيراد خطوط الضيف','Import guest lines'),async()=>{
+                if(!doc.defaultView?.confirm(t('قد تحتوي الخطوط على بيانات شخص آخر يستخدم هذا الجهاز. استيرادها لحسابك؟',
+                    'Guest lines may belong to someone else on this device. Import them into your account?')))return;
+                const extra=guest.filter(e=>e&&typeof e.name==='string'&&!saved.some(item=>item.name===e.name));
+                if(!extra.length||await persist([...extra,...saved]))importGuest.remove();
+              });
+              library.append(importGuest);
+            }
+          }catch{/* No readable guest library. */}
+        }).catch(()=>{entries.textContent=syncError();});
+      }else renderEntries();
+      side.append(library);
+    }else if(guided){
+      lessonChoice.setAttribute('aria-label',t('اختر درسًا','Choose lesson'));
+      lessons.forEach(([en,ar],i)=>lessonChoice.append(el('option',(i+1)+' · '+t(ar,en))));
+      lessonChoice.onchange=()=>{round=lessonChoice.selectedIndex;ended=false;feedback.textContent='';next();};
+      side.prepend(lessonChoice,lessonText);
+      advance.textContent=t('الدرس التالي','Next lesson');
+      hint.onclick=()=>{selected=lessons[round]![5].slice(0,2);feedback.textContent=notation(pos(),lessons[round]![5]);draw();};
+      controls.append(hint,advance);
+    }else if(tactics){
+      hint.onclick=()=>{
+        const puzzle=rounds[round]!;
+        const uci=index?puzzle[3]:puzzle[1];
+        assisted=true;missed.add(puzzle[0]);save('missed',[...missed].join(','));
+        selected=uci.slice(0,2);feedback.textContent=notation(pos(),uci);draw();
+      };
+      controls.append(hint,advance);
+    }else if(daily){
+      controls.append(button(t('تلميح','Hint'),()=>{
+        if(ended)return;
+        const m=pos().legalMoves().find(m=>{const state=pos().play(m).status();return state.over&&state.reason==='checkmate';});
+        if(m){selected=pos().toUci(m).slice(0,2);draw();}
+      }));
+    }
+    controls.append(button(t('ابدأ من جديد','Restart'),()=>{
+      dialog!.close();
+      if(mode==='retry'&&!missed.size){render();return;}
+      practice(mode,label,reviewLine);
+    }));
+    next();
+    if(duration)timer=setInterval(scoreline,250);
+  }
+  function render(){
+    hub!.replaceChildren(el('h2',t('التدريب','Practice')));
+    const grid=el('div','','practice-menu');
+    for(const [mode,label,detail] of [
+      ['daily',t('لغز اليوم','Daily puzzle'),Number(read('day'))===today()?'✓':t('مات في نقلة','Mate in one')],
+      ['lessons',t('دروس تفاعلية','Guided lessons'),t('من الافتتاح للمات','First moves to mate')],
+      ['tactics',t('مات في نقلتين','Mate in two'),t('٦ ألغاز','6 puzzles')],
+      ['three',t('تحدّي السرعة','Sprint'),t('٣ دقائق','3 minutes')],
+      ['five',t('تحدّي التركيز','Focus'),t('٥ دقائق','5 minutes')],
+      ['survival',t('تدريب مفتوح','Survival'),t('٣ أخطاء','3 mistakes')],
+      ['coordinates',t('إحداثيات الرقعة','Coordinates'),t('٣٠ ثانية','30 seconds')],
+      ['board',t('رقعة حرّة','Free board'),'FEN · PGN'],
+    ] as const){
+      const b=button(label,()=>practice(mode,label));b.dataset.practice=mode;b.append(el('small',detail));grid.append(b);
+    }
+    if(combinations.some(([fen])=>read('missed').split(',').includes(fen))){
+      const label=t('راجع أخطاءك','Practice mistakes');
+      const retry=button(label,()=>practice('retry',label));retry.dataset.practice='retry';grid.append(retry);
+    }
+    if(player)grid.append(button(t('الأرشيف والمفضلة','Archive & favorites'),()=>void history()));
+    hub!.append(grid);
+  }
+  dialog.onclose=()=>{if(!dialog.open){clear();render();}};
+  const off=i18n.onLocaleChange(render);
+  render();
+  return {
+    review(fen:string,moves:readonly string[]){
+      const line=[Position.fromFen(fen)];
+      for(const uci of moves){
+        const current=line[line.length-1]!;
+        const move=current.legalMoves().find(m=>current.toUci(m)===uci);
+        if(!move)break;
+        line.push(current.play(move));
+      }
+      if(line.length>1)practice('board',t('تدرّب على نقلة المحرّك','Practice the engine line'),line);
+    },
+    session(p:Player){if(player?.userId!==p?.userId&&dialog.open)dialog.close();player=p;render();},
+    dispose(){off();dialog.onclose=null;dialog.close();clear();hub.replaceChildren();},
+  };
+}

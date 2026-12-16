@@ -293,7 +293,7 @@ describe('i18n bootstrap integration regressions', () => {
     const doc = makeTestDoc([brandNode, flipBtn]);
     const bootstrapped = bootstrap(doc, makeDeps());
 
-    assert.strictEqual(brandNode.textContent, 'Rookzen');
+    assert.strictEqual(brandNode.textContent, 'Morphy Chess');
     assert.strictEqual(flipBtn.getAttribute('aria-label'), 'Flip board');
 
     bootstrapped.app.i18n.registerCatalog('ar', {

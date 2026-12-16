@@ -1,11 +1,11 @@
 {
-  "name": "Rookzen",
-  "short_name": "Rookzen",
+  "name": "Morphy Chess",
+  "short_name": "Morphy Chess",
   "description": "Open-source chess platform — play, learn, and analyze.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#242224",
-  "theme_color": "#242224",
+  "background_color": "#112E26",
+  "theme_color": "#112E26",
   "icons": [
     {
       "src": "/icon-192.png",

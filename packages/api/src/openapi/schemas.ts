@@ -182,6 +182,22 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
     },
   },
 
+  PlayerCollection: {
+    type: 'object', required: ['revision','items'],
+    properties: {
+      removeNames: { type:'array', maxItems:250, items:{type:'string', maxLength:60},
+        description:'Library writes only. When present, merge supplied lines by name and remove listed previous names.' },
+      revision: { type: 'integer', minimum: 0 },
+      items: { type: 'array', items: { oneOf: [
+        { type: 'string', format: 'uuid' },
+        { type: 'object', required: ['name','positions','cursor'], properties: {
+          name: {type:'string',maxLength:60},
+          positions: {type:'array',items:{type:'string'},minItems:1,maxItems:1501},
+          cursor: {type:'integer',minimum:0},
+        } },
+      ] } },
+    },
+  },
   SeekView: {
     type: 'object',
     required: [
@@ -201,6 +217,7 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
     properties: {
       id: { type: 'string', format: 'uuid' },
       creatorId: { type: 'string', format: 'uuid' },
+      recipientHandle: { type: 'string' },
       creatorHandle: nullableString,
       creatorRating: nullable({
         type: 'number',
@@ -554,6 +571,7 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
     type: 'object',
     required: ['variant', 'timeControl'],
     properties: {
+      opponent: { type: 'string', minLength: 1 },
       variant: { type: 'string', enum: [...CREATABLE_VARIANTS] },
       timeControl: { $ref: '#/components/schemas/TimeControl' },
       rated: { type: 'boolean', description: 'Defaults to true.' },
@@ -2315,6 +2333,15 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
     additionalProperties: false,
   },
 
+  GameReviewProgress: {
+    type: 'object',
+    required: ['next', 'analyzed', 'total'],
+    properties: {
+      next: { type: 'string' },
+      analyzed: { type: 'integer', minimum: 1 },
+      total: { type: 'integer', minimum: 1 },
+    },
+  },
   GameReviewResponse: {
     oneOf: [
       {

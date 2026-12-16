@@ -13,10 +13,10 @@ import { fileURLToPath } from 'node:url';
 import type {} from '../test/support/public-document-browser.js';
 
 const DOCUMENTS = [
-  { path: '/privacy', title: 'Privacy', pending: /authoritative Rookzen privacy policy has not been published yet/ },
-  { path: '/terms', title: 'Terms', pending: /authoritative Rookzen terms have not been published yet/ },
-  { path: '/fair-play', title: 'Fair Play', pending: /authoritative Rookzen fair play policy has not been published yet/ },
-  { path: '/about', title: 'About Rookzen', pending: null },
+  { path: '/privacy', title: 'Privacy', pending: /authoritative Morphy Chess privacy policy has not been published yet/ },
+  { path: '/terms', title: 'Terms', pending: /authoritative Morphy Chess terms have not been published yet/ },
+  { path: '/fair-play', title: 'Fair Play', pending: /authoritative Morphy Chess fair play policy has not been published yet/ },
+  { path: '/about', title: 'About Morphy Chess', pending: null },
 ] as const;
 
 const REPOSITORY_URL = 'https://github.com/sayed710/rocky';
@@ -52,7 +52,7 @@ for (const doc of DOCUMENTS) {
     await expect(article.getByRole('heading', { level: 2, name: doc.title })).toBeVisible();
     await expect(page.locator('h1')).toHaveCount(1); // the topbar brand stays the page's only <h1>
     await expect(article.locator('h2')).toHaveCount(1);
-    await expect(page).toHaveTitle(`${doc.title} · Rookzen`);
+    await expect(page).toHaveTitle(`${doc.title} · Morphy Chess`);
     await expect(page.locator('#not-found')).toBeHidden();
     await expect(page.locator('#auth')).toBeHidden();
     await expect(page.locator('#lobby')).toBeHidden();
@@ -77,7 +77,7 @@ test('extra segments and near-miss spellings still reach the existing 404 surfac
 
 test('/about separates the repository link from the build revision', async ({ page }) => {
   await page.goto('/about');
-  const article = page.getByRole('article', { name: 'About Rookzen' });
+  const article = page.getByRole('article', { name: 'About Morphy Chess' });
   await expect(article).toContainText('AGPL-3.0-or-later');
 
   const repository = article.getByRole('link', { name: REPOSITORY_URL });
@@ -108,7 +108,7 @@ test('in-app navigation moves focus to the title without reloading the page', as
   await followInAppLink(page, '/about');
 
   await expect(page).toHaveURL(/\/about$/);
-  const title = page.getByRole('heading', { level: 2, name: 'About Rookzen' });
+  const title = page.getByRole('heading', { level: 2, name: 'About Morphy Chess' });
   await expect(title).toBeFocused();
   expect(await page.evaluate(() => (window as unknown as { spaMarker?: boolean }).spaMarker)).toBe(true);
   await expect(page.locator('#lobby')).toBeHidden();
@@ -133,13 +133,13 @@ test('back and forward move between a public document and the previous route', a
   await expect(page).toHaveURL(/\/privacy$/);
   await expect(page.getByRole('article', { name: 'Privacy' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: 'Privacy' })).toBeFocused();
-  await expect(page).toHaveTitle('Privacy · Rookzen');
+  await expect(page).toHaveTitle('Privacy · Morphy Chess');
 
   await page.goBack();
   await expect(page.locator('#lobby')).toBeVisible();
   await expect(page.locator('#public-document')).toBeHidden();
   await expect(page.locator('#public-document article')).toHaveCount(0);
-  await expect(page).toHaveTitle('Rookzen'); // the document title does not leak to other routes
+  await expect(page).toHaveTitle('Morphy Chess'); // the document title does not leak to other routes
 
   await page.goForward();
   await expect(page.getByRole('article', { name: 'Privacy' })).toBeVisible();
@@ -147,7 +147,7 @@ test('back and forward move between a public document and the previous route', a
 
 test('a public document reloads from the offline shell once the service worker controls the page', async ({ page, context }) => {
   await page.goto('/about');
-  await expect(page.getByRole('article', { name: 'About Rookzen' })).toBeVisible();
+  await expect(page.getByRole('article', { name: 'About Morphy Chess' })).toBeVisible();
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
     if (!navigator.serviceWorker.controller) {
@@ -158,7 +158,7 @@ test('a public document reloads from the offline shell once the service worker c
   });
   // Visit once more online so the hashed bundle is in the runtime cache.
   await page.reload();
-  await expect(page.getByRole('article', { name: 'About Rookzen' })).toBeVisible();
+  await expect(page.getByRole('article', { name: 'About Morphy Chess' })).toBeVisible();
 
   await context.setOffline(true);
   try {

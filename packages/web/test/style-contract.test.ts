@@ -146,8 +146,8 @@ test('Game Review classification tokens meet text contrast in both themes', () =
   for (const tone of REVIEW_TONES) {
     const darkColor = hexProperty(root.body, `review-${tone}`);
     const lightColor = hexProperty(root.body, `light-review-${tone}`);
-    assert.ok(contrast(darkColor, '#242224') >= 4.5, `${tone} fails dark-theme contrast`);
-    assert.ok(contrast(lightColor, '#F5F1ED') >= 4.5, `${tone} fails light-theme contrast`);
+    assert.ok(contrast(darkColor, '#112E26') >= 4.5, `${tone} fails dark-theme contrast`);
+    assert.ok(contrast(lightColor, '#F9F6EF') >= 4.5, `${tone} fails light-theme contrast`);
     const lightAssignment = new RegExp(`--review-${tone}\\s*:\\s*var\\(--light-review-${tone}\\)`);
     assert.match(explicitLight.body, lightAssignment);
 

@@ -1,3 +1,4 @@
+import { lockPlayerPair } from './pair-lock';
 /**
  * @packageDocumentation
  * Postgres implementations of the repository contracts in `../repositories`.
@@ -111,6 +112,8 @@ interface GameDbRow {
 }
 
 interface SeekDbRow {
+  recipient_id?: string | null;
+  recipient_handle?: string | null;
   id: string;
   creator_id: string;
   creator_handle?: string | null;
@@ -205,6 +208,7 @@ function toSeek(r: SeekDbRow): SeekRow {
   return {
     id: r.id,
     creatorId: r.creator_id,
+    ...(r.recipient_id ? { recipientId: r.recipient_id, recipientHandle: r.recipient_handle ?? r.recipient_id } : {}),
     creatorHandle: r.creator_handle ?? null,
     variant: r.variant as Variant,
     timeControl: r.time_control,
@@ -220,6 +224,7 @@ function toSeek(r: SeekDbRow): SeekRow {
 
 const SESSION_COLS =
   'id, user_id, created_at, expires_at, revoked_at, rotated_from, last_seen_at, last_ip, last_user_agent, created_ip, created_user_agent';
+const SEEK_COLS = 'id, recipient_id, creator_id, variant, time_control, rated, color, min_rating, max_rating, created_at, game_id, accepted_at';
 const GAME_COLS =
   'id, variant, rated, speed, white_id, black_id, result, termination, ply_count, last_seq, started_at, ended_at';
 
@@ -238,6 +243,53 @@ async function rollback(client: PoolClient): Promise<void> {
 
 export class PgUsersRepository implements UsersRepository {
   constructor(private readonly pool: Pool) {}
+
+  async readCollection(userId:string, kind:'stars'|'library') {
+    const result = await this.pool.query<{revision:number;items:unknown[]}>(
+      'SELECT revision, items FROM player_collections WHERE user_id=$1 AND kind=$2', [userId,kind]);
+    return result.rows[0] ?? {revision:0,items:[]};
+  }
+
+  async mergeLibrary(userId:string,revision:number,changes:unknown[],excluded:string[]):Promise<'saved'|'full'|'stale'>{
+    if(!revision)return await this.saveCollection(userId,'library',revision,changes)?'saved':'stale';
+    // Keep the existing JSON in PostgreSQL. Only the changed entries and the
+    // names they replace cross the connection. Recheck revision on the write.
+    const result=await this.pool.query<{status:'saved'|'full'|'stale'}>(
+      `WITH current_library AS (
+         SELECT items FROM player_collections
+         WHERE user_id=$1 AND kind='library' AND revision=$2 FOR UPDATE
+       ), remaining AS (
+         SELECT DISTINCT ON (name) name, entry, ord
+         FROM current_library c
+         CROSS JOIN LATERAL jsonb_array_elements(c.items) WITH ORDINALITY AS e(entry,ord)
+         CROSS JOIN LATERAL (SELECT btrim(entry->>'name') AS name) AS normalized
+         WHERE NOT (name=ANY($4::text[]))
+         ORDER BY name, ord
+       ), merged AS (
+         SELECT $3::jsonb || COALESCE(jsonb_agg(entry || jsonb_build_object('name',name) ORDER BY ord),'[]'::jsonb) AS items
+         FROM remaining
+       ), saved AS (
+         UPDATE player_collections c SET items=m.items,revision=c.revision+1
+         FROM merged m WHERE c.user_id=$1 AND c.kind='library' AND c.revision=$2
+           AND jsonb_array_length(m.items)<=250 RETURNING c.revision
+       )
+       SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM current_library) THEN 'stale'
+          WHEN EXISTS (SELECT 1 FROM saved) THEN 'saved'
+          WHEN jsonb_array_length(items)>250 THEN 'full' ELSE 'stale' END AS status FROM merged`,
+      [userId,revision,JSON.stringify(changes),excluded]);
+    return result.rows[0]!.status;
+  }
+
+  async saveCollection(userId:string, kind:'stars'|'library', revision:number, items:unknown[]) {
+    const args = [userId,kind,JSON.stringify(items)];
+    const result = revision === 0
+      ? await this.pool.query(
+        'INSERT INTO player_collections(user_id, kind, items, revision) VALUES($1,$2,$3,1) ON CONFLICT DO NOTHING', args)
+      : await this.pool.query(
+        'UPDATE player_collections SET items=$3, revision=revision+1 WHERE user_id=$1 AND kind=$2 AND revision=$4',
+        [...args,revision]);
+    return result.rowCount === 1;
+  }
 
   async create(user: NewUser): Promise<UserRow> {
     const res = await this.pool.query<UserDbRow>(
@@ -597,11 +649,15 @@ export class PgGamesRepository implements GamesRepository {
     return res.rows[0] ? toGame(res.rows[0]) : null;
   }
 
-  async recentForUser(userId: string, limit: number): Promise<GameSummaryRow[]> {
+  async recentForUser(userId: string, limit: number, before?: string): Promise<GameSummaryRow[]> {
     const res = await this.pool.query<GameDbRow>(
       `SELECT ${GAME_COLS} FROM games
-       WHERE white_id = $1 OR black_id = $1 ORDER BY started_at DESC LIMIT $2`,
-      [userId, limit],
+       WHERE (white_id = $1 OR black_id = $1)
+         AND ($3::uuid IS NULL OR (started_at, id) < (
+           SELECT started_at, id FROM games WHERE id = $3 AND (white_id = $1 OR black_id = $1)
+         ))
+       ORDER BY started_at DESC, id DESC LIMIT $2`,
+      [userId, limit, before ?? null],
     );
     return res.rows.map(toGame);
   }
@@ -631,11 +687,11 @@ export class PgSeeksRepository implements SeeksRepository {
   async create(seek: NewSeek): Promise<SeekRow> {
     const res = await this.pool.query<SeekDbRow>(
       `WITH inserted AS (
-         INSERT INTO seeks (id, creator_id, variant, time_control, rated, color, min_rating, max_rating)
-         VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8)
-         RETURNING id, creator_id, variant, time_control, rated, color, min_rating, max_rating, created_at, game_id, accepted_at
+         INSERT INTO ${seek.recipientId ? 'direct_seeks' : 'seeks'} (id, recipient_id, creator_id, variant, time_control, rated, color, min_rating, max_rating)
+         VALUES ($1, $9, $2, $3, $4::jsonb, $5, $6, $7, $8)
+         RETURNING id, recipient_id, creator_id, variant, time_control, rated, color, min_rating, max_rating, created_at, game_id, accepted_at
        )
-       SELECT i.id, i.creator_id, u.handle AS creator_handle, i.variant, i.time_control, i.rated, i.color, i.min_rating, i.max_rating, i.created_at, i.game_id, i.accepted_at
+       SELECT i.id, i.recipient_id, (SELECT handle FROM users WHERE id = i.recipient_id) AS recipient_handle, i.creator_id, u.handle AS creator_handle, i.variant, i.time_control, i.rated, i.color, i.min_rating, i.max_rating, i.created_at, i.game_id, i.accepted_at
        FROM inserted i
        LEFT JOIN users u ON u.id = i.creator_id`,
       [
@@ -647,6 +703,7 @@ export class PgSeeksRepository implements SeeksRepository {
         seek.color ?? 'random',
         seek.minRating ?? null,
         seek.maxRating ?? null,
+        seek.recipientId ?? null,
       ],
     );
     return toSeek(res.rows[0]!);
@@ -662,8 +719,8 @@ export class PgSeeksRepository implements SeeksRepository {
   async findById(id: string): Promise<SeekRow | null> {
     if (!isCanonicalUuid(id)) return null;
     const res = await this.pool.query<SeekDbRow>(
-      `SELECT s.id, s.creator_id, u.handle AS creator_handle, s.variant, s.time_control, s.rated, s.color, s.min_rating, s.max_rating, s.created_at, s.game_id, s.accepted_at
-       FROM seeks s
+      `SELECT s.id, s.recipient_id, (SELECT handle FROM users WHERE id = s.recipient_id) AS recipient_handle, s.creator_id, u.handle AS creator_handle, s.variant, s.time_control, s.rated, s.color, s.min_rating, s.max_rating, s.created_at, s.game_id, s.accepted_at
+       FROM (SELECT ${SEEK_COLS} FROM seeks UNION ALL SELECT ${SEEK_COLS} FROM direct_seeks) s
        LEFT JOIN users u ON u.id = s.creator_id
        WHERE s.id = $1`,
       [id],
@@ -683,11 +740,11 @@ export class PgSeeksRepository implements SeeksRepository {
   async listOpen(limit: number, creatorId?: string): Promise<SeekRow[]> {
     const cid = creatorId ?? '00000000-0000-0000-0000-000000000000';
     const res = await this.pool.query<SeekDbRow>(
-      `SELECT id, creator_id, creator_handle, variant, time_control, rated, color, min_rating, max_rating, created_at, game_id, accepted_at
+      `SELECT id, recipient_id, recipient_handle, creator_id, creator_handle, variant, time_control, rated, color, min_rating, max_rating, created_at, game_id, accepted_at
        FROM (
          (
-           SELECT 0 AS result_kind, s.id, s.creator_id, u.handle AS creator_handle, s.variant, s.time_control, s.rated, s.color, s.min_rating, s.max_rating, s.created_at, s.game_id, s.accepted_at
-           FROM seeks s
+           SELECT 0 AS result_kind, s.id, s.recipient_id, (SELECT handle FROM users WHERE id = s.recipient_id) AS recipient_handle, s.creator_id, u.handle AS creator_handle, s.variant, s.time_control, s.rated, s.color, s.min_rating, s.max_rating, s.created_at, s.game_id, s.accepted_at
+           FROM (SELECT ${SEEK_COLS} FROM seeks UNION ALL SELECT ${SEEK_COLS} FROM direct_seeks) s
            LEFT JOIN users u ON u.id = s.creator_id
            LEFT JOIN games g ON g.id = s.game_id
            WHERE s.creator_id = $2 AND s.game_id IS NOT NULL AND s.accepted_at > NOW() - interval '5 minutes' AND (g.id IS NULL OR g.ended_at IS NULL)
@@ -699,15 +756,15 @@ export class PgSeeksRepository implements SeeksRepository {
          )
          UNION ALL
          (
-           SELECT 1 AS result_kind, s.id, s.creator_id, u.handle AS creator_handle, s.variant, s.time_control, s.rated, s.color, s.min_rating, s.max_rating, s.created_at, s.game_id, s.accepted_at
-           FROM seeks s
+           SELECT 1 AS result_kind, s.id, s.recipient_id, (SELECT handle FROM users WHERE id = s.recipient_id) AS recipient_handle, s.creator_id, u.handle AS creator_handle, s.variant, s.time_control, s.rated, s.color, s.min_rating, s.max_rating, s.created_at, s.game_id, s.accepted_at
+           FROM (SELECT ${SEEK_COLS} FROM seeks UNION ALL SELECT ${SEEK_COLS} FROM direct_seeks) s
            LEFT JOIN users u ON u.id = s.creator_id
-           WHERE s.game_id IS NULL AND s.created_at > NOW() - $3::interval
-           ORDER BY s.created_at ASC, s.id ASC
+           WHERE s.game_id IS NULL AND (s.recipient_id IS NULL OR s.creator_id = $2 OR s.recipient_id = $2) AND s.created_at > NOW() - $3::interval
+           ORDER BY (s.recipient_id IS NOT NULL) DESC, s.created_at ASC, s.id ASC
            LIMIT $1
          )
        ) AS ordered_seeks
-       ORDER BY result_kind ASC, created_at ASC, id ASC`,
+       ORDER BY result_kind ASC, (recipient_id IS NOT NULL) DESC, created_at ASC, id ASC`,
       [limit, cid, SEEK_TTL_INTERVAL],
     );
     return res.rows.map(toSeek);
@@ -721,7 +778,9 @@ export class PgSeeksRepository implements SeeksRepository {
    */
   async remove(id: string): Promise<boolean> {
     const res = await this.pool.query(
-      'DELETE FROM seeks WHERE id = $1 AND game_id IS NULL RETURNING id',
+      `WITH direct AS (DELETE FROM direct_seeks WHERE id = $1 AND game_id IS NULL RETURNING id),
+            public_seek AS (DELETE FROM seeks WHERE id = $1 AND game_id IS NULL RETURNING id)
+       SELECT id FROM direct UNION ALL SELECT id FROM public_seek`,
       [id],
     );
     return res.rowCount === 1;
@@ -734,7 +793,12 @@ export class PgSeeksRepository implements SeeksRepository {
    */
   async cleanup(_at: Date): Promise<void> {
     await this.pool.query(
-      `DELETE FROM seeks
+      `WITH expired AS (
+         DELETE FROM direct_seeks
+         WHERE (game_id IS NOT NULL AND accepted_at <= NOW() - interval '5 minutes')
+            OR (game_id IS NULL AND created_at <= NOW() - $1::interval)
+       )
+       DELETE FROM seeks
        WHERE (game_id IS NOT NULL AND accepted_at <= NOW() - interval '5 minutes')
           OR (game_id IS NULL AND created_at <= NOW() - $1::interval)`,
       [SEEK_TTL_INTERVAL],
@@ -791,13 +855,33 @@ export class PgSeekAcceptor implements SeekAcceptor {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
+      const { rows: [pair] } = await client.query<{ creator_id: string; recipient_id: string }>(
+        'SELECT creator_id, recipient_id FROM direct_seeks WHERE id = $1 AND game_id IS NULL', [seekId],
+      );
+      if (pair) {
+        const { creator_id: from, recipient_id: to } = pair;
+        const { whiteId, blackId } = gameStart;
+        if (!((whiteId === from && blackId === to) || (blackId === from && whiteId === to))) {
+          await client.query('ROLLBACK');
+          return null;
+        }
+        await lockPlayerPair(client, from, to);
+        const blocked = await client.query(
+          `SELECT 1 FROM social_blocks WHERE (blocker_id = $1 AND blocked_id = $2)
+             OR (blocker_id = $2 AND blocked_id = $1)`, [from, to],
+        );
+        if (blocked.rowCount) {
+          await client.query('ROLLBACK');
+          return null;
+        }
+      }
       const seekRes = await client.query<SeekDbRow>(
         `WITH updated AS (
-           UPDATE seeks SET game_id = $1, accepted_at = NOW()
+           UPDATE ${pair ? 'direct_seeks' : 'seeks'} SET game_id = $1, accepted_at = NOW()
            WHERE id = $2 AND game_id IS NULL AND created_at > NOW() - $3::interval
-           RETURNING id, creator_id, variant, time_control, rated, color, min_rating, max_rating, created_at, game_id, accepted_at
+           RETURNING id, recipient_id, creator_id, variant, time_control, rated, color, min_rating, max_rating, created_at, game_id, accepted_at
          )
-         SELECT u_seek.id, u_seek.creator_id, u.handle AS creator_handle, u_seek.variant, u_seek.time_control, u_seek.rated, u_seek.color, u_seek.min_rating, u_seek.max_rating, u_seek.created_at, u_seek.game_id, u_seek.accepted_at
+         SELECT u_seek.id, u_seek.recipient_id, (SELECT handle FROM users WHERE id = u_seek.recipient_id) AS recipient_handle, u_seek.creator_id, u.handle AS creator_handle, u_seek.variant, u_seek.time_control, u_seek.rated, u_seek.color, u_seek.min_rating, u_seek.max_rating, u_seek.created_at, u_seek.game_id, u_seek.accepted_at
          FROM updated u_seek
          LEFT JOIN users u ON u.id = u_seek.creator_id`,
         [gameId, seekId, SEEK_TTL_INTERVAL],

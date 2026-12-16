@@ -1,25 +1,25 @@
 :root {
-  --bg: #242224;
-  --fg: #E9E4DE;
-  --light: #E9E4DE;
-  --dark: #91888B;
-  --accent: #934A54;
-  --accent-hover: #83414B;
-  --accent-active: #72373F;
-  --sel: #C6A0A2;
+  --bg: #112E26;
+  --fg: #FFF4DE;
+  --light: #F4E6C9;
+  --dark: #8D6953;
+  --accent: #AC4123;
+  --accent-hover: #92351C;
+  --accent-active: #782B18;
+  --sel: #FFAE77;
   /* Deepened selection / accent for LIGHT surfaces. */
-  --sel-deep: #83414B;
+  --sel-deep: #A63918;
   /* Contrast edge for the board selection ring. */
-  --sel-edge: #242224;
+  --sel-edge: #112E26;
   /* Ember: error/danger only; readable on dark panels as well as the page. */
-  --ember: #ff858a;
+  --ember: #ff9da1;
   /* Panel surfaces lift a row a hair off the background without a hard edge. */
   --panel: rgba(233, 228, 222, 0.05);
   --panel-strong: rgba(233, 228, 222, 0.09);
   /* Interactive Lift: shadow that appears only on hover/focus, never at rest. */
   --lift: 0 2px 8px rgba(0, 0, 0, 0.28);
   /* Muted: secondary text (silver gray). Still ≥4.5:1 — never a washed-out gray. */
-  --muted: #A6A6A7;
+  --muted: #C6CABE;
   --hint: rgba(20, 85, 30, 0.5);
   --last: rgba(155, 199, 0, 0.41);
   --premove: rgba(20, 30, 200, 0.4);
@@ -31,15 +31,15 @@
   --promo-cancel-hover: rgba(255, 255, 255, 0.12);
   /* Light-theme values. Applied only by the explicit persisted .light class;
      an unclassified document stays on the product's dark-first default. */
-  --light-bg: #F5F1ED;
-  --light-fg: #242224;
+  --light-bg: #F9F6EF;
+  --light-fg: #232820;
   --light-ember: #b42318;
   --light-panel: rgba(36, 34, 36, 0.05);
   --light-panel-strong: rgba(36, 34, 36, 0.08);
-  --light-muted: #686466;
-  --light-accent: #83414B;
-  --light-accent-hover: #72373F;
-  --light-accent-active: #622D35;
+  --light-muted: #665D50;
+  --light-accent: #92351C;
+  --light-accent-hover: #782B18;
+  --light-accent-active: #632014;
   /* Review verdicts are semantic data, not interactive accents. Each hue has a
      dark- and light-surface value so its compact text stays at WCAG AA. */
   --review-brilliant: #a78bfa;
@@ -96,7 +96,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--fg);
-  font-family: 'Source Sans 3', system-ui, -apple-system, 'Segoe UI Variable', 'Segoe UI', Tahoma, sans-serif;
+  font-family: 'Manrope', system-ui, -apple-system, 'Segoe UI Variable', 'Segoe UI', Tahoma, sans-serif;
   font-size: 16px;
   line-height: 1.4;
   display: flex;
@@ -608,12 +608,6 @@ a.button.primary:active {
 }
 
 /* --- Theme toggle button --- */
-#theme-toggle {
-  font-size: 1.25rem;
-  line-height: 1;
-  padding: 4px 8px;
-}
-
 /* Section headings use the Title token (1.25rem/700) — the No-Hero Rule:
    nothing scales past this, so the board stays the largest element. */
 /* More space above a heading than below it, so it reads as belonging to what follows rather than
@@ -1565,6 +1559,37 @@ a.game-row:focus-visible {
   background: var(--panel);
 }
 .game-review-stat strong { font-feature-settings: 'tnum'; }
+#review-guide:not([hidden]) {
+  display:grid; gap:10px; margin:12px 0; grid-template-columns:minmax(0,1fr);
+  font-variant-numeric:tabular-nums;
+}
+.rg-scores,.rg-nav {display:flex;gap:5px}
+.rg-scores > div {flex:1;display:grid;gap:3px;padding:9px;background:var(--panel-strong);border-radius:10px}
+.rg-scores strong {font-size:1.35rem;direction:ltr;text-align:match-parent}
+#review-guide summary {font-size:.8rem;cursor:pointer}
+.rg-graph {position:relative;height:76px;border-radius:8px;overflow:hidden;background:#193a33;cursor:crosshair}
+.rg-graph svg {width:100%;height:100%;display:block}
+.rg-graph input {position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:crosshair}
+.rg-graph:focus-within {outline:3px solid var(--sel);outline-offset:3px}
+.rg-coach {border-inline-start:3px solid var(--sel);padding:8px 10px;background:var(--panel-strong);border-radius:6px;display:grid;gap:5px;overflow-wrap:anywhere}
+.rg-coach small,.rg-scores small {font-size:.78rem}
+.rg-nav .button {flex:1;min-width:0;padding:4px;min-height:40px;font-size:1.2rem}
+#game-review .game-review-stat[hidden], #review-guide [hidden] {display:none}
+#game-review-summary:not([hidden]) {grid-template-columns:1fr;gap:3px}
+#game-review-summary strong {white-space:pre}
+#game-review-moves [aria-current] {background:var(--panel-strong);box-shadow:inset 0 0 0 2px var(--sel)}
+@media (min-width: 860px) {
+  .game:has(#review-guide:not([hidden])) {grid-template-columns:minmax(320px,1fr) clamp(305px,31vw,390px)}
+}
+#game-review-moves {max-height:19rem;overflow-y:auto}
+#game-review-summary .game-review-stat {padding:5px 10px}
+.rg-coach details p {margin:.4rem 0}
+.rg-coach details div {font-weight:600;font-size:.85rem;line-height:1.7}
+#review-guide {scroll-margin-top:12px}
+.review-suggestion {
+  position:absolute;inset:0;width:100%;height:100%;pointer-events:none;
+  fill:#067454;stroke:#f9f3d7;stroke-width:3;stroke-linejoin:round;opacity:.9;
+}
 .game-review-move strong {
   white-space: nowrap;
 }

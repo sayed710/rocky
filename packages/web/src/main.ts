@@ -26,14 +26,6 @@ if (typeof document !== 'undefined') {
   // Bound once on document — survives bootstrap re-runs (which replace the
   // section contents but not these top-level listeners).
 
-  // Theme toggle.
-  document.addEventListener('click', (e) => {
-    const target = e.target;
-    if (target instanceof HTMLElement && target.closest('#theme-toggle')) {
-      lifecycle.getCurrentTheme()?.toggle();
-    }
-  });
-
   // SPA nav links (prevent full page reloads, re-run bootstrap for new route).
   document.addEventListener('click', (e) => {
     const target = e.target;

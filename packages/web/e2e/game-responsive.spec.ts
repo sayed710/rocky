@@ -1,3 +1,4 @@
+import { openSettings } from './open-settings.js';
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 
@@ -56,6 +57,7 @@ for (const locale of ['en', 'ar'] as const) {
         await expect(page.locator(`.cb-sq[data-square="${from}"]`)).toHaveAttribute('aria-label', `${from}, empty`);
         await expect(page.locator(`.cb-sq[data-square="${to}"]`)).not.toHaveAttribute('aria-label', `${to}, empty`);
       }
+      await openSettings(whitePage);
       await whitePage.locator('#locale-select').selectOption(locale);
       for (const theme of ['dark', 'light']) {
         await whitePage.evaluate((value) => {

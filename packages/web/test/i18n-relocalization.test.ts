@@ -446,7 +446,7 @@ describe('mount subscription, state preservation, dynamic relocalization, and di
       // 3. assert English UI + data
       const resultsEl = elements.get('search-results')!;
       const modeEl = elements.get('search-mode')!;
-      assert.ok(resultsEl.textContent.includes('Search Rookzen'));
+      assert.ok(resultsEl.textContent.includes('Search Morphy Chess'));
       assert.ok(modeEl.textContent.includes('Keyword'));
       assert.ok(modeEl.textContent.includes('Semantic (experimental)'));
 

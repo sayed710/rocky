@@ -133,6 +133,7 @@ function renderSeeksInternal(opts: RenderSeeksInternalOptions): void {
       dot.className = 'seek-dot';
       dot.setAttribute('aria-hidden', 'true');
       waiting.append(dot, i18n.t('lobby.waitingOpponent'));
+      if (seek.recipientHandle) waiting.append(' · @' + seek.recipientHandle);
       main.appendChild(waiting);
       row.appendChild(main);
 
@@ -181,6 +182,7 @@ function renderSeeksInternal(opts: RenderSeeksInternalOptions): void {
       main.appendChild(opponentEl);
 
       const detailParts: string[] = [];
+      if (seek.recipientHandle) detailParts.push(i18n.t('lobby.challengeForYou'));
       if (seek.color === 'white') {
         detailParts.push(i18n.t('lobby.playsWhite'));
       } else if (seek.color === 'black') {
@@ -214,6 +216,14 @@ function renderSeeksInternal(opts: RenderSeeksInternalOptions): void {
         : i18n.t('lobby.acceptSeek');
       acceptBtn.setAttribute('aria-label', acceptAria);
       row.appendChild(acceptBtn);
+      if (seek.recipientHandle) {
+        const decline = doc.createElement('button');
+        decline.type = 'button';
+        decline.className = 'seek-cancel button';
+        decline.dataset.seekId = seek.id;
+        decline.textContent = i18n.t('lobby.decline');
+        row.appendChild(decline);
+      }
     }
 
     container.appendChild(row);
@@ -269,6 +279,11 @@ export function mountLobby(deps: LobbyMountDependencies): MountedLobby {
   const seekListEl = doc.getElementById('seek-list');
   const filterHostEl = doc.getElementById('seek-filter');
   const createGameEl = doc.getElementById('create-game');
+  const quickPlay = doc.getElementById('quick-play');
+  function chooseTime(event: Event): void {
+    const button = event.target instanceof Element ? event.target.closest('button') : null;
+    if (button && routeActive) panel?.openPreset(button.value);
+  }
   const playBotMountEl = doc.getElementById('play-bot-mount');
   const errorEl = doc.getElementById('lobby-error');
 
@@ -513,6 +528,7 @@ export function mountLobby(deps: LobbyMountDependencies): MountedLobby {
     isAuthenticated,
     onDispose: () => {
       routeActive = false;
+      quickPlay?.removeEventListener('click', chooseTime);
       seekListEl?.removeEventListener('click', handleSeekAction);
       filterSelectEl?.removeEventListener('change', handleFilterChange);
       filterResetBtn?.removeEventListener('click', handleFilterReset);
@@ -574,6 +590,7 @@ export function mountLobby(deps: LobbyMountDependencies): MountedLobby {
     });
   }
 
+  quickPlay?.addEventListener('click', chooseTime);
   // Wire cancel/accept buttons (event delegation on the seek list).
   if (seekListEl) {
     seekListEl.addEventListener('click', handleSeekAction);
@@ -594,7 +611,9 @@ export function mountLobby(deps: LobbyMountDependencies): MountedLobby {
   /** Re-render cached seeks after auth restoration changes which rows belong to the viewer. */
   function onSessionChange(): void {
     if (routeActive) {
+      renderedSeeks = renderedSeeks.filter(s => !s.recipientHandle);
       renderCurrentSeeks();
+      void lobby.refresh();
     }
   }
 

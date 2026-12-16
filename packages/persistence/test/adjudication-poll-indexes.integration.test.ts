@@ -83,6 +83,7 @@ function findPlanNodes(
 
 test('baseline schema 0054 lacks ordered poll indexes and migration 0055 adds them', async () => {
   const baseline = migrationsThrough(54);
+  const underTest = migrationsThrough(55);
   try {
     await withTestDatabase(async ({ pool }) => {
       // 1. Migrate through version 54 (baseline)
@@ -102,8 +103,8 @@ test('baseline schema 0054 lacks ordered poll indexes and migration 0055 adds th
       assert.ok(baselineIndexes.includes('game_adjudications_one_active_idx'));
       assert.ok(baselineIndexes.includes('game_adjudications_one_current_stop_idx'));
 
-      // 2. Apply migration 0055 from the full migrations directory
-      await migrate(pool, MIGRATIONS_DIR);
+      // Isolate the 0054 -> 0055 transition even when newer migrations exist.
+      await migrate(pool, underTest.dir);
 
       const post55Indexes = await getIndexNames(pool);
       assert.ok(
@@ -124,6 +125,7 @@ test('baseline schema 0054 lacks ordered poll indexes and migration 0055 adds th
     });
   } finally {
     baseline.cleanup();
+    underTest.cleanup();
   }
 });
 

@@ -101,6 +101,8 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: {{ include "gambit.fullname" . }}-web
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "135"
   labels:
     {{- include "gambit.labels" . | nindent 4 }}
     app.kubernetes.io/component: web

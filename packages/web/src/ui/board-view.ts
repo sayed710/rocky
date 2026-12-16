@@ -112,6 +112,7 @@ export class BoardView {
   private readonly onResult: (result: ResolvedMove) => void;
   private readonly onFeedback: (feedback: MoveFeedback) => void;
   private orientation: Color;
+  private suggestion: string | null = null;
   private pieces = new Map<Square, Piece>();
 
   private dragFrom: Square | null = null;
@@ -191,6 +192,7 @@ export class BoardView {
 
   /** Set the position: updates both the rendered pieces and the interaction. */
   setPosition(fen: string): void {
+    this.suggestion=null;
     const nextPieces = parsePlacement(fen);
     const restorePromotionFocus = this.overlay !== null;
     this.closeOverlay();
@@ -204,6 +206,34 @@ export class BoardView {
   setLastMove(from: Square | null, to: Square | null): void {
     this.interaction.setLastMove(from, to);
     this.render();
+  }
+
+  /** The review suggestion belongs to this position and follows board flips. */
+  setReviewSuggestion(uci:string|null):void {
+    this.root.querySelector('.review-suggestion')?.remove();
+    this.suggestion=uci && /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(uci)?uci:null;
+    this.drawSuggestion();
+  }
+
+  private drawSuggestion():void {
+    if(!this.suggestion)return;
+    const uci=this.suggestion;
+    const flipped=this.orientation==='black';
+    const center=(v:number)=>50+100*(flipped?7-v:v);
+    const x=center(uci.charCodeAt(0)-97),y=center(8-Number(uci[1]));
+    const dx=center(uci.charCodeAt(2)-97)-x,dy=center(8-Number(uci[3]))-y;
+    const length=Math.hypot(dx,dy);
+    if(length<1)return;
+    const ns='http://www.w3.org/2000/svg';
+    const svg=this.root.ownerDocument.createElementNS(ns,'svg');
+    svg.setAttribute('viewBox','0 0 800 800');
+    svg.setAttribute('aria-hidden','true');
+    svg.setAttribute('class','review-suggestion');
+    const arrow=this.root.ownerDocument.createElementNS(ns,'path');
+    arrow.setAttribute('transform',`translate(${x} ${y}) rotate(${Math.atan2(dy,dx)*180/Math.PI})`);
+    arrow.setAttribute('d',`M18 -9 H${length-43} V-24 L${length-6} 0 L${length-43} 24 V9 H18 Z`);
+    svg.appendChild(arrow);
+    this.root.appendChild(svg);
   }
 
   /** Inform the interaction layer whose turn it is, enabling or disabling move input. */
@@ -733,6 +763,7 @@ export class BoardView {
     }
     // Preserve the overlay across re-renders.
     this.root.innerHTML = rowElements.join('');
+    this.drawSuggestion();
     if (this.overlay) this.root.appendChild(this.overlay);
     if (restoreSquareFocus) {
       this.root.querySelector<HTMLElement>(`[data-square="${this.focusedSquare}"]`)?.focus();

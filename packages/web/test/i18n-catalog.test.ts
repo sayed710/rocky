@@ -20,7 +20,7 @@ describe('i18n canonical English catalog', () => {
   });
 
   it('contains expected core shell keys matching visible English product', () => {
-    assert.equal(enMessages['shell.brand'], 'Rookzen');
+    assert.equal(enMessages['shell.brand'], 'Morphy Chess');
     assert.equal(enMessages['shell.skipBoard'], 'Skip to board');
     assert.equal(enMessages['nav.play'], 'Play');
     assert.equal(enMessages['nav.learn'], 'Learn');

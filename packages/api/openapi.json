@@ -999,6 +999,150 @@
         }
       }
     },
+    "/v1/me/collections/{kind}": {
+      "get": {
+        "summary": "Read private game favorites or saved practice lines",
+        "tags": [
+          "users"
+        ],
+        "operationId": "get_v1_me_collections_by_kind",
+        "responses": {
+          "200": {
+            "description": "Current revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerCollection"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "description": "stars or library",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "post": {
+        "summary": "Save a private collection if its revision still matches",
+        "tags": [
+          "users"
+        ],
+        "operationId": "post_v1_me_collections_by_kind",
+        "responses": {
+          "200": {
+            "description": "Saved revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerCollection"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stale revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "description": "stars or library",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "delta",
+            "in": "query",
+            "required": false,
+            "description": "Use 1 to return only submitted entries and the new revision.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlayerCollection"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/users/me": {
       "get": {
         "summary": "Get the authenticated account",
@@ -1208,6 +1352,16 @@
             "schema": {
               "type": "integer",
               "minimum": 1
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "description": "Return older games after this game ID, exclusive.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         ]
@@ -2511,7 +2665,7 @@
     },
     "/v1/seeks/{id}": {
       "delete": {
-        "summary": "Cancel a seek (owner or moderator)",
+        "summary": "Cancel or decline a seek (creator, recipient or moderator)",
         "tags": [
           "seeks"
         ],
@@ -2823,6 +2977,16 @@
               }
             }
           },
+          "202": {
+            "description": "Continue the review with the returned batch cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameReviewProgress"
+                }
+              }
+            }
+          },
           "400": {
             "description": "Bad request",
             "content": {
@@ -2853,8 +3017,18 @@
               }
             }
           },
+          "409": {
+            "description": "Invalid or expired review cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
-            "description": "The request carried a body, or the game uses an unsupported variant, has no moves, or exceeds the instant-review limit",
+            "description": "The request carried a body, or the game uses an unsupported variant, has no moves, or uses an invalid scope",
             "content": {
               "application/json": {
                 "schema": {
@@ -2897,6 +3071,28 @@
             "description": "Game id",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "batch",
+            "in": "query",
+            "required": false,
+            "description": "Use start, then the returned next value until HTTP 200",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "description": "Include both players or only the caller",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "mine",
+                "both"
+              ]
             }
           }
         ]
@@ -14194,6 +14390,65 @@
           }
         }
       },
+      "PlayerCollection": {
+        "type": "object",
+        "required": [
+          "revision",
+          "items"
+        ],
+        "properties": {
+          "removeNames": {
+            "type": "array",
+            "maxItems": 250,
+            "items": {
+              "type": "string",
+              "maxLength": 60
+            },
+            "description": "Library writes only. When present, merge supplied lines by name and remove listed previous names."
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "name",
+                    "positions",
+                    "cursor"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "maxLength": 60
+                    },
+                    "positions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "minItems": 1,
+                      "maxItems": 1501
+                    },
+                    "cursor": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
       "SeekView": {
         "type": "object",
         "required": [
@@ -14218,6 +14473,9 @@
           "creatorId": {
             "type": "string",
             "format": "uuid"
+          },
+          "recipientHandle": {
+            "type": "string"
           },
           "creatorHandle": {
             "type": [
@@ -15126,6 +15384,10 @@
           "timeControl"
         ],
         "properties": {
+          "opponent": {
+            "type": "string",
+            "minLength": 1
+          },
           "variant": {
             "type": "string",
             "enum": [
@@ -19337,6 +19599,27 @@
           }
         },
         "additionalProperties": false
+      },
+      "GameReviewProgress": {
+        "type": "object",
+        "required": [
+          "next",
+          "analyzed",
+          "total"
+        ],
+        "properties": {
+          "next": {
+            "type": "string"
+          },
+          "analyzed": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
       },
       "GameReviewResponse": {
         "oneOf": [
