@@ -5,6 +5,25 @@ import { combinations } from '../src/app/combinations.js';
 import { lessons } from '../src/app/lessons.js';
 import { edgeMate } from '../src/app/practice.js';
 
+test('a full device store warns and keeps attempts available for this session',async({page})=>{
+  await page.addInitScript(()=>{
+    const write=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(key,value){
+      if(key.endsWith('.attempts'))throw new DOMException('Full','QuotaExceededError');
+      write.call(this,key,value);
+    };
+  });
+  await page.goto('/');
+  await page.locator('[data-practice=tactics]').click();
+  const panel=page.locator('#training-panel');
+  for(const sq of ['f5','f4'])await panel.locator('[data-square='+sq+']').click();
+  await expect(panel).toContainText('only held in memory');
+  await page.keyboard.press('Escape');
+  await page.getByText('Puzzle history').click();
+  await expect(panel).toContainText('only held in memory');
+  await expect(panel).toContainText('Missed');
+});
+
 test('history replays missed combinations and assisted daily puzzles without granting streak credit',async({page})=>{
   await page.clock.setFixedTime(new Date('2026-03-12T12:00:00Z'));
   await page.goto('/');

@@ -22,7 +22,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
   let player:Player=null, timer:ReturnType<typeof setInterval>|undefined, generation=0;
   const key=(name:string)=>'morphy.practice.'+(player?.userId??'guest')+'.'+name;
   function read(k:string){try{return localStorage.getItem(key(k))??'';}catch{return '';}}
-  function save(k:string,v:string){try{localStorage.setItem(key(k),v);}catch{/* browser storage unavailable */}}
+  function save(k:string,v:string){try{localStorage.setItem(key(k),v);return true;}catch{return false;}}
   const syncError=()=>t('تعذّرت المزامنة. أعد فتح النافذة لتحميل أحدث نسخة.','Could not sync. Reopen to load the latest version.');
   // Keep pre-sync local data intact. Import once per device, never on subsequent reloads.
   async function collection<T>(kind:'library'|'stars',local:T[],id:(entry:T)=>string){
@@ -172,8 +172,12 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     }
   }
   type Attempt={at:number;seed:number;kind:'mate'|'combo';result:'solved'|'assisted'|'missed'};
+  let temporaryAttempts:Attempt[]|undefined;
+  const storageWarning=()=>t('تعذّر الحفظ على الجهاز. المحاولات الجديدة متاحة في الذاكرة مؤقتًا فقط.',
+    'Device storage unavailable. New attempts are only held in memory for now.');
   const historyLabel=()=>t('سجل الألغاز','Puzzle history');
   function attemptsLog():Attempt[]{
+    if(temporaryAttempts)return temporaryAttempts;
     try{
       const rows:unknown=JSON.parse(read('attempts'));
       if(!Array.isArray(rows))return [];
@@ -186,6 +190,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     open(historyLabel());
     dialog!.append(el('p',t('آخر ٥٠ محاولة على الجهاز ده','Last 50 attempts on this device')));
     const log=attemptsLog();
+    if(temporaryAttempts)dialog!.append(el('p',storageWarning()));
     if(!log.length)dialog!.append(el('p',t('لسه مفيش محاولات','No attempts yet')));
     for(const entry of log){
       const row=el('div','','practice-top');
@@ -213,7 +218,10 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
       const attempt:Attempt={at:Date.now(),kind:tactics?'combo':'mate',
         seed:tactics?combinations.indexOf(rounds[round]!):seed,
         result:success?(assisted?'assisted':'solved'):'missed'};
-      save('attempts',JSON.stringify([attempt,...attemptsLog().slice(0,49)]));
+      const rows=[attempt,...attemptsLog().slice(0,49)];
+      temporaryAttempts=save('attempts',JSON.stringify(rows))?undefined:rows;
+      warning.textContent=temporaryAttempts?storageWarning():'';
+      warning.hidden=!temporaryAttempts;
       if(!success)assisted=true;
     };
     let round=0, assisted=false;
@@ -225,6 +233,8 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     const note=el('strong'),summary=el('div'),feedback=el('div'),controls=el('div','','practice-controls');
     note.setAttribute('role','status');feedback.setAttribute('aria-live','polite');
     board.dir='ltr';side.append(note,summary,feedback,controls);layout.append(board,side);dialog!.append(layout);
+    const warning=el('small');
+    warning.hidden=true;warning.setAttribute('role','status');side.append(warning);
     let score=0,errors=0,ended=false,selected='',target='',flip=false;
     let prompt='',attempts=0;
     const vision=el('select'),orientation=el('select'),labels=el('input');
@@ -675,7 +685,13 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
       }
       if(line.length>1)practice('board',t('تدرّب على نقلة المحرّك','Practice the engine line'),line);
     },
-    session(p:Player){if(player?.userId!==p?.userId&&dialog.open)dialog.close();player=p;render();},
+    session(p:Player){
+      if(player?.userId!==p?.userId){
+        temporaryAttempts=undefined;
+        if(dialog.open)dialog.close();
+      }
+      player=p;render();
+    },
     dispose(){off();dialog.onclose=null;dialog.close();clear();hub.replaceChildren();},
   };
 }
