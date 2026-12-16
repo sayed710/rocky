@@ -35,16 +35,16 @@ for (const locale of ['en', 'ar'] as const) {
   test(`keyboard review selection targets the displayed FEN in ${locale} and clears on navigation`, async ({ page }) => {
     const analysisFens: string[] = [];
     await page.addInitScript(()=>{
-      let enabled=false;
-      const synth={
-        getVoices:()=>enabled?[{lang:'ar-EG',localService:true},{lang:'en-US',localService:true}]:
+      let phase=0;
+      const synth=Object.assign(new EventTarget(),{
+        getVoices:()=>phase===1?[]:phase===2?[{lang:'ar-EG',localService:true},{lang:'en-US',localService:true}]:
           [{lang:'ar-EG',localService:false},{lang:'en-US',localService:false}],
         speak:(u:SpeechSynthesisUtterance)=>{document.body.dataset.spoken=u.lang+' '+u.text;},
         cancel:()=>{delete document.body.dataset.spoken;},
-      };
+      });
       Object.defineProperty(window,'speechSynthesis',{value:synth});
       Object.defineProperty(window,'SpeechSynthesisUtterance',{value:class {constructor(public text:string){}}});
-      window.addEventListener('voiceschanged',()=>{enabled=true;});
+      window.addEventListener('voiceschanged',()=>{phase++;synth.dispatchEvent(new Event('voiceschanged'));});
     });
     const puzzleFens: string[] = [];
     const moveCommands: unknown[] = [];
@@ -123,6 +123,12 @@ for (const locale of ['en', 'ar'] as const) {
     await expect(page.locator('body')).not.toHaveAttribute('data-spoken');
     await page.evaluate(()=>window.dispatchEvent(new Event('voiceschanged')));
     await audio.click();
+    await expect(audio).toHaveText(locale==='ar'?'إلغاء':'Cancel');
+    await audio.press('ArrowLeft');
+    await audio.press('ArrowRight');
+    await expect(page.locator('body')).not.toHaveAttribute('data-spoken');
+    await audio.click();
+    await page.evaluate(()=>window.dispatchEvent(new Event('voiceschanged')));
     await expect(page.locator('body')).toHaveAttribute('data-spoken',new RegExp('^'+locale+'.*e5.*1\\.50'));
     await audio.press('ArrowLeft');
     await expect(page.locator('body')).not.toHaveAttribute('data-spoken');

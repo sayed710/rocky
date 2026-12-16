@@ -95,7 +95,9 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
   const audioStatus=el('small');
   const listen=t('Listen to explanation','اسمع الشرح');
   let active:SpeechSynthesisUtterance|undefined;
+  let cancelWait:(()=>void)|undefined;
   function silence(){
+    cancelWait?.();
     const playing=active;
     active=undefined;
     audio.textContent=audio.title=listen;
@@ -105,10 +107,28 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
   }
   const audio=button(listen,listen,()=>{
     stop();
-    if(active){silence();return;}
+    if(active||cancelWait){silence();return;}
+    readMove(true);
+  });
+  function readMove(wait:boolean){
     if(!speech||!win||current<0)return;
     const lang=ar?'ar':'en';
-    const voice=speech.getVoices().find(v=>v.localService&&v.lang.toLowerCase().split(/[-_]/)[0]===lang);
+    const voices=speech.getVoices();
+    if(wait&&!voices.length){
+      audioStatus.textContent=t('Loading voices…','جاري تحميل الأصوات…');
+      audio.textContent=audio.title=t('Cancel','إلغاء');
+      audio.setAttribute('aria-label',audio.title);
+      const retry=()=>{silence();readMove(false);};
+      const timeout=setTimeout(retry,3000);
+      speech.addEventListener('voiceschanged',retry);
+      cancelWait=()=>{
+        clearTimeout(timeout);
+        speech.removeEventListener('voiceschanged',retry);
+        cancelWait=undefined;
+      };
+      return;
+    }
+    const voice=voices.find(v=>v.localService&&v.lang.toLowerCase().split(/[-_]/)[0]===lang);
     if(!voice){
       audioStatus.textContent=t('No local English voice available. Check your device speech settings.',
         'مفيش صوت عربي محلي متاح. راجع إعدادات النطق على جهازك.');
@@ -131,7 +151,7 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
     audio.textContent=audio.title=t('Stop narration','أوقف الشرح الصوتي');
     audio.setAttribute('aria-label',audio.title);
     speech.speak(utterance);
-  });
+  }
   coach.append(audio,audioStatus);
   const start=button(t('Start review','ابدأ المراجعة'),t('Start review','ابدأ المراجعة'),()=>jump(0));
   start.classList.add('primary');
