@@ -90,6 +90,49 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
   variation.dir='ltr';
   insight.append(el('summary',t('Explain this move','اشرح النقلة')),reason,variation);
   coach.append(title,detail,evaluation,insight);
+  const win=doc.defaultView;
+  const speech=win?.speechSynthesis;
+  const audioStatus=el('small');
+  const listen=t('Listen to explanation','اسمع الشرح');
+  let active:SpeechSynthesisUtterance|undefined;
+  function silence(){
+    const playing=active;
+    active=undefined;
+    audio.textContent=audio.title=listen;
+    audio.setAttribute('aria-label',listen);
+    audioStatus.textContent='';
+    if(playing)speech?.cancel();
+  }
+  const audio=button(listen,listen,()=>{
+    stop();
+    if(active){silence();return;}
+    if(!speech||!win||current<0)return;
+    const lang=ar?'ar':'en';
+    const voice=speech.getVoices().find(v=>v.localService&&v.lang.toLowerCase().split(/[-_]/)[0]===lang);
+    if(!voice){
+      audioStatus.textContent=t('No local English voice available. Check your device speech settings.',
+        'مفيش صوت عربي محلي متاح. راجع إعدادات النطق على جهازك.');
+      return;
+    }
+    const m=moves[current]!;
+    const narration=[white(m)?t('White','الأبيض'):t('Black','الأسود'),m.san,
+      label(gameReviewAnnotation(m.classification).label),detail.textContent,reason.textContent];
+    const utterance=new win.SpeechSynthesisUtterance(narration.join('. ').replace(/[\u2066-\u2069]/g,''));
+    utterance.voice=voice;
+    utterance.lang=voice.lang;
+    utterance.onend=utterance.onerror=(event:SpeechSynthesisEvent)=>{
+      if(active!==utterance)return;
+      active=undefined;
+      silence();
+      if(event.type==='error')audioStatus.textContent=t('Playback failed. Try again.','تعذّر تشغيل الصوت. حاول تاني.');
+    };
+    active=utterance;
+    audioStatus.textContent='';
+    audio.textContent=audio.title=t('Stop narration','أوقف الشرح الصوتي');
+    audio.setAttribute('aria-label',audio.title);
+    speech.speak(utterance);
+  });
+  coach.append(audio,audioStatus);
   const start=button(t('Start review','ابدأ المراجعة'),t('Start review','ابدأ المراجعة'),()=>jump(0));
   start.classList.add('primary');
   const key=button('',t('Next critical move','النقلة الحرجة التالية'),()=>jump(moments.find(i=>i>current)??moments[0]!));
@@ -98,6 +141,7 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
   const first=button('⇤',t('First move','أول نقلة'),()=>jump(0));
   const previous=button('‹',t('Previous move','النقلة السابقة'),()=>jump(current-1));
   const play=button('▶',t('Play moves','تشغيل النقلات'),()=>{
+    silence();
     if(timer!==undefined){stop();return;}
     if(current<0||current===last)visit(0);
     if(current===last)return;
@@ -122,6 +166,8 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
     jump(Math.max(0,Math.min(last,Math.round(((e.clientX-rect.left)/rect.width*300-4)*last/292))));
   };
   function select(index:number){
+    silence();
+    audio.hidden=index<0||!speech||!win?.SpeechSynthesisUtterance;
     current=index;
     if(!advancing||index===last)stop();
     first.disabled=previous.disabled=index<=0;
@@ -165,7 +211,14 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
     evaluation.textContent=side+' · \u2066'+before.evalLabel+' → '+(after.kind==='terminal'?after.result:after.evalLabel)+'\u2069'+
       ' · \u2066'+(index+1)+' / '+moves.length+'\u2069';
   }
+  const navigate=(e:KeyboardEvent)=>{
+    if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.defaultPrevented||e.target===scrub)return;
+    if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return;
+    e.preventDefault();
+    jump(current+(e.key==='ArrowRight'?1:-1));
+  };
+  root.addEventListener('keydown',navigate);
   root.replaceChildren(scores,explanation,graph,coach,start,bar,key);
   root.hidden=false;select(-1);
-  return {select,dispose(){stop();root.replaceChildren();root.hidden=true;}};
+  return {select,dispose(){root.removeEventListener('keydown',navigate);silence();stop();root.replaceChildren();root.hidden=true;}};
 }

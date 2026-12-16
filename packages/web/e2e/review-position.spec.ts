@@ -34,6 +34,18 @@ const REVIEW: GameReviewResponse = {
 for (const locale of ['en', 'ar'] as const) {
   test(`keyboard review selection targets the displayed FEN in ${locale} and clears on navigation`, async ({ page }) => {
     const analysisFens: string[] = [];
+    await page.addInitScript(()=>{
+      let enabled=false;
+      const synth={
+        getVoices:()=>enabled?[{lang:'ar-EG',localService:true},{lang:'en-US',localService:true}]:
+          [{lang:'ar-EG',localService:false},{lang:'en-US',localService:false}],
+        speak:(u:SpeechSynthesisUtterance)=>{document.body.dataset.spoken=u.lang+' '+u.text;},
+        cancel:()=>{delete document.body.dataset.spoken;},
+      };
+      Object.defineProperty(window,'speechSynthesis',{value:synth});
+      Object.defineProperty(window,'SpeechSynthesisUtterance',{value:class {constructor(public text:string){}}});
+      window.addEventListener('voiceschanged',()=>{enabled=true;});
+    });
     const puzzleFens: string[] = [];
     const moveCommands: unknown[] = [];
     const interceptedHttpRequests: string[] = [];
@@ -105,6 +117,21 @@ for (const locale of ['en', 'ar'] as const) {
     await page.locator('#flip').click();
     await guide.locator('.rg-coach summary').click();
     await expect(guide.locator('.rg-coach p')).toContainText('1.50');
+    const audio=guide.locator('.rg-coach button');
+    await audio.click();
+    await expect(guide.locator('.rg-coach')).toContainText(locale==='ar'?'صوت عربي':'local English');
+    await expect(page.locator('body')).not.toHaveAttribute('data-spoken');
+    await page.evaluate(()=>window.dispatchEvent(new Event('voiceschanged')));
+    await audio.click();
+    await expect(page.locator('body')).toHaveAttribute('data-spoken',new RegExp('^'+locale+'.*e5.*1\\.50'));
+    await audio.press('ArrowLeft');
+    await expect(page.locator('body')).not.toHaveAttribute('data-spoken');
+    await expect(rows.first()).toHaveAttribute('aria-current','step');
+    await audio.press('ArrowRight');
+    await expect(guide.locator('.rg-coach')).toContainText('e5');
+    await audio.click();
+    await audio.click();
+    await expect(page.locator('body')).not.toHaveAttribute('data-spoken');
     await expect(rows.last()).toHaveAttribute('aria-current','step');
     await guide.locator('input').press('Home');
     await expect(rows.first()).toHaveAttribute('aria-current','step');
@@ -231,8 +258,11 @@ for (const locale of ['en', 'ar'] as const) {
     await rows.first().focus();
     await page.keyboard.press('Enter');
     // A real SPA route change disposes the private selection before another game mounts.
+    await audio.click();
+    await expect(page.locator('body')).toHaveAttribute('data-spoken');
     await page.locator('a[href="/"]').first().click();
     await expect(page).toHaveURL('/');
+    await expect(page.locator('body')).not.toHaveAttribute('data-spoken');
     await expect(page.locator('#game-review-moves button')).toHaveCount(0);
     await expect(page.locator('#analysis-results .panel-row')).toHaveCount(0);
     await page.evaluate(() => {
