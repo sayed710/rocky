@@ -557,7 +557,7 @@ test('Escaping branch: asserts closed capture children vs unresolved escaping ch
   assert.equal(canMate(escapingFen, 'w', 'standard'), true, 'Uncertainty bias awards timeout win');
 });
 
-test('Control 1 single-ply branch closure: cuts off at depth 0 (unknown), completes at depth 1 (impossible) [multi-ply proof is explicit remaining coverage gap]', () => {
+test('Control 1 single-ply branch closure: cuts off at depth 0 (unknown), completes at depth 1 (impossible)', () => {
   const c1Pos = Position.fromFen(MANDATORY_5_FENS[0]!.fen);
 
   // Depth 0: cuts off before child exploration
@@ -572,6 +572,35 @@ test('Control 1 single-ply branch closure: cuts off at depth 0 (unknown), comple
   assert.equal(res1, 'impossible', 'Depth 1 explores single legal child and proves impossible');
   assert.equal(c1.materialLeaves, 1, 'Exactly 1 material leaf recorded at child');
 });
+
+for (const variant of ['standard', 'chess960'] as const) {
+  for (const winner of ['b', 'w'] as const) {
+    test(`${variant}: forced two-ply stalemate prevents a ${winner} timeout win`, () => {
+      // The knights cover c7, d7 and d8. The only pawn advance checks the
+      // corner king, whose sole escape still protects the blocking knight.
+      const initial = 'knK5/8/1P2n3/8/8/8/8/8 w - - 0 1';
+      const fen = winner === 'b' ? initial : reflectColor(initial);
+      const line = winner === 'b' ? ['b6b7', 'a8a7'] : ['b3b2', 'a1a2'];
+      const root = Position.fromFen(fen, variant);
+      let pos = root;
+      for (const uci of line) {
+        assert.equal(isMaterialImpossible(pos, winner), false);
+        const moves = pos.legalMoves();
+        assert.deepEqual(moves.map(move => pos.toUci(move)), [uci]);
+        pos = pos.play(moves[0]!);
+      }
+      assert.equal(pos.isCheck(), false);
+      assert.equal(pos.legalMoves().length, 0);
+      assert.equal(proveMatingPossibilityWithCapacity(root, winner, 2, 512), 'unknown');
+      assert.equal(proveMatingPossibilityWithCapacity(root, winner, 3, 2), 'unknown');
+      const counters = createAdjudicationCounters();
+      assert.equal(proveMatingPossibilityWithCapacity(root, winner, 3, 3, counters), 'impossible');
+      assert.equal(counters.plays, 2);
+      assert.equal(counters.materialLeaves, 0);
+      assert.equal(canMate(fen, winner, variant), false);
+    });
+  }
+}
 
 // ============================================================================
 // Section G: Special Moves Solver Traversal (Natural Order)
