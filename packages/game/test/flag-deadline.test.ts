@@ -33,6 +33,24 @@ function create(tc: TimeControl, opts: { source?: 'seek'; variant?: Variant; fen
   return game;
 }
 
+for (const clock of [SUDDEN,FISCHER,DELAY]) {
+  test(`${clock.kind}: mate on halfmove 100 outranks the draw only before the deadline`, async () => {
+    const start = create(clock, { fen:'6k1/8/6K1/5Q2/8/8/8/8 b - - 98 1' });
+    const game = start.playMove('g8h8', T0+1000).game;
+    const deadline = game.flagDeadline;
+    assert.ok(deadline !== null);
+    const mate = game.playMove('f5f8',deadline-1).game.status;
+    assert.ok(mate.over);
+    assert.equal(mate.termination,'checkmate');
+    assert.equal(mate.winner,'w');
+    // Black only has a king. The expired move cannot be played or earn an increment.
+    const expected = [{ type:'GameEnded', at:deadline, termination:'insufficient_material', winner:null, result:'1/2-1/2' }];
+    assert.deepEqual(game.playMove('f5f8',deadline).events,expected);
+    assert.deepEqual(game.claimFlag(deadline).events,expected);
+    assert.deepEqual((await game.claimFlagAsync(deadline,async()=>{})).events,expected);
+  });
+}
+
 test('flagDeadline is the first instant hasFlagged holds, for every clock kind and remaining time', () => {
   let seed = 7;
   const rand = (n: number) => {

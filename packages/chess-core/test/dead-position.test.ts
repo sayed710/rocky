@@ -7,6 +7,25 @@ import {
 } from '../src';
 import { isFrozenDeadPosition } from '../src/dead-position';
 
+for (const variant of ['standard','chess960'] as const) {
+  test(`${variant}: 50-move boundary preserves mate, stalemate and resets`, () => {
+    const board='7k/8/6K1/5Q2/8/8/8/8';
+    const at99=Position.fromFen(board+' w - - 99 1',variant);
+    assert.deepEqual(at99.play('f5f8').status(),{over:true,reason:'checkmate',winner:'w'});
+    assert.deepEqual(at99.play('f5f7').status(),{over:true,reason:'stalemate'});
+    assert.deepEqual(at99.play('f5e5').status(),{over:true,reason:'fifty_move'});
+    assert.equal(Position.fromFen(board+' w - - 98 1',variant).play('f5e5').status().over,false);
+    for(const [fen,uci] of [
+      ['7k/8/6K1/5Q2/8/8/1P6/8 w - - 99 1','b2b3'],
+      ['7k/8/6K1/5Q2/8/8/2n5/8 w - - 99 1','f5c2'],
+    ] as const){
+      const after=Position.fromFen(fen,variant).play(uci);
+      assert.equal(after.status().over,false);
+      assert.equal(after.fen().split(' ')[4],'0');
+    }
+  });
+}
+
 /**
  * Reflect a FEN vertically (flip ranks 1..8) and swap piece colors (uppercase <-> lowercase)
  * and swap active color ('w' <-> 'b').
