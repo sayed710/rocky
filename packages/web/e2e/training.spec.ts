@@ -112,6 +112,7 @@ test('switch variations and keep both continuations when replaying a move',async
   for(let i=0;i<3;i++)await step('Back');
   const choices=panel.getByRole('group',{name:'Variations'});
   await choices.getByText('e5',{exact:true}).click();
+  await expect(panel.locator('[data-square=e5]')).toBeFocused();
   for(let i=0;i<3;i++)await step('Next');
   await expect(panel.locator('textarea')).toHaveValue(italian);
   for(let i=0;i<4;i++)await step('Back');

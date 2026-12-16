@@ -57,7 +57,7 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
     const name=side?t('White','الأبيض'):t('Black','الأسود');
     card.append(el('small',name+(side===(review.playerColor==='white')?t(' · You',' · أنت'):'')),
       el('strong',Math.round(clean/group.length*1000)/10+'%'),
-      el('small',t('Clean moves ','نقلات سليمة ')+clean+' / '+group.length));
+      el('small',t('Clean moves ','نقلات سليمة ')+'\u2066'+clean+' / '+group.length+'\u2069'));
     scores.append(card);
   }
   const explanation=el('details');

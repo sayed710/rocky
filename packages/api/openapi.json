@@ -1117,6 +1117,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "delta",
+            "in": "query",
+            "required": false,
+            "description": "Use 1 to return only submitted entries and the new revision.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
           }
         ],
         "requestBody": {

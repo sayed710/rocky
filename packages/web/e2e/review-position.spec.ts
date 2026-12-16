@@ -98,6 +98,11 @@ for (const locale of ['en', 'ar'] as const) {
     expect(Number(await marker.getAttribute('cy'))).toBeLessThan(40);
     await guide.getByRole('button',{name:locale==='ar'?'النقلة الحرجة التالية':'Next critical move'}).click();
     await expect(guide.locator('.rg-coach')).toContainText('e5');
+    const arrow=page.locator('#board .review-suggestion path');
+    await expect(arrow).toHaveAttribute('transform','translate(450 150) rotate(90)');
+    await page.locator('#flip').click();
+    await expect(arrow).toHaveAttribute('transform','translate(350 650) rotate(-90)');
+    await page.locator('#flip').click();
     await guide.locator('.rg-coach summary').click();
     await expect(guide.locator('.rg-coach p')).toContainText('1.50');
     await expect(rows.last()).toHaveAttribute('aria-current','step');
@@ -106,6 +111,7 @@ for (const locale of ['en', 'ar'] as const) {
     await guide.getByRole('button',{name:locale==='ar'?'تشغيل النقلات':'Play moves'}).click();
     await expect(rows.last()).toHaveAttribute('aria-current','step');
     await returnFinal.click();
+    await expect(arrow).toHaveCount(0);
     await expect(returnFinal).toBeHidden();
     await rows.first().focus();
     await page.keyboard.press('Enter');

@@ -36,6 +36,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     const write=async(items:T[])=>{
       check();
       if(kind==='library'){
+        if(items.length>250)throw new Error('library full');
         const keep=new Set(items.map(id));
         const existing=new Set(snapshot.items.map(id));
         const removeNames=snapshot.items.map(id).filter(name=>!keep.has(name));
@@ -44,8 +45,11 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
         // Import from oldest to newest so prepending preserves the display order.
         for(let i=0;i<Math.max(1,additions.length);i++){
           check();
-          snapshot=await api.users.collection<T>(kind,{revision:snapshot.revision,
-            items:additions.slice(i,i+1),removeNames:i===0?removeNames:[]});
+          const removed=i===0?removeNames:[];
+          const change=await api.users.collection<T>(kind,{revision:snapshot.revision,
+            items:additions.slice(i,i+1),removeNames:removed});
+          const replace=new Set([...removed,...change.items.map(id)]);
+          snapshot={revision:change.revision,items:[...change.items,...snapshot.items.filter(e=>!replace.has(id(e)))]};
         }
       }else snapshot=await api.users.collection(kind,{revision:snapshot.revision,items});
       check();
@@ -55,11 +59,11 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
       const extra=local.filter(item=>!keys.has(id(item)));
       if(extra.length){
         try{await write([...snapshot.items,...extra]);}
-        catch{check();return {items:snapshot.items,write,importFailed:true};}
+        catch{check();return {items:snapshot.items,write,importFailed:true,current:()=>snapshot.items};}
       }
       save(marker,'1');
     }
-    return {items:snapshot.items,write};
+    return {items:snapshot.items,write,current:()=>snapshot.items};
   }
   function clear(){
     generation++;clearInterval(timer);dialog!.replaceChildren();
@@ -209,6 +213,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
             line=line.slice(0,index+1).concat(continuation);
           }
           index++;selected='';feedback.textContent='';draw();
+          board.querySelector<HTMLElement>('[data-square="'+parent.toUci(move).slice(2,4)+'"]')?.focus({preventScroll:true});
         });
         option.setAttribute('aria-pressed',String(key===current));
         choices.append(option);
@@ -304,7 +309,14 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
           line=line.slice(0,index+1).concat(siblings?.get(after.fen())??[after]);
           siblings?.delete(after.fen());
         }
-        index++;feedback.textContent=state.over?state.reason:after.isCheck()?t('كش','Check'):'';
+        index++;feedback.textContent=state.over?({
+          checkmate:t('كش مات','Checkmate'),stalemate:t('تعادل بالخنق','Stalemate'),
+          insufficient_material:t('تعادل لعدم كفاية القطع','Insufficient material'),
+          fifty_move:t('تعادل بقاعدة الخمسين نقلة','Fifty-move draw'),
+          threefold:t('تعادل بتكرار الوضعية','Threefold repetition'),
+          variant_win:t('فوز','Win'),variant_draw:t('تعادل','Draw'),
+          dead_position:t('تعادل لاستحالة المات','Dead position'),
+        })[state.reason]:after.isCheck()?t('كش','Check'):'';
         draw();return;
       }
       if(state.over&&state.reason==='checkmate'){
@@ -475,7 +487,15 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
         entries.textContent=t('جارٍ التحميل…','Loading…');
         void collection('library',saved,item=>item.name).then(data=>{
           if(opened!==generation)return;
-          saved=data.items;write=data.write;storeLine.disabled=false;renderEntries();
+          saved=data.items;
+          write=async items=>{
+            try{await data.write(items);}
+            catch(error){
+              if(opened===generation){saved=data.current();renderEntries();}
+              throw error;
+            }
+          };
+          storeLine.disabled=false;renderEntries();
           if(data.importFailed)feedback.textContent=syncError();
           try{
             const guest:unknown=JSON.parse(localStorage.getItem('morphy.practice.guest.library')||'[]');

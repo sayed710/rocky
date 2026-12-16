@@ -148,26 +148,44 @@ export function createPgRepositories(
     events,
     reviewCheckpoints: {
       async claim(owner,cursor,lease) {
-        // Match the cursor as text so an invalid client value cannot cause a UUID cast failure.
-        await pool.query('DELETE FROM review_checkpoints WHERE expires_at <= now()');
-        const result=await pool.query<{progress:import('./game-review/service').GameReviewOutcome}>(
-          `UPDATE review_checkpoints SET lease_id=$3, leased_until=now()+interval '150 seconds'
-            WHERE owner_key=$1 AND ($2::text IS NULL OR cursor_id::text=$2)
-              AND expires_at>now() AND (leased_until IS NULL OR leased_until<=now())
-            RETURNING progress`,[owner,cursor,lease]);
-        return result.rows[0]?.progress??null;
+        // Reserve before charging. Only the short admission transaction holds
+        // the table lock. No engine work runs inside it.
+        const client=await pool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query('LOCK TABLE review_checkpoints IN SHARE ROW EXCLUSIVE MODE');
+          await client.query(`DELETE FROM review_checkpoints WHERE expires_at<=now()
+            AND (leased_until IS NULL OR leased_until<=now())`);
+          const claimed=await client.query<{progress:import('./game-review/service').GameReviewOutcome|null}>(
+            `UPDATE review_checkpoints SET lease_id=$3,leased_until=now()+interval '150 seconds',
+               expires_at=now()+interval '10 minutes'
+             WHERE owner_key=$1 AND ($2::text IS NULL OR cursor_id::text=$2)
+             AND (leased_until IS NULL OR leased_until<=now()) RETURNING progress`,[owner,cursor,lease]);
+          if(!claimed.rowCount){
+            if(cursor!==null || (await client.query('SELECT 1 FROM review_checkpoints WHERE owner_key=$1',[owner])).rowCount){
+              await client.query('ROLLBACK');
+              return 'busy';
+            }
+            const slot=await client.query(
+              `INSERT INTO review_checkpoints(owner_key,cursor_id,progress,expires_at,lease_id,leased_until)
+               SELECT $1,$2,'null'::jsonb,now()+interval '10 minutes',$2,now()+interval '150 seconds'
+               WHERE (SELECT count(*) FROM review_checkpoints)<128`,[owner,lease]);
+            if(!slot.rowCount){
+              await client.query('ROLLBACK');
+              return 'full';
+            }
+          }
+          await client.query('COMMIT');
+          return claimed.rows[0]?.progress??null;
+        }catch(error){
+          await client.query('ROLLBACK').catch(()=>{});
+          throw error;
+        }finally{client.release();}
       },
       async save(owner,lease,next,result) {
-        const args=[owner,next,JSON.stringify(result)];
-        const saved=lease===null
-          ? await pool.query(
-            `INSERT INTO review_checkpoints(owner_key,cursor_id,progress,expires_at)
-             SELECT $1,$2,$3,now()+interval '10 minutes'
-             WHERE (SELECT count(*) FROM review_checkpoints)<128
-             ON CONFLICT DO NOTHING`,args)
-          : await pool.query(
-            `UPDATE review_checkpoints SET cursor_id=$2,progress=$3,expires_at=now()+interval '10 minutes',
-               lease_id=NULL,leased_until=NULL WHERE owner_key=$1 AND lease_id=$4`,[...args,lease]);
+        const saved=await pool.query(
+          `UPDATE review_checkpoints SET cursor_id=$2,progress=$3,expires_at=now()+interval '10 minutes',
+             lease_id=NULL,leased_until=NULL WHERE owner_key=$1 AND lease_id=$4`,[owner,next,JSON.stringify(result),lease]);
         return saved.rowCount===1;
       },
       async release(owner,lease,complete) {

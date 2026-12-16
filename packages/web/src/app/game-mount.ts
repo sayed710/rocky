@@ -1639,7 +1639,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
       if (reviewTotal) {
         reviewTotal.hidden = false;
         const label = reviewedBoth ? i18n.t('game.review.everyone') : i18n.t('game.review.mine');
-        reviewTotal.textContent = label + ' ' + review.moves.length + ' / ' + (review.totalPlayerMoves ?? review.moves.length);
+        reviewTotal.textContent = label + ' \u2066' + review.moves.length + ' / ' + (review.totalPlayerMoves ?? review.moves.length)+'\u2069';
       }
     }
     if (gameReviewMovesEl) {
@@ -1683,6 +1683,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
           board.setPosition(move.fenBefore);
           board.setTurn(false);
           if (move.move.length >= 4) board.setLastMove(move.move.slice(0, 2), move.move.slice(2, 4));
+          if(guideEl)board.view.setReviewSuggestion(move.assessment.bestMove);
           if (statusEl) {
             renderInterpolatedText(statusEl, i18n.t('game.review.statusReviewing'), {
               san: move.san,
@@ -1724,7 +1725,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
       requestedBoth = bothSides?.checked === true;
       return deps.client.games.review(requestedGameId, signal, requestedBoth, (done, total) => {
       if (!signal.aborted && gameReviewNoteEl) {
-        gameReviewNoteEl.textContent = i18n.t('game.review.reviewingMoves') + ' ' + done + ' / ' + total;
+        gameReviewNoteEl.textContent = i18n.t('game.review.reviewingMoves') + ' \u2066' + done + ' / ' + total+'\u2069';
       }
       });
     },

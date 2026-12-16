@@ -224,6 +224,7 @@ function toSeek(r: SeekDbRow): SeekRow {
 
 const SESSION_COLS =
   'id, user_id, created_at, expires_at, revoked_at, rotated_from, last_seen_at, last_ip, last_user_agent, created_ip, created_user_agent';
+const SEEK_COLS = 'id, recipient_id, creator_id, variant, time_control, rated, color, min_rating, max_rating, created_at, game_id, accepted_at';
 const GAME_COLS =
   'id, variant, rated, speed, white_id, black_id, result, termination, ply_count, last_seq, started_at, ended_at';
 
@@ -689,7 +690,7 @@ export class PgSeeksRepository implements SeeksRepository {
     if (!isCanonicalUuid(id)) return null;
     const res = await this.pool.query<SeekDbRow>(
       `SELECT s.id, s.recipient_id, (SELECT handle FROM users WHERE id = s.recipient_id) AS recipient_handle, s.creator_id, u.handle AS creator_handle, s.variant, s.time_control, s.rated, s.color, s.min_rating, s.max_rating, s.created_at, s.game_id, s.accepted_at
-       FROM (SELECT * FROM seeks UNION ALL SELECT * FROM direct_seeks) s
+       FROM (SELECT ${SEEK_COLS} FROM seeks UNION ALL SELECT ${SEEK_COLS} FROM direct_seeks) s
        LEFT JOIN users u ON u.id = s.creator_id
        WHERE s.id = $1`,
       [id],
@@ -713,7 +714,7 @@ export class PgSeeksRepository implements SeeksRepository {
        FROM (
          (
            SELECT 0 AS result_kind, s.id, s.recipient_id, (SELECT handle FROM users WHERE id = s.recipient_id) AS recipient_handle, s.creator_id, u.handle AS creator_handle, s.variant, s.time_control, s.rated, s.color, s.min_rating, s.max_rating, s.created_at, s.game_id, s.accepted_at
-           FROM (SELECT * FROM seeks UNION ALL SELECT * FROM direct_seeks) s
+           FROM (SELECT ${SEEK_COLS} FROM seeks UNION ALL SELECT ${SEEK_COLS} FROM direct_seeks) s
            LEFT JOIN users u ON u.id = s.creator_id
            LEFT JOIN games g ON g.id = s.game_id
            WHERE s.creator_id = $2 AND s.game_id IS NOT NULL AND s.accepted_at > NOW() - interval '5 minutes' AND (g.id IS NULL OR g.ended_at IS NULL)
@@ -726,7 +727,7 @@ export class PgSeeksRepository implements SeeksRepository {
          UNION ALL
          (
            SELECT 1 AS result_kind, s.id, s.recipient_id, (SELECT handle FROM users WHERE id = s.recipient_id) AS recipient_handle, s.creator_id, u.handle AS creator_handle, s.variant, s.time_control, s.rated, s.color, s.min_rating, s.max_rating, s.created_at, s.game_id, s.accepted_at
-           FROM (SELECT * FROM seeks UNION ALL SELECT * FROM direct_seeks) s
+           FROM (SELECT ${SEEK_COLS} FROM seeks UNION ALL SELECT ${SEEK_COLS} FROM direct_seeks) s
            LEFT JOIN users u ON u.id = s.creator_id
            WHERE s.game_id IS NULL AND (s.recipient_id IS NULL OR s.creator_id = $2 OR s.recipient_id = $2) AND s.created_at > NOW() - $3::interval
            ORDER BY (s.recipient_id IS NOT NULL) DESC, s.created_at ASC, s.id ASC

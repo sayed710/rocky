@@ -943,7 +943,8 @@ export function buildRouter(deps: RouteDeps): Router {
   });
   router.post('/v1/me/collections/:kind', doc({
     summary:'Save a private collection if its revision still matches',tags:['users'],security:'bearer',
-    params:[pathParam('kind','stars or library')],requestSchema:'PlayerCollection',
+    params:[pathParam('kind','stars or library'),
+      {name:'delta',in:'query',required:false,description:'Use 1 to return only submitted entries and the new revision.',schema:{type:'string',enum:['1']}}],requestSchema:'PlayerCollection',
     responses:{200:['PlayerCollection','Saved revision'],409:['Error','Stale revision']},
   }), AUTHED, async ctx => {
     const {userId}=requireAuth(ctx);
@@ -961,6 +962,7 @@ export function buildRouter(deps: RouteDeps): Router {
       }else{
         const entry=strictObject(item,['name','positions','cursor']);
         const name=reqString(entry,'name',{trim:true,max:60});
+        entry['name']=name;
         const list=entry['positions'];
         if(!name||!Array.isArray(list)||!list.length||list.length>1501||
           list.some(f=>typeof f!=='string'||f.length>150||!/^[prnbqkPRNBQK1-8/]+ [wb] [KQkq-]+ [a-h36-]+ \d+ \d+$/.test(f))||
@@ -973,20 +975,24 @@ export function buildRouter(deps: RouteDeps): Router {
     // With removeNames present, only new lines cross the request size limit.
     // The final CAS still rejects changes made after the read below.
     const remove=body['removeNames'];
+    const changes=items.slice();
     if(remove!==undefined){
       if(kind!=='library'||!Array.isArray(remove)||remove.length>250||
           remove.some(n=>typeof n!=='string'||!n.trim()||n.length>60))
         throw HttpError.badRequest('invalid removal');
       const previous=await repos.users.readCollection(userId,kind);
       if(previous.revision!==revision)throw HttpError.conflict('collection changed');
-      const excluded=new Set([...remove,...keys]);
+      const excluded=new Set([...remove.map(n=>n.trim()),...keys]);
       for(const entry of previous.items){
-        if(!excluded.has((entry as {name:string}).name))items.push(entry);
+        const stored=entry as {name:string};
+        const name=stored.name.trim();
+        if(!excluded.has(name))items.push({...stored,name});
+        excluded.add(name);
       }
       if(items.length>250)throw HttpError.badRequest('library full');
     }
     if(!await repos.users.saveCollection(userId,kind,revision,items))throw HttpError.conflict('collection changed');
-    return json(200,{revision:revision+1,items},{'Cache-Control':'private, no-store'});
+    return json(200,{revision:revision+1,items:ctx.query.get('delta')==='1'?changes:items},{'Cache-Control':'private, no-store'});
   });
   router.get(
     '/v1/users/me',
