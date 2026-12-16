@@ -41,6 +41,7 @@ interface OnlineIndexApplication {
   file: string;
   checksum: string;
   migration: Extract<ParsedMigration, { kind: 'online-index' }>;
+  companion?: Extract<ParsedMigration, { kind: 'online-index' }>;
   existing?: AppliedRow;
 }
 
@@ -507,7 +508,8 @@ async function runMigrations(pool: Pool, dir: string): Promise<number> {
 
     const sql = readMigrationSql(dir, file);
     const checksum = migrationChecksum(sql);
-    const migration = parseMigration(sql);
+    const archive = file === '0060_game_archive_indexes.sql' ? archiveIndexPlan(sql) : undefined;
+    const migration = archive?.[0] ?? parseMigration(sql);
 
     const existing = byVersion.get(version);
     if (existing) {
@@ -527,7 +529,8 @@ async function runMigrations(pool: Pool, dir: string): Promise<number> {
 
     if (migration.kind === 'online-index') {
       try {
-        await applyOnlineIndex(pool, { version, file, checksum, migration, existing });
+        await applyOnlineIndex(pool, { version, file, checksum, migration, existing,
+          ...(archive ? {companion:archive[1]} : {}) });
         count += 1;
       } catch (err) {
         throw new MigrationError(`migration ${file} failed: ${(err as Error).message}`);
@@ -576,6 +579,22 @@ async function adoptCanonicalChecksum(
   ]);
 }
 
+// 0060 was already applied on local installations. Keep its file and ledger
+// checksum intact, but build both indexes online under one pending reservation.
+// Only this exact pair may use the compatibility path.
+export function archiveIndexPlan(sql:string) {
+  const statements=sql.split('\n').filter(line=>line.trim()&&!line.startsWith('--'));
+  const index=(seat:'white'|'black',offset:number)=>{
+    const name='games_'+seat+'_archive';
+    const expected='CREATE INDEX '+name+' ON games ('+seat+'_id, started_at DESC, id DESC);';
+    if(statements.length!==2||statements[offset]!==expected)throw new MigrationError('unexpected archive index definition');
+    const parsed=parseMigration('-- migrate:online-index '+name+'\n'+expected.replace('CREATE INDEX ','CREATE INDEX CONCURRENTLY '));
+    if(parsed.kind!=='online-index')throw new MigrationError('expected an online archive index');
+    return parsed;
+  };
+  return [index('white',0),index('black',1)] as const;
+}
+
 async function applyOnlineIndex(
   pool: Pool,
   application: OnlineIndexApplication,
@@ -583,8 +602,12 @@ async function applyOnlineIndex(
   const client = await pool.connect();
   try {
     const relation = await findRelation(client, application.migration.indexName);
+    const second = application.companion;
+    const other = second ? await findRelation(client,second.indexName) : undefined;
+    if(second && other && !application.existing)throw new Error(`relation ${second.indexName} already exists`);
     await reserveOnlineIndex(client, application, relation);
     await ensureValidOnlineIndex(client, application.migration, relation);
+    if(second)await ensureValidOnlineIndex(client,second,other);
     await completeOnlineIndex(client, application.version);
   } finally {
     client.release();

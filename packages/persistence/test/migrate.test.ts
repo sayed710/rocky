@@ -14,6 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  archiveIndexPlan,
   canonicalizeMigrationSql,
   migrationChecksum,
   migrationFiles,
@@ -23,6 +24,14 @@ import {
 } from '../src/pg/migrate';
 
 const MIGRATIONS_DIR = join(process.cwd(), 'migrations');
+test('archive migration preserves the original ledger input and builds both indexes concurrently',()=>{
+  const sql=readMigrationSql(MIGRATIONS_DIR,'0060_game_archive_indexes.sql');
+  const plan=archiveIndexPlan(sql);
+  assert.deepEqual(plan.map(entry=>entry.indexName),['games_white_archive','games_black_archive']);
+  for(const entry of plan)assert.match(entry.sql,/^CREATE INDEX CONCURRENTLY /);
+  assert.throws(()=>archiveIndexPlan(sql+'\nSELECT 1;'),/unexpected archive index/);
+  assert.throws(()=>archiveIndexPlan(sql.replace('white_id','black_id')),/unexpected archive index/);
+});
 const PENDING_JOIN_REQUESTS = '0023_community_pending_join_requests_index.sql';
 
 const LF_MIGRATION = 'CREATE TABLE example (id INTEGER);\nINSERT INTO example VALUES (1);\n';
