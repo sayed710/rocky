@@ -286,6 +286,7 @@ export function createHarness(options: HarnessOptions = {}): Promise<Harness> {
           }
 
           const gameId = ids.next();
+          const startedAt = new Date(clock.now());
 
           // Await creation (now durable/write-through) before seating the bot
           // or responding, so a join cannot race ahead of the persisted game.
@@ -302,6 +303,10 @@ export function createHarness(options: HarnessOptions = {}): Promise<Harness> {
             rated: false,
           });
 
+          await repos.games.start({
+            id: gameId, variant: 'standard', rated: false, speed: 'blitz',
+            whiteId, blackId, startedAt,
+          });
           if (blackId === bot.userId || whiteId === bot.userId) {
             bot.registerGame(
               gameId,
