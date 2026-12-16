@@ -980,9 +980,15 @@ export function buildRouter(deps: RouteDeps): Router {
       if(kind!=='library'||!Array.isArray(remove)||remove.length>250||
           remove.some(n=>typeof n!=='string'||!n.trim()||n.length>60))
         throw HttpError.badRequest('invalid removal');
+      const excluded=new Set([...remove.map(n=>n.trim()),...keys]);
+      if(ctx.query.get('delta')==='1' && repos.users.mergeLibrary){
+        const outcome=await repos.users.mergeLibrary(userId,revision,changes,[...excluded]);
+        if(outcome==='stale')throw HttpError.conflict('collection changed');
+        if(outcome==='full')throw HttpError.badRequest('library full');
+        return json(200,{revision:revision+1,items:changes},{'Cache-Control':'private, no-store'});
+      }
       const previous=await repos.users.readCollection(userId,kind);
       if(previous.revision!==revision)throw HttpError.conflict('collection changed');
-      const excluded=new Set([...remove.map(n=>n.trim()),...keys]);
       for(const entry of previous.items){
         const stored=entry as {name:string};
         const name=stored.name.trim();

@@ -109,6 +109,9 @@ for (const locale of ['en', 'ar'] as const) {
     await guide.locator('input').press('Home');
     await expect(rows.first()).toHaveAttribute('aria-current','step');
     await guide.getByRole('button',{name:locale==='ar'?'تشغيل النقلات':'Play moves'}).click();
+    await rows.first().click();
+    await expect(guide.getByRole('button',{name:locale==='ar'?'إيقاف مؤقت':'Pause'})).toHaveCount(0);
+    await guide.getByRole('button',{name:locale==='ar'?'تشغيل النقلات':'Play moves'}).click();
     await expect(rows.last()).toHaveAttribute('aria-current','step');
     await returnFinal.click();
     await expect(arrow).toHaveCount(0);

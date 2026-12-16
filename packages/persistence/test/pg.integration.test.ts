@@ -637,7 +637,14 @@ test('archive pagination breaks time ties and only accepts cursors from this pla
     await migrate(pool, join(process.cwd(),'migrations'));
     const games=new PgGamesRepository(pool);
     const user=uuidv7();
-    await new PgUsersRepository(pool).createWithPasswordAndRole({id:user,handle:'archiver'},'hash','user');
+    const users=new PgUsersRepository(pool);
+    await users.createWithPasswordAndRole({id:user,handle:'archiver'},'hash','user');
+    assert.equal(await users.mergeLibrary(user,0,[{name:' A '},{name:'B'}],[]),'saved');
+    assert.equal(await users.mergeLibrary(user,1,[{name:'A'}],['A']),'saved');
+    assert.equal(await users.mergeLibrary(user,1,[],['A']),'stale');
+    assert.deepEqual(await users.readCollection(user,'library'),{revision:2,items:[{name:'A'},{name:'B'}]});
+    assert.equal(await users.mergeLibrary(user,2,[],['B']),'saved');
+    assert.deepEqual(await users.readCollection(user,'library'),{revision:3,items:[{name:'A'}]});
     const ids=[uuidv7(),uuidv7(),uuidv7()].sort().reverse();
     await pool.query(`INSERT INTO games (id,variant,rated,speed,white_id,black_id,started_at)
       VALUES ($1,'standard',false,'blitz',$4,NULL,now()),

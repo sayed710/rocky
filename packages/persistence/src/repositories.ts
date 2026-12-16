@@ -41,6 +41,8 @@ export interface NewUser {
 export interface UsersRepository {
   readCollection(userId: string, kind: 'stars'|'library'): Promise<{revision:number; items:unknown[]}>;
   saveCollection(userId: string, kind: 'stars'|'library', revision:number, items:unknown[]): Promise<boolean>;
+  /** Apply line changes in storage without transferring the existing library. */
+  mergeLibrary?(userId:string,revision:number,changes:unknown[],excluded:string[]):Promise<'saved'|'full'|'stale'>;
   create(user: NewUser): Promise<UserRow>;
   /** Atomically create the user, password credential, and initial role. */
   createWithPasswordAndRole(user: NewUser, secretHash: string, role: Role): Promise<UserRow>;

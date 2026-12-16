@@ -47,6 +47,7 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
   const last=moves.length-1;
   let current=-1;
   let timer:ReturnType<typeof setInterval>|undefined;
+  let advancing=false;
   const moments=moves.flatMap((m,i)=>errors.has(m.classification)?[i]:[]);
   const scores=el('div','','rg-scores');
   for(const side of [true,false]){
@@ -101,7 +102,11 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
     if(current<0||current===last)visit(0);
     if(current===last)return;
     play.textContent='Ⅱ';play.setAttribute('aria-label',play.title=t('Pause','إيقاف مؤقت'));
-    timer=setInterval(()=>{if(!root.isConnected||current>=last)stop();else visit(current+1);},2200);
+    timer=setInterval(()=>{
+      if(!root.isConnected||current>=last){stop();return;}
+      advancing=true;
+      try{visit(current+1);}finally{advancing=false;}
+    },2200);
   });
   const next=button('›',t('Next move','النقلة التالية'),()=>jump(current+1));
   const end=button('⇥',t('Last move','آخر نقلة'),()=>jump(last));
@@ -118,7 +123,7 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
   };
   function select(index:number){
     current=index;
-    if(index<0||index===last)stop();
+    if(!advancing||index===last)stop();
     first.disabled=previous.disabled=index<=0;
     next.disabled=end.disabled=index===last;
     play.disabled=last===0;

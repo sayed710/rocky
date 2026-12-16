@@ -250,6 +250,33 @@ export class PgUsersRepository implements UsersRepository {
     return result.rows[0] ?? {revision:0,items:[]};
   }
 
+  async mergeLibrary(userId:string,revision:number,changes:unknown[],excluded:string[]):Promise<'saved'|'full'|'stale'>{
+    if(!revision)return await this.saveCollection(userId,'library',revision,changes)?'saved':'stale';
+    // Keep the existing JSON in PostgreSQL. Only the changed entries and the
+    // names they replace cross the connection. Recheck revision on the write.
+    const result=await this.pool.query<{status:'saved'|'full'|'stale'}>(
+      `WITH remaining AS (
+         SELECT DISTINCT ON (name) name, entry, ord
+         FROM player_collections c
+         CROSS JOIN LATERAL jsonb_array_elements(c.items) WITH ORDINALITY AS e(entry,ord)
+         CROSS JOIN LATERAL (SELECT btrim(entry->>'name') AS name) AS normalized
+         WHERE c.user_id=$1 AND c.kind='library' AND c.revision=$2
+           AND NOT (name=ANY($4::text[]))
+         ORDER BY name, ord
+       ), merged AS (
+         SELECT $3::jsonb || COALESCE(jsonb_agg(entry || jsonb_build_object('name',name) ORDER BY ord),'[]'::jsonb) AS items
+         FROM remaining
+       ), saved AS (
+         UPDATE player_collections c SET items=m.items,revision=c.revision+1
+         FROM merged m WHERE c.user_id=$1 AND c.kind='library' AND c.revision=$2
+           AND jsonb_array_length(m.items)<=250 RETURNING c.revision
+       )
+       SELECT CASE WHEN EXISTS (SELECT 1 FROM saved) THEN 'saved'
+          WHEN jsonb_array_length(items)>250 THEN 'full' ELSE 'stale' END AS status FROM merged`,
+      [userId,revision,JSON.stringify(changes),excluded]);
+    return result.rows[0]!.status;
+  }
+
   async saveCollection(userId:string, kind:'stars'|'library', revision:number, items:unknown[]) {
     const args = [userId,kind,JSON.stringify(items)];
     const result = revision === 0
