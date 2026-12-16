@@ -35,13 +35,31 @@ test('two players race on identical boards and get opposite results',async({brow
     }
     await a.click('#race-host');
     await expect(a.locator('#race-copy')).toBeVisible();
-    await b.fill('#race-code',await a.inputValue('#race-code'));
+    const code=await a.inputValue('#race-code');
+    await a.reload();
+    await a.locator('[data-practice=race]').click();
+    await a.fill('#race-code',randomUUID());
+    await a.click('#race-join');
+    await expect(a.locator('#training-panel [role=alert]')).toContainText('Race unavailable');
+    await a.reload();
+    await a.locator('[data-practice=race]').click();
+    await a.click('#race-resume');
+    await expect(a.locator('#race-code')).toHaveValue(code);
+    await b.fill('#race-code',code);
     await b.click('#race-join');
     expect(await play(a,true)).toBe(await play(b,false));
     for(let i=0;i<2;i++)await play(b,false);
     for(let i=0;i<3;i++)await play(a,false);
     await expect(a.locator('#race-status')).toHaveText('You won');
     await expect(b.locator('#race-status')).toHaveText('Opponent won');
+    await expect(a.locator('#race-code')).toBeEditable();
+    await expect(a.locator('#race-join')).toBeVisible();
+    await expect(b.locator('[id^=race-retry-]')).toHaveCount(3);
+    await a.click('#race-host');
+    await expect(a.locator('#race-copy')).toBeVisible();
+    expect(await a.inputValue('#race-code')).not.toBe(code);
+    await b.click('#race-retry-0');
+    await expect(b.locator('#training-title')).toHaveText('Mate in one');
   }finally{await a.close();await b.close();}
 });
 

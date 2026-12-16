@@ -2,7 +2,7 @@ import {randomInt, randomUUID} from 'node:crypto';
 import {Position} from '@chess-platform/core';
 import {HttpError} from './http/errors';
 
-type Seat={id:string; score:number; errors:number};
+type Seat={id:string; score:number; errors:number; missed?:number[]};
 export type Race={code:string; start:number; seed:number; expires:number; host:Seat; guest?:Seat};
 export interface RaceStore {
   create(race:Race,now:number):Promise<boolean>;
@@ -89,7 +89,8 @@ export function submitRace(row:Race,id:string,now:number,index:number,uci:string
   const move=pos.legalMoves().find(m=>pos.toUci(m)===uci);
   if(!move)throw HttpError.badRequest('Illegal move');
   const result=pos.play(move).status();
-  const next=result.over&&result.reason==='checkmate'?{...mine,score:mine.score+1}:{...mine,errors:mine.errors+1};
+  const next=result.over&&result.reason==='checkmate'?{...mine,score:mine.score+1}:
+    {...mine,errors:mine.errors+1,missed:[...(mine.missed??[]),index]};
   return row.host.id===id?{...row,host:next}:{...row,guest:next};
 }
 
@@ -98,6 +99,7 @@ export function raceView(row:Race,id:string,now:number){
   const phase=!other?'waiting':finished(row,now)?'finished':now<row.start?'countdown':'playing';
   const index=mine.score+mine.errors;
   return {code:row.code,phase,index,score:mine.score,errors:mine.errors,
+    missed:phase==='finished'?(mine.missed??[]).map(i=>puzzle(row.seed,i).fen()):[],
     rivalScore:other?.score??0,rivalErrors:other?.errors??0,
     remainingMs:Math.max(0,(phase==='waiting'?row.expires:phase==='countdown'?row.start:
       phase==='finished'?now:row.start+duration)-now),

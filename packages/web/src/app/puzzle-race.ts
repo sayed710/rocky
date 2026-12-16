@@ -3,7 +3,7 @@ import type {GambitClient,RaceState} from '../api/client.js';
 import {parsePlacement} from '../core/position.js';
 
 export function mountPuzzleRace(root:HTMLElement,api:GambitClient,t:(ar:string,en:string)=>string,
-  saved:string,remember:(code:string)=>void){
+  saved:string,remember:(code:string)=>void,retry:(fen:string)=>void){
   const doc=root.ownerDocument;
   const el=<K extends keyof HTMLElementTagNameMap>(tag:K,label='',cls='')=>{
     const node=doc.createElement(tag);node.textContent=label;node.className=cls;return node;
@@ -28,7 +28,7 @@ export function mountPuzzleRace(root:HTMLElement,api:GambitClient,t:(ar:string,e
     }
     request(()=>api.users.joinRace(code));
   });
-  const resume=button(t('ارجع لآخر سباق','Resume last race'),'race-resume',()=>request(()=>api.users.readRace(saved)));
+  const resume=button(t('ارجع لآخر سباق','Resume last race'),'race-resume',()=>request(()=>api.users.readRace(saved),'resume'));
   resume.hidden=!saved;
   const copy=button(t('انسخ الرمز','Copy code'),'race-copy',async()=>{
     try{await navigator.clipboard.writeText(input.value);copy.textContent=t('تم النسخ','Copied');}
@@ -44,19 +44,25 @@ export function mountPuzzleRace(root:HTMLElement,api:GambitClient,t:(ar:string,e
   let timer:ReturnType<typeof setTimeout>|undefined;
   function schedule(delay:number){
     clearTimeout(timer);
-    timer=setTimeout(()=>{if(current&&!closed)request(()=>api.users.readRace(current!.code),true);},delay);
+    timer=setTimeout(()=>{if(current&&!closed)request(()=>api.users.readRace(current!.code),'poll');},delay);
   }
-  async function request(load:()=>Promise<RaceState>,poll=false){
+  function showLobby(){
+    current=undefined;
+    host.hidden=join.hidden=input.hidden=input.readOnly=false;
+    resume.hidden=!saved;copy.hidden=true;input.value='';
+    copy.textContent=t('انسخ الرمز','Copy code');
+  }
+  async function request(load:()=>Promise<RaceState>,kind:'manual'|'resume'|'poll'='manual'){
     if(closed||sending)return;
     const token=++seq;
     clearTimeout(timer);
-    sending=!poll;
+    sending=kind!=='poll';
     host.disabled=join.disabled=resume.disabled=sending;
     try{
       const state=await load();
       if(closed||seq!==token)return;
       error.textContent='';
-      if(!current)remember(state.code);
+      if(!current){saved=state.code;remember(saved);}
       const changed=current?.fen!==state.fen||current.index!==state.index;
       current=state;
       const waiting=state.phase==='waiting',done=state.phase==='finished';
@@ -77,16 +83,25 @@ export function mountPuzzleRace(root:HTMLElement,api:GambitClient,t:(ar:string,e
         if(state.fen){draw(state);layout.append(board);}
         layout.append(side);
       }
-      if(!done)schedule(state.phase==='countdown'?Math.min(1000,state.remainingMs+30):1000);
+      for(const old of side.querySelectorAll('button'))old.remove();
+      if(done){
+        state.missed?.forEach((fen,i)=>side.append(button(
+          t('راجع الخطأ رقم ','Retry mistake ')+(i+1),'race-retry-'+i,()=>retry(fen))));
+        showLobby();
+      }else{
+        schedule(state.phase==='countdown'?Math.min(1000,state.remainingMs+30):1000);
+      }
     }catch(e){
       if(closed||seq!==token)return;
       const expired=e instanceof Error&&'status' in e&&e.status===404;
       if(current&&!expired){
         error.textContent=t('بنحدّث حالة السباق…','Refreshing the race…');schedule(2000);
       }else{
-        if(expired)remember('');
+        if(expired&&(kind==='resume'||current?.code===saved)){
+          saved='';remember('');resume.hidden=true;
+        }
         error.textContent=t('السباق غير متاح. راجع الرمز أو ارجع لسباقك الحالي.','Race unavailable. Check the code or resume your active race.');
-        if(current){layout.replaceChildren();status.textContent='';copy.hidden=input.hidden=true;host.hidden=false;current=undefined;}
+        if(current){layout.replaceChildren();status.textContent='';showLobby();}
       }
     }finally{
       if(seq===token){sending=false;host.disabled=join.disabled=resume.disabled=false;}

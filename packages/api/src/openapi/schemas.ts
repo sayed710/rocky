@@ -244,6 +244,7 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
     type:'object',required:['code','phase','index','score','errors','rivalScore','rivalErrors','remainingMs','fen'],
     properties:{
       code:{type:'string',format:'uuid'},phase:{type:'string',enum:['waiting','countdown','playing','finished']},
+      missed:{type:'array',maxItems:3,items:{type:'string'}},
       index:{type:'integer'},score:{type:'integer'},errors:{type:'integer'},rivalScore:{type:'integer'},
       rivalErrors:{type:'integer'},remainingMs:{type:'integer'},fen:{type:'string'},
     },

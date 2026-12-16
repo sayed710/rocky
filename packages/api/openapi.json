@@ -14914,6 +14914,13 @@
               "finished"
             ]
           },
+          "missed": {
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+              "type": "string"
+            }
+          },
           "index": {
             "type": "integer"
           },

@@ -594,6 +594,7 @@ export class AuthApi {
 }
 
 export interface RaceState {
+  missed?:string[];
   code:string; phase:'waiting'|'countdown'|'playing'|'finished'; fen:string;
   index:number; score:number; errors:number; rivalScore:number; rivalErrors:number; remainingMs:number;
 }

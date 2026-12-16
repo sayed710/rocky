@@ -676,7 +676,14 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
       const race=button(title,()=>{
         if(!player)return;
         open(title);
-        disposeRace=mountPuzzleRace(dialog!,api,t,read('race'),code=>save('race',code));
+        disposeRace=mountPuzzleRace(dialog!,api,t,read('race'),code=>save('race',code),fen=>{
+          const pos=Position.fromFen(fen);
+          const mate=pos.legalMoves().find(m=>{
+            const s=pos.play(m).status();
+            return s.over&&s.reason==='checkmate';
+          });
+          if(mate)practice('board',t('كش مات في نقلة','Mate in one'),[pos,pos.play(mate)]);
+        });
       });
       race.dataset.practice='race';grid.append(race);
     }
