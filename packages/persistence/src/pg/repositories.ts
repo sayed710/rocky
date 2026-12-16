@@ -649,15 +649,30 @@ export class PgGamesRepository implements GamesRepository {
     return res.rows[0] ? toGame(res.rows[0]) : null;
   }
 
-  async recentForUser(userId: string, limit: number, before?: string): Promise<GameSummaryRow[]> {
+  async recordForUser(userId: string, opponentId?: string) {
+    const res = await this.pool.query<{wins:string;draws:string;losses:string}>(
+      `SELECT
+         count(*) FILTER (WHERE (white_id=$1 AND result='1-0') OR (black_id=$1 AND result='0-1')) AS wins,
+         count(*) FILTER (WHERE result='1/2-1/2') AS draws,
+         count(*) FILTER (WHERE (white_id=$1 AND result='0-1') OR (black_id=$1 AND result='1-0')) AS losses
+       FROM games WHERE (white_id=$1 AND ($2::uuid IS NULL OR black_id=$2))
+                      OR (black_id=$1 AND ($2::uuid IS NULL OR white_id=$2))`,
+      [userId, opponentId ?? null],
+    );
+    const row = res.rows[0]!;
+    return {wins:Number(row.wins),draws:Number(row.draws),losses:Number(row.losses)};
+  }
+
+  async recentForUser(userId: string, limit: number, before?: string, opponentId?: string): Promise<GameSummaryRow[]> {
     const res = await this.pool.query<GameDbRow>(
       `SELECT ${GAME_COLS} FROM games
-       WHERE (white_id = $1 OR black_id = $1)
+       WHERE ((white_id=$1 AND ($4::uuid IS NULL OR black_id=$4))
+           OR (black_id=$1 AND ($4::uuid IS NULL OR white_id=$4)))
          AND ($3::uuid IS NULL OR (started_at, id) < (
            SELECT started_at, id FROM games WHERE id = $3 AND (white_id = $1 OR black_id = $1)
          ))
        ORDER BY started_at DESC, id DESC LIMIT $2`,
-      [userId, limit, before ?? null],
+      [userId, limit, before ?? null, opponentId ?? null],
     );
     return res.rows.map(toGame);
   }

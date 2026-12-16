@@ -243,6 +243,11 @@ test('game summaries and per-user history are served', async () => {
     assert.equal(history.status, 200);
     assert.equal(history.body.length, 1);
     assert.equal(history.body[0].id, 'game-1');
+    assert.equal(history.body[0].opponentHandle, 'black');
+    const record = await h.json('GET', '/v1/users/black/record?opponent=white');
+    assert.deepEqual(record.body, { wins: 0, draws: 0, losses: 1 });
+    assert.equal((await h.json('GET', '/v1/users/black/record?opponent=nobody')).status, 404);
+    assert.deepEqual((await h.json('GET', '/v1/users/white/games?opponent=white')).body, []);
 
     const missing = await h.json('GET', '/v1/games/does-not-exist');
     assert.equal(missing.status, 404);

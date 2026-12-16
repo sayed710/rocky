@@ -334,7 +334,8 @@ export interface GameFinish {
  */
 export interface GamesRepository {
   findById(id: string): Promise<GameSummaryRow | null>;
-  recentForUser(userId: string, limit: number, before?: string): Promise<GameSummaryRow[]>;
+  recentForUser(userId: string, limit: number, before?: string, opponentId?: string): Promise<GameSummaryRow[]>;
+  recordForUser(userId: string, opponentId?: string): Promise<{wins:number; draws:number; losses:number}>;
 }
 
 // --- Seeks / lobby ---------------------------------------------------------

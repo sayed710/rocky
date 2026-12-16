@@ -659,6 +659,15 @@ test('archive pagination breaks time ties and only accepts cursors from this pla
     assert.deepEqual((await games.recentForUser(user,2)).map(g=>g.id),ids.slice(0,2));
     assert.deepEqual((await games.recentForUser(user,2,ids[1])).map(g=>g.id),ids.slice(2));
     assert.deepEqual(await games.recentForUser(user,2,'ffffffff-ffff-4fff-8fff-ffffffffffff'),[]);
+    const opponent=uuidv7();
+    await users.createWithPasswordAndRole({id:opponent,handle:'opponent'},'hash','user');
+    await pool.query(`UPDATE games SET black_id=$1,result='1-0' WHERE id=$2`,[opponent,ids[0]]);
+    await pool.query(`UPDATE games SET white_id=$1,result='1/2-1/2' WHERE id=$2`,[opponent,ids[1]]);
+    await pool.query(`UPDATE games SET result='0-1' WHERE id=$1`,[ids[2]]);
+    assert.deepEqual(await games.recordForUser(user),{wins:1,draws:1,losses:1});
+    assert.deepEqual(await games.recordForUser(user,opponent),{wins:1,draws:1,losses:0});
+    assert.deepEqual(await games.recordForUser(opponent,user),{wins:0,draws:1,losses:1});
+    assert.deepEqual((await games.recentForUser(user,2,ids[0],opponent)).map(g=>g.id),[ids[1]]);
   },isolated);
 });
 

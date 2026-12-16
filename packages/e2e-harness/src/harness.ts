@@ -69,6 +69,7 @@ import {
 } from '@chess-platform/api';
 import {
   GameAuthority,
+  gamesEndedChannel,
   InMemoryPubSub,
   RealtimeGateway,
   type PubSub,
@@ -171,6 +172,22 @@ export function createHarness(options: HarnessOptions = {}): Promise<Harness> {
   // Match production wiring: API acceptance and the realtime authority share
   // one durable event log, so a newly matched game can hydrate on first join.
   const authority = new GameAuthority(pubsub, () => clock.now(), repos.events);
+  // The in-memory harness has no PostgreSQL projector. Derive the same
+  // completed archive row from the committed events after a live game ends.
+  const stopArchive = pubsub.subscribe(gamesEndedChannel(), msg => {
+    if (msg.t !== 'ended') return;
+    void repos.events.load(msg.gameId).then(events => {
+      const end = events.at(-1);
+      if (end?.event.type !== 'GameEnded') return;
+      return repos.games.finish(msg.gameId, {
+        result: end.event.result,
+        termination: end.event.termination,
+        endedAt: new Date(end.event.at),
+        lastSeq: end.seq,
+        plyCount: events.filter(e => e.event.type === 'MovePlayed').length,
+      });
+    });
+  });
 
   // --- Tournament Realtime Bridge ---
   const ids = uuidv7Generator;
@@ -719,6 +736,7 @@ export function createHarness(options: HarnessOptions = {}): Promise<Harness> {
         deps,
         close: async () => {
           bot.stop();
+          stopArchive();
           reporter.stop();
           await Promise.all([
             new Promise<void>((resolveClose) => {

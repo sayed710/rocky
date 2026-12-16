@@ -145,6 +145,16 @@ test('atomic matching flow: Player A creates a seek, Player B accepts', async ({
     const archive = page1.getByText('Archive & favorites');
     await archive.click();
     const panel = page1.locator('#training-panel');
+    await expect(panel.locator('a')).toContainText(handle2);
+    const opponent = panel.getByLabel('Exact opponent handle');
+    await opponent.fill('missing-' + suffix);
+    await opponent.press('Enter');
+    await expect(panel.getByText('Player not found')).toBeVisible();
+    await opponent.fill(handle2);
+    await opponent.press('Enter');
+    await expect(panel.locator('a')).toHaveAttribute('href',gamePath);
+    await expect(panel).toContainText('Against '+handle2+' · '+(creatorMovesFirst?'1 wins · 0 draws · 0 losses':'0 wins · 0 draws · 1 losses'));
+    await panel.getByText('Show all').click();
     await expect(panel.locator('[aria-pressed=false]')).toHaveCount(1);
     await panel.locator('[aria-pressed=false]').click();
     await expect(panel.locator('[aria-pressed=true]')).toHaveCount(1);

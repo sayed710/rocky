@@ -76,26 +76,36 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     header.append(heading,button(t('إغلاق','Close'),()=>dialog!.close()));
     dialog!.append(header);dialog!.showModal();
   }
-  async function history(){
+  async function history(opponent=''){
     if(!player)return;
     open(t('أرشيف المباريات','Game archive'));
     const token=generation;
     const status=el('p',t('جارٍ التحميل…','Loading…'));
-    dialog!.append(status);
+    const lookup=el('form','','practice-top');
+    const name=el('input');
+    name.placeholder=t('اسم الخصم بالكامل','Exact opponent handle');
+    name.setAttribute('aria-label',name.placeholder);
+    name.value=opponent;
+    const submit=el('button',t('بحث','Search'),'button');submit.type='submit';
+    lookup.onsubmit=e=>{e.preventDefault();void history(name.value.trim());};
+    lookup.append(name,submit);
+    if(opponent)lookup.append(button(t('عرض الكل','Show all'),()=>void history()));
+    const record=el('p');
+    dialog!.append(lookup,record,status);
     try{
       const handle=player.handle,pageSize=50;
-      const [first,favorites]=await Promise.all([api.users.games(handle,{limit:pageSize+1}),
+      const [first,totals,favorites]=await Promise.all([api.users.games(handle,{limit:pageSize+1,opponent}),
+        api.users.record(handle,opponent).catch(()=>null),
         collection('stars',read('stars').split(',').filter(Boolean),s=>s).catch(()=>null)]);
       if(token!==generation||!player)return;
       const id=player.userId;
       const games=first.slice(0,pageSize);
-      const summarize=()=>{
-      const done=games.filter(g=>g.result && ['1-0','0-1','1/2-1/2'].includes(g.result));
-      const wins=done.filter(g=>(g.whiteId===id&&g.result==='1-0')||(g.blackId===id&&g.result==='0-1')).length;
-      const draws=done.filter(g=>g.result==='1/2-1/2').length;
-      const losses=done.length-wins-draws;
-      status.textContent=t('المباريات المحمّلة ','Games loaded ')+games.length+' · '+wins+t(' فوز',' wins')+' · '+draws+t(' تعادل',' draws')+' · '+losses+t(' خسارة',' losses');
-      };
+      if(totals){
+        const {wins,draws,losses}=totals;
+        record.textContent=(opponent?t('ضد ','Against ')+opponent:t('كل المباريات المكتملة','All completed games'))+
+          ' · '+wins+t(' فوز',' wins')+' · '+draws+t(' تعادل',' draws')+' · '+losses+t(' خسارة',' losses');
+      }else record.textContent=t('تعذّر تحميل الإجمالي','Totals unavailable');
+      const summarize=()=>{status.textContent=t('المباريات المحمّلة ','Games loaded ')+games.length;};
       summarize();
       if(!favorites||favorites.importFailed)dialog!.append(el('p',syncError()));
       const starred=new Set(favorites?.items);
@@ -109,7 +119,9 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
         list.replaceChildren();
         for(const g of games){
           if(filter.selectedIndex===1&&!starred.has(g.id)||filter.selectedIndex>1&&filter.value!==g.speed)continue;
-          const label=[g.startedAt.slice(0,10),g.speed,g.variant,g.result??'…'].join(' · ');
+          const other=g.whiteId===id?g.blackId:g.whiteId;
+          const label=[g.opponentHandle??(other?t('لاعب','Player'):t('الحاسوب','Computer')),
+            g.startedAt.slice(0,10),g.speed,g.variant,g.result??'…'].join(' · ');
           if(!label.toLowerCase().includes(search.value.trim().toLowerCase()))continue;
           const row=el('div','','practice-top');
           const link=el('a',label);link.href='/game/'+encodeURIComponent(g.id);link.dir='ltr';
@@ -139,7 +151,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
         if(!before||more.disabled)return;
         more.disabled=true;
         try{
-          const next=await api.users.games(handle,{limit:pageSize+1,before});
+          const next=await api.users.games(handle,{limit:pageSize+1,before,opponent});
           if(token!==generation)return;
           const speeds=new Set(games.map(g=>g.speed));
           for(const game of next.slice(0,pageSize)){
@@ -153,7 +165,11 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
       });
       more.hidden=first.length<=pageSize;
       filter.onchange=draw;search.oninput=draw;dialog!.append(search,filter,list,more);draw();
-    }catch{if(token===generation)status.textContent=t('تعذّر تحميل الأرشيف','Could not load archive');}
+    }catch(error){
+      if(token!==generation)return;
+      status.textContent=opponent&&error instanceof Error&&'status' in error&&error.status===404?
+        t('لا يوجد لاعب بهذا الاسم','Player not found'):t('تعذّر تحميل الأرشيف','Could not load archive');
+    }
   }
   function practice(mode:string,label:string,reviewLine?:Position[]){
     open(label);
