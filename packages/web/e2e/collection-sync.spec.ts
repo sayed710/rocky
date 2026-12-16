@@ -1,8 +1,49 @@
 import { test, expect, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { verifyTestUser } from './verify-test-user.js';
+import {Position} from '@chess-platform/core';
 
 test.skip(!process.env['GAMBIT_E2E_BACKEND'],'requires running backend');
+
+test('two players race on identical boards and get opposite results',async({browser})=>{
+  const a=await browser.newPage(),b=await browser.newPage();
+  async function play(p:Page,mate:boolean){
+    const board=p.locator('#training-panel .practice-board');
+    await expect(board).toBeVisible({timeout:15000});
+    const fen=(await board.getAttribute('data-fen'))!;
+    const pos=Position.fromFen(fen);
+    const move=pos.legalMoves().find(m=>{
+      const s=pos.play(m).status();
+      return (s.over&&s.reason==='checkmate')===mate;
+    });
+    const uci=pos.toUci(move!);
+    for(const sq of [uci.slice(0,2),uci.slice(2)])await board.locator('[data-square="'+sq+'"]').click();
+    await expect(p.locator('#training-panel [data-fen="'+fen+'"]')).toHaveCount(0);
+    return fen;
+  }
+  try{
+    for(const p of [a,b]){
+      const handle='Race'+randomUUID().slice(0,8);
+      const registration=await p.request.post('/v1/auth/register',{data:{
+        handle,password:randomUUID()+'Z!',email:handle+'@example.test',
+      }});
+      expect(registration.ok()).toBeTruthy();
+      const auth=await registration.json();
+      await p.addInitScript(user=>localStorage.setItem('gambit-session',JSON.stringify(user)),{handle,userId:auth.user.id});
+      await p.goto('/');
+      await p.locator('[data-practice=race]').click();
+    }
+    await a.click('#race-host');
+    await expect(a.locator('#race-copy')).toBeVisible();
+    await b.fill('#race-code',await a.inputValue('#race-code'));
+    await b.click('#race-join');
+    expect(await play(a,true)).toBe(await play(b,false));
+    for(let i=0;i<2;i++)await play(b,false);
+    for(let i=0;i<3;i++)await play(a,false);
+    await expect(a.locator('#race-status')).toHaveText('You won');
+    await expect(b.locator('#race-status')).toHaveText('Opponent won');
+  }finally{await a.close();await b.close();}
+});
 
 test('archive keeps filters and reaches the oldest game beyond the first fifty',async({page})=>{
   const handle='Archive'+randomUUID().slice(0,8);

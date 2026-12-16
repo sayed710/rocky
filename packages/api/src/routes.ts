@@ -32,6 +32,7 @@ import { parseRole, parseSeekColor, parseSpeed, parseTimeControl, parseUuid, par
 import { BOT_ACCOUNTS, botAccountByLevel } from './bot/catalogue';
 import { LiveGameAssistanceGuard } from './fair-play/live-game-assistance-guard';
 import { HttpError } from './http/errors';
+import {createRace,joinRace,memoryRaces,raceView,submitRace} from './puzzle-race';
 import { json, noContent } from './http/context';
 import type { Handler, HandlerResult, RequestContext } from './http/context';
 import { Router } from './http/router';
@@ -933,6 +934,54 @@ export function buildRouter(deps: RouteDeps): Router {
     if (kind !== 'stars' && kind !== 'library') throw HttpError.notFound('unknown collection');
     return kind;
   }
+  const races=repos.races??memoryRaces();
+  const raceHeaders={'Cache-Control':'private, no-store'};
+  const raceCode=(code:string)=>{
+    if(!UUID_PATTERN.test(code))throw HttpError.badRequest('Invalid invitation');
+    return code.toLowerCase();
+  };
+  router.post('/v1/puzzle-races',doc({
+    summary:'Create a private puzzle race',tags:['games'],security:'bearer',
+    responses:{200:['PuzzleRace','Invite'],409:['Error','Already hosting']},
+  }),AUTHED,async ctx=>{
+    const {userId}=requireAuth(ctx);
+    const race=await createRace(races,userId,clock.now());
+    return json(200,raceView(race,userId,clock.now()),raceHeaders);
+  });
+  router.get('/v1/puzzle-races/:code',doc({
+    summary:'Read your puzzle race',tags:['games'],security:'bearer',
+    params:[pathParam('code','Invite code')],responses:{200:['PuzzleRace','Score and current puzzle']},
+  }),AUTHED,async ctx=>{
+    const {userId}=requireAuth(ctx);
+    const row=await races.get(raceCode(ctx.params['code']!));
+    if(!row)throw HttpError.notFound('No available race');
+    return json(200,raceView(row,userId,clock.now()),raceHeaders);
+  });
+  router.post('/v1/puzzle-races/:code/join',doc({
+    summary:'Join a private puzzle race',tags:['games'],security:'bearer',
+    params:[pathParam('code','Invite code')],responses:{200:['PuzzleRace','Player admitted']},
+  }),AUTHED,async ctx=>{
+    const {userId}=requireAuth(ctx);
+    const code=raceCode(ctx.params['code']!);
+    const invite=await races.get(code);
+    if(!invite||invite.expires<=clock.now()||invite.host.id===userId||
+      await checkSocialRepo().isBlockedBetween(invite.host.id,userId))throw HttpError.notFound('No available race');
+    const row=await races.update(code,r=>joinRace(r,userId,clock.now()));
+    return json(200,raceView(row,userId,clock.now()),raceHeaders);
+  });
+  router.post('/v1/puzzle-races/:code/move',doc({
+    summary:'Submit a race solution once',tags:['games'],security:'bearer',
+    params:[pathParam('code','Invite code')],requestSchema:'PuzzleRaceMove',
+    responses:{200:['PuzzleRace','Updated score'],409:['Error','Race or puzzle changed']},
+  }),AUTHED,async ctx=>{
+    const {userId}=requireAuth(ctx);
+    const body=strictObject(ctx.body,['index','move']);
+    const index=optInt(body,'index',{min:0,max:2147483646});
+    const move=reqString(body,'move');
+    if(index===undefined||!/^([a-h][1-8]){2}$/.test(move))throw HttpError.badRequest('Invalid answer');
+    const row=await races.update(raceCode(ctx.params['code']!),r=>submitRace(r,userId,clock.now(),index,move));
+    return json(200,raceView(row,userId,clock.now()),raceHeaders);
+  });
   router.get('/v1/me/collections/:kind', doc({
     summary:'Read private game favorites or saved practice lines', tags:['users'], security:'bearer',
     params:[pathParam('kind','stars or library')], responses:{200:['PlayerCollection','Current revision']},

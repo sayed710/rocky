@@ -999,6 +999,253 @@
         }
       }
     },
+    "/v1/puzzle-races": {
+      "post": {
+        "summary": "Create a private puzzle race",
+        "tags": [
+          "games"
+        ],
+        "operationId": "post_v1_puzzle_races",
+        "responses": {
+          "200": {
+            "description": "Invite",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PuzzleRace"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already hosting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/puzzle-races/{code}": {
+      "get": {
+        "summary": "Read your puzzle race",
+        "tags": [
+          "games"
+        ],
+        "operationId": "get_v1_puzzle_races_by_code",
+        "responses": {
+          "200": {
+            "description": "Score and current puzzle",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PuzzleRace"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "description": "Invite code",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/puzzle-races/{code}/join": {
+      "post": {
+        "summary": "Join a private puzzle race",
+        "tags": [
+          "games"
+        ],
+        "operationId": "post_v1_puzzle_races_by_code_join",
+        "responses": {
+          "200": {
+            "description": "Player admitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PuzzleRace"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "description": "Invite code",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/puzzle-races/{code}/move": {
+      "post": {
+        "summary": "Submit a race solution once",
+        "tags": [
+          "games"
+        ],
+        "operationId": "post_v1_puzzle_races_by_code_move",
+        "responses": {
+          "200": {
+            "description": "Updated score",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PuzzleRace"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Race or puzzle changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "description": "Invite code",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PuzzleRaceMove"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/me/collections/{kind}": {
       "get": {
         "summary": "Read private game favorites or saved practice lines",
@@ -14619,6 +14866,74 @@
               "null"
             ],
             "format": "date-time"
+          }
+        }
+      },
+      "PuzzleRaceMove": {
+        "type": "object",
+        "required": [
+          "index",
+          "move"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "index": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "move": {
+            "type": "string",
+            "pattern": "^([a-h][1-8]){2}$"
+          }
+        }
+      },
+      "PuzzleRace": {
+        "type": "object",
+        "required": [
+          "code",
+          "phase",
+          "index",
+          "score",
+          "errors",
+          "rivalScore",
+          "rivalErrors",
+          "remainingMs",
+          "fen"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "phase": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "countdown",
+              "playing",
+              "finished"
+            ]
+          },
+          "index": {
+            "type": "integer"
+          },
+          "score": {
+            "type": "integer"
+          },
+          "errors": {
+            "type": "integer"
+          },
+          "rivalScore": {
+            "type": "integer"
+          },
+          "rivalErrors": {
+            "type": "integer"
+          },
+          "remainingMs": {
+            "type": "integer"
+          },
+          "fen": {
+            "type": "string"
           }
         }
       },
