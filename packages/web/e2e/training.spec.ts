@@ -3,6 +3,61 @@ import { Position } from '@chess-platform/core';
 import { openSettings } from './open-settings.js';
 import { combinations } from '../src/app/combinations.js';
 import { lessons } from '../src/app/lessons.js';
+import { edgeMate } from '../src/app/practice.js';
+
+test('a full device store warns and keeps attempts available for this session',async({page})=>{
+  await page.addInitScript(()=>{
+    const write=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(key,value){
+      if(key.endsWith('.attempts'))throw new DOMException('Full','QuotaExceededError');
+      write.call(this,key,value);
+    };
+  });
+  await page.goto('/');
+  await page.locator('[data-practice=tactics]').click();
+  const panel=page.locator('#training-panel');
+  for(const sq of ['f5','f4'])await panel.locator('[data-square='+sq+']').click();
+  await expect(panel).toContainText('only held in memory');
+  await page.keyboard.press('Escape');
+  await page.getByText('Puzzle history').click();
+  await expect(panel).toContainText('only held in memory');
+  await expect(panel).toContainText('Missed');
+});
+
+test('history replays missed combinations and assisted daily puzzles without granting streak credit',async({page})=>{
+  await page.clock.setFixedTime(new Date('2026-03-12T12:00:00Z'));
+  await page.goto('/');
+  const panel=page.locator('#training-panel');
+  const play=async(uci:string)=>{
+    for(const sq of [uci.slice(0,2),uci.slice(2,4)])await panel.locator('[data-square='+sq+']').click();
+  };
+  await page.locator('[data-practice=tactics]').click();
+  await play('f5f4');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-practice=daily]').click();
+  const position=edgeMate(Math.imul(Date.UTC(2026,2,12)/86400000,2654435761)>>>0);
+  const move=position.legalMoves().find(m=>{const s=position.play(m).status();return s.over&&s.reason==='checkmate';})!;
+  const mate=position.toUci(move);
+  await panel.getByText('Hint').click();
+  await panel.locator('.selected').click();
+  await play(mate);
+  await expect(panel).toContainText('Daily puzzle solved');
+  await page.reload();
+  await page.getByText('Puzzle history').click();
+  await expect(panel).toContainText('Missed');
+  await expect(panel).toContainText('Assisted');
+  await panel.getByText('Retry').first().click();
+  await play(mate);
+  await expect(panel).toContainText('Checkmate');
+  await panel.getByText('Puzzle history').click();
+  await expect(panel).toContainText('Solved');
+  await panel.getByText('Retry').last().click();
+  await play('f5c8');await play('c8b7');
+  await expect(panel).toContainText('Checkmate');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-practice=daily]').click();
+  await expect(panel).toContainText('Day streak 1');
+});
 
 test('vision drill alternates destinations, hides labels and keeps settings on restart',async({page})=>{
   await page.goto('/');
