@@ -163,6 +163,31 @@ for (const [fen, move] of [
   });
 }
 
+test('forced stalemate ends play before a flag can be claimed, including resumed games', async () => {
+  const created = Game.create({ gameId: 'forced-stalemate', timeControl: SUDDEN,
+    initialFen: 'knK5/8/1P2n3/8/8/8/8/8 w - - 0 1', players: { white: 'w', black: 'b' }, at: T0 });
+  const draw = { type: 'GameEnded', result: '1/2-1/2', termination: 'insufficient_material', winner: null };
+  assert.deepEqual(created.events[1], { ...draw, at: T0 });
+  assert.equal(created.game.flagDeadline, null);
+  const before = create(SUDDEN, { fen: 'knK5/8/1P6/6n1/8/8/8/8 b - - 0 1' });
+  const reached = before.playMove('g5e6', T0 + 200);
+  assert.deepEqual(reached.events[1], { ...draw, at: T0 + 200 });
+  const legacy = before.withEvents([reached.events[0]!]);
+  const at = T0 + 60_200;
+  assert.equal(legacy.flagDeadline, at);
+  assert.deepEqual(legacy.claimFlag(at).events, [{ ...draw, at }]);
+  assert.deepEqual((await legacy.claimFlagAsync(at, async () => {})).events, [{ ...draw, at }]);
+  const resumed = Game.fromEvents([created.event]);
+  assert.equal(resumed.status.over, false);
+  assert.deepEqual(resumed.playMove('b6b7', T0 + 200).events, [{ ...draw, at: T0 + 200 }]);
+});
+
+test('an alternative king escape prevents a premature stalemate draw', () => {
+  const game = create(SUDDEN, { fen: 'knK5/8/1P6/6n1/8/8/8/8 w - - 0 1' });
+  assert.equal(game.status.over, false);
+  assert.equal(game.playMove('c8c7', T0 + 200).game.status.over, false);
+});
+
 test('taking the last rook seals the wall and stops the clock on the capture', () => {
   const start = create(SUDDEN, { fen: '2b1k3/8/8/1p1p1p1p/1r1P1P1P/P7/8/2B1K3 w - - 0 1' });
   const { game, events } = start.playMove('a3b4', T0 + 200);
