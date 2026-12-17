@@ -239,8 +239,23 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   let gameOver = false;
   let gameRouteActive = true;
   const focusButton = doc.getElementById('focus-game');
+  const blindfoldButton = doc.getElementById('blindfold-game');
+  let blindfold = false;
+  const renderBlindfold = (): void => {
+    if (!blindfoldButton) return;
+    blindfoldButton.hidden = !gameRouteActive || gameOver;
+    if (blindfoldButton.hidden) blindfold = false;
+    blindfoldButton.setAttribute('aria-pressed', String(blindfold));
+    blindfoldButton.textContent = i18n.t(blindfold ? 'game.blindfold.exit' : 'game.blindfold.enter');
+  };
+  const toggleBlindfold = (): void => {
+    blindfold = !blindfold;
+    renderBlindfold();
+  };
+  blindfoldButton?.addEventListener('click', toggleBlindfold);
   let focused = false;
   const renderFocus = (): void => {
+    renderBlindfold();
     if (!focusButton) return;
     if (!gameRouteActive || gameOver) focused = false;
     focusButton.hidden = !gameRouteActive || gameOver;
@@ -1937,6 +1952,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
       guide=undefined;
       gameRouteActive = false;
       focusButton?.removeEventListener('click', toggleFocus);
+      blindfoldButton?.removeEventListener('click', toggleBlindfold);
       renderFocus();
       refreshReturnFinalVisibility();
       connectivityTarget?.removeEventListener('offline', onOffline);

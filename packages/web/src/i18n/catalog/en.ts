@@ -33,6 +33,8 @@ export const enMessages = {
   'shell.themeToggle.toLight': 'Switch to light theme',
   'shell.themeToggle.toDark': 'Switch to dark theme',
   'game.focus.enter': 'Focus mode',
+  'game.blindfold.enter': 'Blindfold practice',
+  'game.blindfold.exit': 'Show pieces',
   'game.focus.exit': 'Exit focus mode',
   'shell.flipBoard': 'Flip',
   'shell.flipBoardAria': 'Flip board',

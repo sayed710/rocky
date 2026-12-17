@@ -71,13 +71,22 @@ test.describe('Game actions flow', () => {
       await expect(page1.locator('#board [data-square=e2] .cb-piece')).toBeVisible();
       await page1.getByRole('button',{name:'Stop drawing'}).click();
       // White plays e4
+      const blindfold=page1.getByRole('button',{name:'Blindfold practice'});
+      await blindfold.click();
+      await expect(page1.locator('#board .cb-piece:visible')).toHaveCount(0);
+      await expect(page2.locator('#board .cb-piece:visible')).toHaveCount(32);
       await page1.locator('[data-square="e2"]').click();
+      await expect.poll(()=>page1.locator('#board [data-square=e4]').evaluate(el=>getComputedStyle(el,'::after').display)).toBe('none');
       await expect(page1.locator('#board [data-mark=e2e4]')).toHaveCount(1);
       await page1.locator('[data-square="e4"]').click();
       await expect(status2).toHaveText(/your move/i, { timeout: 10_000 });
       await expect(page1.locator('#board [data-mark]')).toHaveCount(0);
 
       // White leaves a live confirmation open while Black ends the game.
+      await expect(page1.locator('#board .cb-piece:visible')).toHaveCount(0);
+      await page1.getByRole('button',{name:'Show pieces'}).click();
+      await expect(page1.locator('#board [data-square=e4] .cb-piece')).toBeVisible();
+      await blindfold.click();
       await page1.getByRole('button',{name:'Focus mode',exact:true}).click();
       await expect(page1.locator('#auth-status')).toBeHidden();
       await page1.click('#action-resign');
@@ -96,6 +105,8 @@ test.describe('Game actions flow', () => {
       // The terminal view removes live actions while retaining the authoritative result.
       await expect(page1.locator('#game-actions')).toBeHidden();
       await expect(page1.locator('#focus-game')).toBeHidden();
+      await expect(page1.locator('#blindfold-game')).toBeHidden();
+      await expect(page1.locator('#board .cb-piece:visible')).toHaveCount(32);
       await expect(page1.locator('#auth-status')).toBeVisible();
       await expect(page2.locator('#game-actions')).toBeHidden();
       await expect(page1.locator('#confirm-resign')).toBeHidden();

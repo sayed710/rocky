@@ -28,6 +28,8 @@ export const arMessages = {
   "shell.themeToggle.toLight": "التبديل إلى المظهر الفاتح",
   "shell.themeToggle.toDark": "التبديل إلى المظهر الداكن",
   "game.focus.enter": "وضع التركيز",
+  "game.blindfold.enter": "اللعب من الذاكرة",
+  "game.blindfold.exit": "إظهار القطع",
   "game.focus.exit": "إنهاء التركيز",
   "shell.flipBoard": "قلب الرقعة",
   "shell.flipBoardAria": "قلب الرقعة",
