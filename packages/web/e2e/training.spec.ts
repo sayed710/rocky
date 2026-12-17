@@ -24,6 +24,47 @@ test('a full device store warns and keeps attempts available for this session',a
   await expect(panel).toContainText('Missed');
 });
 
+test('calendar keeps the selected UTC day through restart and midnight',async({page})=>{
+  const now=new Date('2026-03-01T23:59:00Z');
+  const day=Math.floor(now.getTime()/86400000);
+  await page.clock.setFixedTime(now);
+  await page.setViewportSize({width:390,height:800});
+  await page.goto('/');
+  await page.locator('[data-practice=daily]').click();
+  const panel=page.locator('#training-panel');
+  const cell=(n:number)=>panel.locator('[data-day="'+n+'"]');
+  async function solve(n:number){
+    const pos=edgeMate(Math.imul(n,2654435761)>>>0);
+    const mate=pos.legalMoves().find(m=>{const s=pos.play(m).status();return s.over&&s.reason==='checkmate';})!;
+    const uci=pos.toUci(mate);
+    for(const sq of [uci.slice(0,2),uci.slice(2)])await panel.locator('[data-square='+sq+']').click();
+  }
+  await expect(cell(day+1)).toBeDisabled();
+  await panel.getByRole('button',{name:'Previous',exact:true}).click();
+  await cell(day-1).click();
+  await panel.getByText('Restart',{exact:true}).click();
+  await expect(cell(day-1)).toHaveAttribute('aria-pressed','true');
+  await solve(day-1);
+  await expect(panel).toContainText('Past puzzle solved');
+  await expect(panel).toContainText('Day streak 0');
+  await panel.getByRole('button',{name:'Today',exact:true}).click();
+  await page.clock.setFixedTime(new Date('2026-03-02T00:01:00Z'));
+  await solve(day);
+  await expect(panel).toContainText('Past puzzle solved');
+  await expect(panel).toContainText('Day streak 0');
+  await panel.getByRole('button',{name:'Today',exact:true}).click();
+  await solve(day+1);
+  await expect(panel).toContainText('Day streak 1');
+  await page.reload();
+  await page.locator('[data-practice=daily]').click();
+  await expect(cell(day)).toContainText('✓');
+  await expect(cell(day+1)).toContainText('✓');
+  await page.clock.setFixedTime(new Date('2026-03-03T00:01:00Z'));
+  await panel.getByRole('button',{name:'Today',exact:true}).click();
+  await expect(cell(day+2)).toHaveAttribute('aria-pressed','true');
+  expect(await panel.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1);
+});
+
 test('history replays missed combinations and assisted daily puzzles without granting streak credit',async({page})=>{
   await page.clock.setFixedTime(new Date('2026-03-12T12:00:00Z'));
   await page.goto('/');

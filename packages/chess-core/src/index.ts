@@ -36,6 +36,7 @@ export {
   generateLegalMoves,
   applyMove,
 } from './movegen';
+export { edgeMate, dailySeed } from './edge-mate';
 export { Position, IllegalMoveError, HORDE_FEN, RACING_KINGS_FEN } from './position';
 export { isFrozenDeadPosition } from './dead-position';
 export { repetitionKey } from './repetition';

@@ -244,6 +244,17 @@ async function rollback(client: PoolClient): Promise<void> {
 export class PgUsersRepository implements UsersRepository {
   constructor(private readonly pool: Pool) {}
 
+  async dailyHistory(userId:string){
+    const result=await this.pool.query<{day:number;onTime:boolean}>(
+      'SELECT puzzle_day AS day, on_time AS "onTime" FROM daily_puzzles WHERE user_id=$1 ORDER BY puzzle_day DESC',[userId]);
+    return result.rows;
+  }
+
+  async solveDaily(userId:string,day:number,onTime:boolean){
+    await this.pool.query('INSERT INTO daily_puzzles(user_id,puzzle_day,on_time) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING',
+      [userId,day,onTime]);
+  }
+
   async readCollection(userId:string, kind:'stars'|'library') {
     const result = await this.pool.query<{revision:number;items:unknown[]}>(
       'SELECT revision, items FROM player_collections WHERE user_id=$1 AND kind=$2', [userId,kind]);

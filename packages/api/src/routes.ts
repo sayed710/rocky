@@ -32,6 +32,7 @@ import { parseRole, parseSeekColor, parseSpeed, parseTimeControl, parseUuid, par
 import { BOT_ACCOUNTS, botAccountByLevel } from './bot/catalogue';
 import { LiveGameAssistanceGuard } from './fair-play/live-game-assistance-guard';
 import { HttpError } from './http/errors';
+import {dailySeed,edgeMate} from '@chess-platform/core';
 import {createRace,joinRace,memoryRaces,raceView,submitRace} from './puzzle-race';
 import { json, noContent } from './http/context';
 import type { Handler, HandlerResult, RequestContext } from './http/context';
@@ -982,6 +983,33 @@ export function buildRouter(deps: RouteDeps): Router {
     const row=await races.update(raceCode(ctx.params['code']!),r=>submitRace(r,userId,clock.now(),index,move));
     return json(200,raceView(row,userId,clock.now()),raceHeaders);
   });
+  const dailyTime=()=>Math.floor(clock.now()/86400000);
+  router.get('/v1/me/daily-puzzles',doc({
+    summary:'Read private daily puzzle completions',tags:['users'],security:'bearer',
+    responses:{200:['DailyHistory','UTC puzzle days']},
+  }),AUTHED,async ctx=>{
+    const {userId}=requireAuth(ctx);
+    const days=await repos.users.dailyHistory(userId);
+    return json(200,{today:dailyTime(),days},raceHeaders);
+  });
+  router.post('/v1/me/daily-puzzles',doc({
+    summary:'Check a daily mate and record it once',tags:['users'],security:'bearer',
+    requestSchema:'DailySolution',responses:{200:['DailyHistory','Updated UTC puzzle days']},
+  }),AUTHED,async ctx=>{
+    const {userId}=requireAuth(ctx);
+    const body=strictObject(ctx.body,['day','move']);
+    const today=dailyTime();
+    const day=optInt(body,'day',{min:Math.max(0,today-364),max:today});
+    const move=reqString(body,'move');
+    if(day===undefined)throw HttpError.badRequest('Missing day');
+    const pos=edgeMate(dailySeed(day));
+    const candidate=pos.legalMoves().find(m=>pos.toUci(m)===move);
+    const result=candidate&&pos.play(candidate).status();
+    if(!result?.over||result.reason!=='checkmate')throw HttpError.badRequest('Mate required');
+    await repos.users.solveDaily(userId,day,day===today);
+    return json(200,{today,days:await repos.users.dailyHistory(userId)},raceHeaders);
+  });
+
   router.get('/v1/me/collections/:kind', doc({
     summary:'Read private game favorites or saved practice lines', tags:['users'], security:'bearer',
     params:[pathParam('kind','stars or library')], responses:{200:['PlayerCollection','Current revision']},

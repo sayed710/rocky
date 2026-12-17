@@ -1246,6 +1246,106 @@
         }
       }
     },
+    "/v1/me/daily-puzzles": {
+      "get": {
+        "summary": "Read private daily puzzle completions",
+        "tags": [
+          "users"
+        ],
+        "operationId": "get_v1_me_daily_puzzles",
+        "responses": {
+          "200": {
+            "description": "UTC puzzle days",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyHistory"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Check a daily mate and record it once",
+        "tags": [
+          "users"
+        ],
+        "operationId": "post_v1_me_daily_puzzles",
+        "responses": {
+          "200": {
+            "description": "Updated UTC puzzle days",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyHistory"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DailySolution"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/me/collections/{kind}": {
       "get": {
         "summary": "Read private game favorites or saved practice lines",
@@ -14866,6 +14966,54 @@
               "null"
             ],
             "format": "date-time"
+          }
+        }
+      },
+      "DailySolution": {
+        "type": "object",
+        "required": [
+          "day",
+          "move"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "move": {
+            "type": "string",
+            "pattern": "^([a-h][1-8]){2}$"
+          }
+        }
+      },
+      "DailyHistory": {
+        "type": "object",
+        "required": [
+          "today",
+          "days"
+        ],
+        "properties": {
+          "today": {
+            "type": "integer"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "day",
+                "onTime"
+              ],
+              "properties": {
+                "day": {
+                  "type": "integer"
+                },
+                "onTime": {
+                  "type": "boolean"
+                }
+              }
+            }
           }
         }
       },

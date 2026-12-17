@@ -1,4 +1,5 @@
-import { Position } from '@chess-platform/core';
+import { Position, dailySeed } from '@chess-platform/core';
+import {dailyCalendar,streak,type Progress} from './daily-calendar.js';
 import type { GambitClient } from '../api/client.js';
 import type { I18n } from '../i18n/index.js';
 import { parsePlacement } from '../core/position.js';
@@ -71,7 +72,49 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     disposeRace?.();disposeRace=undefined;
     generation++;clearInterval(timer);dialog!.replaceChildren();
   }
-  const today=()=>{const d=new Date();return Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000;};
+  const today=()=>Math.floor(Date.now()/86400000);
+  let unsavedDays:Progress|undefined;
+  let verifiedDay:number|undefined;
+  function localDays():Progress{
+    const days:Progress=new Map();
+    const last=Number(read('day'));
+    if(Number.isSafeInteger(last)&&last>0){
+      const n=Math.max(1,Math.min(10000,Number(read('streak'))||1));
+      for(let i=0;i<n;i++)days.set(last-i,true);
+    }
+    try{
+      const entries:unknown=JSON.parse(read('calendar'));
+      if(Array.isArray(entries))for(const row of entries){
+        if(Array.isArray(row)&&Number.isSafeInteger(row[0])&&typeof row[1]==='boolean')days.set(row[0],row[1]);
+      }
+    }catch{/* No calendar saved yet. */}
+    if(!player)for(const [day,onTime] of unsavedDays??[])days.set(day,onTime);
+    return days;
+  }
+  const dailyLabel=()=>t('لغز اليوم','Daily puzzle');
+  async function openDaily(day?:number){
+    const owner=player?.userId;
+    if(!owner){
+      const now=today();
+      const chosen=day!==undefined&&day<=now&&day>now-365?day:now;
+      practice('daily',dailyLabel(),undefined,undefined,{day:chosen,now,days:localDays()});return;
+    }
+    open(dailyLabel());
+    const token=generation;
+    const message=el('p',t('جارٍ تحميل التقويم…','Loading calendar…'));dialog!.append(message);
+    try{
+      const data=await api.users.daily();
+      if(token!==generation||!dialog!.open||player?.userId!==owner)return;
+      const days:Progress=new Map(data.days.map(entry=>[entry.day,entry.onTime]));
+      verifiedDay=days.get(data.today)?data.today:undefined;
+      const chosen=day!==undefined&&day<=data.today&&day>data.today-365?day:data.today;
+      practice('daily',dailyLabel(),undefined,undefined,{day:chosen,now:data.today,days});
+    }catch{
+      if(token!==generation)return;
+      message.textContent=syncError();
+      dialog!.append(button(t('حاول مجددًا','Try again'),()=>void openDaily(day)));
+    }
+  }
   function open(label:string){
     clear();
     const header=el('div','','practice-top');
@@ -205,7 +248,8 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
       dialog!.append(row);
     }
   }
-  function practice(mode:string,label:string,reviewLine?:Position[],replay?:Attempt){
+  function practice(mode:string,label:string,reviewLine?:Position[],replay?:Attempt,
+    calendar?:{day:number;now:number;days:Progress}){
     open(label);
     const free=mode==='board',coordinates=mode==='coordinates',daily=mode==='daily';
     const tactics=mode==='tactics'||mode==='retry'||replay?.kind==='combo';
@@ -314,7 +358,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
       if(ended)clearInterval(timer);
       const best=Math.max(Number(read(bestKey()))||0,score);
       if(best>Number(read(bestKey())))save(bestKey(),String(best));
-      summary.textContent=daily?t('أيام متتالية ','Day streak ')+(Number(read('streak'))||0)
+      summary.textContent=calendar?t('أيام متتالية ','Day streak ')+streak(calendar.days,calendar.now)
         :[t('النقاط ','Score ')+score, t('الأفضل ','Best ')+best,coordinates?'':t('الأخطاء ','Errors ')+errors+t(' من 3','/3'),duration?time+t(' ث',' s'):''].filter(Boolean).join(' · ');
       if(ended&&!daily)note.textContent=t('انتهت الجولة','Round complete');
       if(coordinates&&attempts)summary.textContent+=' · '+t('الدقة ','Accuracy ')+Math.round(score/attempts*100)+'%';
@@ -396,10 +440,9 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
         recordAttempt(true);
         score++;feedback.textContent='✓ '+pos().toSan(move);
         if(single){
-          if(daily&&Number(read('day'))!==today()){
-            save('streak',String(Number(read('day'))===today()-1?Number(read('streak'))+1:1));save('day',String(today()));
-          }
-          line=[after];ended=true;draw();note.textContent=daily?t('أحسنت، حللت لغز اليوم','Daily puzzle solved'):t('كش مات','Checkmate');scoreline();
+          const uci=pos().toUci(move);
+          line=[after];ended=true;draw();note.textContent=t('كش مات','Checkmate');scoreline();
+          if(calendar)void completeDay(uci);
         }else next();
       }else{
         recordAttempt(false);
@@ -471,7 +514,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
       }
       else if(!free){
         assisted=false;
-        seed=replay?.seed??(daily?Math.imul(today(),2654435761)>>>0:Math.floor(Math.random()*65536));
+        seed=replay?.seed??(calendar?dailySeed(calendar.day):Math.floor(Math.random()*65536));
         line=[edgeMate(seed)];
         flip=pos().turn==='b';
       }
@@ -641,11 +684,60 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
         if(m){assisted=true;selected=pos().toUci(m).slice(0,2);draw();}
       }));
     }
+    const dateLabel=el('strong');
+    const dates=el('div');
+    function showDates(){
+      if(!calendar)return;
+      const {day,now,days}=calendar;
+      dateLabel.textContent=new Date(day*86400000).toLocaleDateString(i18n.locale,
+        {dateStyle:'long',timeZone:'UTC',calendar:'gregory'})+(day===now?'':t(' · تدريب',' · Practice'));
+      dates.replaceChildren(dailyCalendar(doc,t,i18n.locale,days,now,day,d=>void openDaily(d)));
+    }
+    async function completeDay(move:string){
+      if(!calendar)return;
+      const token=generation,owner=player?.userId;
+      const {day,days}=calendar;
+      if(owner){
+        dates.inert=true;feedback.textContent=t('جارٍ الحفظ…','Saving…');
+        try{
+          const result=await api.users.daily({day,move});
+          if(token!==generation||player?.userId!==owner)return;
+          calendar.now=result.today;
+          days.clear();
+          for(const entry of result.days)days.set(entry.day,entry.onTime);
+          verifiedDay=days.get(result.today)?result.today:undefined;
+        }catch{
+          if(token!==generation||player?.userId!==owner)return;
+          feedback.textContent=syncError();
+          feedback.append(button(t('حاول مجددًا','Try again'),()=>void completeDay(move)));
+          return;
+        }finally{dates.inert=false;}
+      }else{
+        calendar.now=today();
+        for(const [d,credit] of localDays())days.set(d,credit);
+        if(!days.has(day))days.set(day,day===calendar.now);
+        unsavedDays=save('calendar',JSON.stringify([...days]))?undefined:days;
+        if(unsavedDays){
+          warning.hidden=false;warning.textContent=storageWarning();
+        }
+      }
+      if(!owner&&day===calendar.now){
+        save('streak',String(streak(days,calendar.now)));save('day',String(day));
+      }
+      feedback.textContent='✓';
+      note.textContent=day===calendar.now?t('أحسنت، حللت لغز اليوم','Daily puzzle solved'):t('أحسنت، حللت لغزًا سابقًا','Past puzzle solved');
+      showDates();scoreline();
+    }
+    if(calendar){
+      side.prepend(dateLabel);side.append(dates);showDates();
+      if(!player&&unsavedDays){warning.hidden=false;warning.textContent=storageWarning();}
+    }
     if(replay)controls.append(button(historyLabel(),puzzleHistory));
     controls.append(button(t('ابدأ من جديد','Restart'),()=>{
       if(coordinates){resetVision();return;}
       dialog!.close();
       if(mode==='retry'&&!missed.size){render();return;}
+      if(calendar){void openDaily(calendar.day);return;}
       practice(mode,label,reviewLine,replay);
     }));
     next();
@@ -655,7 +747,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     hub!.replaceChildren(el('h2',t('التدريب','Practice')));
     const grid=el('div','','practice-menu');
     for(const [mode,label,detail] of [
-      ['daily',t('لغز اليوم','Daily puzzle'),Number(read('day'))===today()?'✓':t('مات في نقلة','Mate in one')],
+      ['daily',t('لغز اليوم','Daily puzzle'),(player?verifiedDay:Number(read('day')))===today()?'✓':t('مات في نقلة','Mate in one')],
       ['lessons',t('دروس تفاعلية','Guided lessons'),t('من الافتتاح للمات','First moves to mate')],
       ['tactics',t('مات في نقلتين','Mate in two'),t('٦ ألغاز','6 puzzles')],
       ['three',t('تحدّي السرعة','Sprint'),t('٣ دقائق','3 minutes')],
@@ -664,7 +756,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
       ['coordinates',t('إحداثيات الرقعة','Coordinates'),t('٣٠ ثانية','30 seconds')],
       ['board',t('رقعة حرّة','Free board'),'FEN · PGN'],
     ] as const){
-      const b=button(label,()=>practice(mode,label));b.dataset.practice=mode;b.append(el('small',detail));grid.append(b);
+      const b=button(label,()=>mode==='daily'?void openDaily():practice(mode,label));b.dataset.practice=mode;b.append(el('small',detail));grid.append(b);
     }
     if(combinations.some(([fen])=>read('missed').split(',').includes(fen))){
       const label=t('راجع أخطاءك','Practice mistakes');
@@ -706,6 +798,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     },
     session(p:Player){
       if(player?.userId!==p?.userId){
+        verifiedDay=undefined;
         temporaryAttempts=undefined;
         if(dialog.open)dialog.close();
       }

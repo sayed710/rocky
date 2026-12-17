@@ -52,6 +52,15 @@ import { systemClock } from './ports/clock';
 import type { Repositories } from './deps';
 
 export class InMemoryUsersRepository implements UsersRepository {
+  private readonly daily=new Map<string,Map<number,boolean>>();
+  async dailyHistory(userId:string){
+    return [...(this.daily.get(userId)??[])].map(([day,onTime])=>({day,onTime})).sort((a,b)=>b.day-a.day);
+  }
+  async solveDaily(userId:string,day:number,onTime:boolean){
+    const rows=this.daily.get(userId)??new Map<number,boolean>();
+    if(!rows.has(day))rows.set(day,onTime);
+    this.daily.set(userId,rows);
+  }
   private readonly collections = new Map<string,{revision:number;items:unknown[]}>();
 
   async readCollection(userId:string, kind:'stars'|'library') {

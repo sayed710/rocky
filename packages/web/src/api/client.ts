@@ -600,6 +600,11 @@ export interface RaceState {
 }
 
 export class UsersApi {
+  daily(solution?:{day:number;move:string}){
+    return this.execute<{today:number;days:{day:number;onTime:boolean}[]}>({
+      method:solution?'POST':'GET',path:'/v1/me/daily-puzzles',auth:true,...(solution?{body:solution}:{}),
+    });
+  }
   createRace(){return this.execute<RaceState>({method:'POST',path:'/v1/puzzle-races',auth:true});}
   readRace(code:string){return this.execute<RaceState>({method:'GET',path:'/v1/puzzle-races/'+encodeURIComponent(code),auth:true});}
   joinRace(code:string){return this.execute<RaceState>({method:'POST',path:'/v1/puzzle-races/'+encodeURIComponent(code)+'/join',auth:true});}

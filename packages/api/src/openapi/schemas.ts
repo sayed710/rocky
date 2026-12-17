@@ -236,6 +236,16 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
     },
   },
 
+  DailySolution: {
+    type:'object',required:['day','move'],additionalProperties:false,
+    properties:{day:{type:'integer',minimum:0},move:{type:'string',pattern:'^([a-h][1-8]){2}$'}},
+  },
+  DailyHistory: {
+    type:'object',required:['today','days'],properties:{
+      today:{type:'integer'},days:{type:'array',items:{type:'object',required:['day','onTime'],
+        properties:{day:{type:'integer'},onTime:{type:'boolean'}}}},
+    },
+  },
   PuzzleRaceMove: {
     type:'object',required:['index','move'],additionalProperties:false,
     properties:{index:{type:'integer',minimum:0},move:{type:'string',pattern:'^([a-h][1-8]){2}$'}},
