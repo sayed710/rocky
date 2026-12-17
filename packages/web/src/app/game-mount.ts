@@ -239,8 +239,30 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   let gameOver = false;
   let gameRouteActive = true;
   const focusButton = doc.getElementById('focus-game');
+  const blindfoldButton = doc.getElementById('blindfold-game');
+  const blindfoldMove = doc.getElementById('blindfold-move');
+  let lastNotation = '';
+  let blindfold = false;
+  const renderBlindfold = (): void => {
+    if (!blindfoldButton) return;
+    blindfoldButton.hidden = !gameRouteActive || gameOver;
+    if (blindfoldButton.hidden) blindfold = false;
+    blindfoldButton.setAttribute('aria-pressed', String(blindfold));
+    blindfoldButton.textContent = i18n.t(blindfold ? 'game.blindfold.exit' : 'game.blindfold.enter');
+    if (blindfoldMove) {
+      const text = blindfold && lastNotation ? `${i18n.t('game.blindfold.last')} · \u2066${lastNotation}\u2069` : '';
+      blindfoldMove.hidden = !text;
+      if (blindfoldMove.textContent !== text) blindfoldMove.textContent = text;
+    }
+  };
+  const toggleBlindfold = (): void => {
+    blindfold = !blindfold;
+    renderBlindfold();
+  };
+  blindfoldButton?.addEventListener('click', toggleBlindfold);
   let focused = false;
   const renderFocus = (): void => {
+    renderBlindfold();
     if (!focusButton) return;
     if (!gameRouteActive || gameOver) focused = false;
     focusButton.hidden = !gameRouteActive || gameOver;
@@ -1547,6 +1569,8 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         if (statusEl && selectedReviewPresentation === null) renderGameStatusText(statusEl, text);
       },
       onLastMove: (from: string | null, to: string | null) => {
+        lastNotation = from && to ? (controller?.moveSequence?.at(-1) ?? from + to) : '';
+        renderBlindfold();
         authoritativeLastMove = from !== null && to !== null ? [from, to] : null;
         board.setLastMove(from, to);
       },
@@ -1937,6 +1961,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
       guide=undefined;
       gameRouteActive = false;
       focusButton?.removeEventListener('click', toggleFocus);
+      blindfoldButton?.removeEventListener('click', toggleBlindfold);
       renderFocus();
       refreshReturnFinalVisibility();
       connectivityTarget?.removeEventListener('offline', onOffline);

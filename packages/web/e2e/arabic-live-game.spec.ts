@@ -99,6 +99,10 @@ test('EN/AR live game, lobby/create game and profile remain contained at all rel
       await expect(page.locator('#action-offer-draw')).toHaveText('عرض التعادل');
       const focus=page.locator('#focus-game');
       await expect(focus).toHaveText('وضع التركيز');
+      await page.getByRole('button',{name:'اللعب من الذاكرة'}).click();
+      await expect(page.locator('#board .cb-piece:visible')).toHaveCount(0);
+      await page.getByRole('button',{name:'إظهار القطع'}).click();
+      await expect(page.locator('#board .cb-piece:visible')).toHaveCount(32);
       await focus.click();
       await expect(focus).toHaveText('إنهاء التركيز');
       await expect(page.locator('.topbar .nav')).toBeHidden();
