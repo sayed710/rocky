@@ -5,6 +5,31 @@ import { combinations } from '../src/app/combinations.js';
 import { lessons } from '../src/app/lessons.js';
 import { edgeMate } from '../src/app/practice.js';
 
+test('touch cells align with the drawing layer at narrow widths',async({browser,baseURL})=>{
+  const p=await browser.newPage({hasTouch:true,baseURL,viewport:{width:390,height:844}});
+  try{
+    await p.goto('/');
+    await p.tap('[data-practice=board]');
+    const panel=p.locator('#training-panel');
+    await panel.getByText('Draw on board').tap();
+    await panel.locator('[data-square=e2]').tap();
+    await panel.locator('[data-square=e4]').tap();
+    await expect(panel.locator('[data-mark=e2e4]')).toHaveCount(1);
+    for(const width of [390,320]){
+      await p.setViewportSize({width,height:844});
+      const board=(await panel.locator('.board-marks').boundingBox())!;
+      const cells=await panel.locator('[data-square]').evaluateAll(nodes=>nodes.map(node=>{
+        const r=node.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};
+      }));
+      expect(cells.length).toBe(64);
+      for(const [i,c] of cells.entries()){
+        expect(Math.abs(c.x-board.x-(i%8+.5)*board.width/8)).toBeLessThan(1);
+        expect(Math.abs(c.y-board.y-(Math.floor(i/8)+.5)*board.height/8)).toBeLessThan(1);
+      }
+    }
+  }finally{await p.close();}
+});
+
 test('draw arrows and circles without playing moves and keep them aligned after a flip',async({page})=>{
   await page.goto('/');
   await page.locator('[data-practice=board]').click();
