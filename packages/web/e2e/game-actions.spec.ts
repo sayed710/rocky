@@ -63,10 +63,18 @@ test.describe('Game actions flow', () => {
       await expect(page1.locator('#game-actions')).toBeVisible();
       await expect(page2.locator('#game-actions')).toBeVisible();
 
+      await page1.getByRole('button',{name:'Draw on board'}).click();
+      await page1.locator('#board [data-square=e2]').click();
+      await page1.locator('#board [data-square=e4]').click();
+      await expect(page1.locator('#board [data-mark=e2e4]')).toHaveCount(1);
+      await expect(page2.locator('#board [data-mark]')).toHaveCount(0);
+      await expect(page1.locator('#board [data-square=e2] .cb-piece')).toBeVisible();
+      await page1.getByRole('button',{name:'Stop drawing'}).click();
       // White plays e4
       await page1.locator('[data-square="e2"]').click();
       await page1.locator('[data-square="e4"]').click();
       await expect(status2).toHaveText(/your move/i, { timeout: 10_000 });
+      await expect(page1.locator('#board [data-mark]')).toHaveCount(0);
 
       // White leaves a live confirmation open while Black ends the game.
       await page1.getByRole('button',{name:'Focus mode',exact:true}).click();

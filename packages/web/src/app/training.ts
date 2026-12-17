@@ -1,4 +1,5 @@
 import { Position, dailySeed } from '@chess-platform/core';
+import {boardMarks} from '../ui/board-marks.js';
 import {dailyCalendar,streak,type Progress} from './daily-calendar.js';
 import type { GambitClient } from '../api/client.js';
 import type { I18n } from '../i18n/index.js';
@@ -68,7 +69,9 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     return {items:snapshot.items,write,current:()=>snapshot.items};
   }
   let disposeRace:(()=>void)|undefined;
+  let disposeMarks:(()=>void)|undefined;
   function clear(){
+    disposeMarks?.();disposeMarks=undefined;
     disposeRace?.();disposeRace=undefined;
     generation++;clearInterval(timer);dialog!.replaceChildren();
   }
@@ -280,6 +283,9 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     const note=el('strong'),summary=el('div'),feedback=el('div'),controls=el('div','','practice-controls');
     note.setAttribute('role','status');feedback.setAttribute('aria-live','polite');
     board.dir='ltr';side.append(note,summary,feedback,controls);layout.append(board,side);dialog!.append(layout);
+    const markTools=el('div');
+    const marks=free?boardMarks(board,markTools,i18n):undefined;
+    if(marks){side.append(markTools);disposeMarks=marks.dispose;}
     const warning=el('small');
     warning.hidden=true;warning.setAttribute('role','status');side.append(warning);
     let score=0,errors=0,ended=false,selected='',target='',flip=false;
@@ -471,6 +477,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
         }
         board.append(b);
       }
+      marks?.render(flip,pos().fen());
       if(focused)board.querySelector<HTMLElement>('[data-square="'+focused+'"]')?.focus({preventScroll:true});
       const color=pos().turn==='w'?t('الأبيض','White'):t('الأسود','Black');
       note.textContent=coordinates?t('حدّد المربع ','Find ')+prompt:color+(free?'':t(' · مات في نقلة',' · Mate in one'));

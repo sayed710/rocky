@@ -5,6 +5,39 @@ import { combinations } from '../src/app/combinations.js';
 import { lessons } from '../src/app/lessons.js';
 import { edgeMate } from '../src/app/practice.js';
 
+test('draw arrows and circles without playing moves and keep them aligned after a flip',async({page})=>{
+  await page.goto('/');
+  await page.locator('[data-practice=board]').click();
+  const panel=page.locator('#training-panel');
+  const square=(s:string)=>panel.locator('[data-square='+s+']');
+  const point=async(s:string)=>{
+    const r=(await square(s).boundingBox())!;
+    await page.mouse.move(r.x+r.width/2,r.y+r.height/2);
+  };
+  const fen=await panel.locator('textarea').inputValue();
+  await point('e2');await page.mouse.down({button:'right'});
+  await point('e4');await page.mouse.up({button:'right'});
+  const arrow=panel.locator('[data-mark=e2e4]');
+  await expect(arrow).toHaveAttribute('transform','translate(450 650) rotate(-90)');
+  await square('c3').click({button:'right',modifiers:['Shift']});
+  await expect(panel.locator('[data-mark=c3c3]')).toHaveAttribute('fill','#1764c4');
+  await panel.getByRole('button',{name:'Flip',exact:true}).click();
+  await expect(arrow).toHaveAttribute('transform','translate(350 150) rotate(90)');
+  await square('c3').click({button:'right',modifiers:['Shift']});
+  await expect(panel.locator('[data-mark=c3c3]')).toHaveCount(0);
+  await panel.getByText('Draw on board').click();
+  await panel.getByLabel('Drawing color').selectOption({label:'Red'});
+  await square('g1').press('Enter');await square('f3').press('Space');
+  await expect(panel.locator('[data-mark=g1f3]')).toHaveAttribute('fill','#b22238');
+  await expect(panel.locator('textarea')).toHaveValue(fen);
+  await panel.getByText('Clear marks').click();
+  await expect(panel.locator('[data-mark]')).toHaveCount(0);
+  await square('f3').press('Escape');
+  await expect(panel.getByText('Draw on board')).toBeVisible();
+  await square('e2').click();await square('e4').click();
+  await expect(panel.locator('textarea')).not.toHaveValue(fen);
+});
+
 test('a full device store warns and keeps attempts available for this session',async({page})=>{
   await page.addInitScript(()=>{
     const write=Storage.prototype.setItem;
