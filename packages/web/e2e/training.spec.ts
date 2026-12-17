@@ -5,6 +5,68 @@ import { combinations } from '../src/app/combinations.js';
 import { lessons } from '../src/app/lessons.js';
 import { edgeMate } from '../src/app/practice.js';
 
+test('touch cells align with the drawing layer at narrow widths',async({browser,baseURL})=>{
+  const p=await browser.newPage({hasTouch:true,baseURL,viewport:{width:390,height:844}});
+  try{
+    await p.goto('/');
+    await p.tap('[data-practice=board]');
+    const panel=p.locator('#training-panel');
+    await panel.getByText('Draw on board').tap();
+    await panel.locator('[data-square=e2]').tap();
+    await panel.locator('[data-square=e4]').tap();
+    await expect(panel.locator('[data-mark=e2e4]')).toHaveCount(1);
+    for(const width of [390,320]){
+      await p.setViewportSize({width,height:844});
+      const board=(await panel.locator('.board-marks').boundingBox())!;
+      const cells=await panel.locator('[data-square]').evaluateAll(nodes=>nodes.map(node=>{
+        const r=node.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};
+      }));
+      expect(cells.length).toBe(64);
+      for(const [i,c] of cells.entries()){
+        expect(Math.abs(c.x-board.x-(i%8+.5)*board.width/8)).toBeLessThan(1);
+        expect(Math.abs(c.y-board.y-(Math.floor(i/8)+.5)*board.height/8)).toBeLessThan(1);
+      }
+    }
+  }finally{await p.close();}
+});
+
+test('draw arrows and circles without playing moves and keep them aligned after a flip',async({page})=>{
+  await page.goto('/');
+  await page.locator('[data-practice=board]').click();
+  const panel=page.locator('#training-panel');
+  const square=(s:string)=>panel.locator('[data-square='+s+']');
+  const point=async(s:string)=>{
+    const r=(await square(s).boundingBox())!;
+    await page.mouse.move(r.x+r.width/2,r.y+r.height/2);
+  };
+  const fen=await panel.locator('textarea').inputValue();
+  await point('e2');await page.mouse.down({button:'right'});
+  await point('e4');await page.mouse.up({button:'right'});
+  const arrow=panel.locator('[data-mark=e2e4]');
+  await expect(arrow).toHaveAttribute('transform','translate(450 650) rotate(-90)');
+  await square('c3').click({button:'right',modifiers:['Shift']});
+  await expect(panel.locator('[data-mark=c3c3]')).toHaveAttribute('fill','#1764c4');
+  await panel.getByRole('button',{name:'Flip',exact:true}).click();
+  await expect(arrow).toHaveAttribute('transform','translate(350 150) rotate(90)');
+  await square('c3').click({button:'right',modifiers:['Shift']});
+  await expect(panel.locator('[data-mark=c3c3]')).toHaveCount(0);
+  await panel.getByText('Draw on board').click();
+  await panel.getByLabel('Drawing color').selectOption({label:'Red'});
+  await square('g1').press('Enter');await square('f3').press('Space');
+  await expect(panel.locator('[data-mark=g1f3]')).toHaveAttribute('fill','#b22238');
+  await expect(panel.locator('textarea')).toHaveValue(fen);
+  await panel.getByText('Clear marks').click();
+  await expect(panel.locator('[data-mark]')).toHaveCount(0);
+  await square('f3').press('Escape');
+  await expect(panel.getByText('Draw on board')).toBeVisible();
+  await square('c3').click({button:'right'});
+  await square('e2').click();
+  await expect(panel.locator('[data-mark=c3c3]')).toHaveCount(1);
+  await square('e4').click();
+  await expect(panel.locator('[data-mark]')).toHaveCount(0);
+  await expect(panel.locator('textarea')).not.toHaveValue(fen);
+});
+
 test('a full device store warns and keeps attempts available for this session',async({page})=>{
   await page.addInitScript(()=>{
     const write=Storage.prototype.setItem;

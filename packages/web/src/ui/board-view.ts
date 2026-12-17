@@ -18,6 +18,7 @@ import {
   pixelToSquare,
   isSquare,
 } from '../core/board.js';
+import {boardMarks} from './board-marks.js';
 import { parsePlacement, type Piece } from '../core/position.js';
 import type { BoardInteraction, GestureResult, PromotionRole } from '../core/interaction.js';
 import type { Premove } from '../core/premove.js';
@@ -108,6 +109,8 @@ export class BoardView {
   private readonly i18n: I18n;
   private readonly unsubscribeLocale: () => void;
   private readonly root: HTMLElement;
+  private readonly marks?:ReturnType<typeof boardMarks>;
+  private markFen='';
   private readonly interaction: BoardInteraction;
   private readonly onResult: (result: ResolvedMove) => void;
   private readonly onFeedback: (feedback: MoveFeedback) => void;
@@ -166,6 +169,8 @@ export class BoardView {
     this.root.setAttribute('aria-label', this.i18n.t('game.board.aria'));
     this.root.setAttribute('aria-rowcount', '8');
     this.root.setAttribute('aria-colcount', '8');
+    const tools=root.id==='board'?root.ownerDocument?.getElementById?.('board-mark-tools'):null;
+    if(tools)this.marks=boardMarks(root,tools,this.i18n);
     this.root.addEventListener('click', this.onClick);
     this.root.addEventListener('pointerdown', this.onPointerDown);
     this.root.addEventListener('keydown', this.onKeyDown);
@@ -181,6 +186,7 @@ export class BoardView {
    * anything rendered into markup that `bootstrap` re-runs over — must call this before remounting.
    */
   destroy(): void {
+    this.marks?.dispose();
     this.unsubscribeLocale();
     this.cancelDrag();
     for (const pointerId of [...this.awaitingRelease]) this.stopAwaiting(pointerId);
@@ -194,6 +200,7 @@ export class BoardView {
   setPosition(fen: string): void {
     this.suggestion=null;
     const nextPieces = parsePlacement(fen);
+    this.markFen=fen;
     const restorePromotionFocus = this.overlay !== null;
     this.closeOverlay();
     this.pieces = nextPieces;
@@ -362,6 +369,7 @@ export class BoardView {
   }
 
   private handlePointerDown(event: PointerEvent): void {
+    if(event.button===2)return;
     if (this.overlay) return;
     const sq = this.squareAt(event.clientX, event.clientY);
     if (!sq) return;
@@ -764,6 +772,7 @@ export class BoardView {
     // Preserve the overlay across re-renders.
     this.root.innerHTML = rowElements.join('');
     this.drawSuggestion();
+    this.marks?.render(this.orientation==='black',this.markFen);
     if (this.overlay) this.root.appendChild(this.overlay);
     if (restoreSquareFocus) {
       this.root.querySelector<HTMLElement>(`[data-square="${this.focusedSquare}"]`)?.focus();
