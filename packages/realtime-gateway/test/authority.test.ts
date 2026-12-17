@@ -8,6 +8,25 @@ import type { Broadcast } from '../src/protocol';
 
 const TC: TimeControl = { initialMs: 300_000, incrementMs: 3_000, delayMs: 0, kind: 'increment' };
 
+test('daily conditional reply is committed with its trigger, never with a different move', async () => {
+  for(const move of ['e2e4','d2d4']){
+    const store = Object.assign(new InMemoryEventLog(), {
+      async readReply(id:string, ply:number, owner:string) {
+        assert.deepEqual([id,ply,owner],['daily',0,'bob']);
+        return {expected:'e2e4',reply:'e7e5'};
+      },
+    });
+    const authority=new GameAuthority(new InMemoryPubSub(),()=>1000,store);
+    await authority.createGame({gameId:'daily',players:{white:'alice',black:'bob'},rated:false,
+      timeControl:{kind:'daily',initialMs:86400000,incrementMs:0,delayMs:0}});
+    const result=await authority.apply('daily','alice',{kind:'move',uci:move});
+    const moves=result.events.flatMap(e=>e.type==='MovePlayed'?[e.uci]:[]);
+    assert.deepEqual(moves,move==='e2e4'?['e2e4','e7e5']:['d2d4']);
+    assert.equal((await store.load('daily')).length,moves.length+1);
+    assert.equal(JSON.stringify(result).includes('expected'),false);
+  }
+});
+
 test('a stale owner reloads a committed ending after its append loses the sequence race', async () => {
   const store = new InMemoryEventLog();
   const owner = new GameAuthority(new InMemoryPubSub(), () => 1_000, store);

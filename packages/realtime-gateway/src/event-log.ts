@@ -53,7 +53,9 @@ export interface EventLog {
    * Append `events` after `expectedSeq` (the caller's last known head; `-1` for a
    * brand-new game). Returns the new head seq. Rejects if the head has moved.
    */
-  append(gameId: string, expectedSeq: number, events: readonly GameEvent[], signal?: AbortSignal): Promise<number>;
+  readReply?(gameId:string, ply:number, owner:string): Promise<{expected:string;reply:string} | null>;
+  append(gameId: string, expectedSeq: number, events: readonly GameEvent[], signal?: AbortSignal,
+    guard?: {ply:number; owner:string; expected:string; reply:string}): Promise<number>;
   /** Full ordered log for a game (feed straight into `Game.fromEvents`). */
   load(gameId: string, signal?: AbortSignal): Promise<readonly LoggedEvent[]>;
   /** Whether any events exist for a game. */
@@ -88,7 +90,8 @@ export class EventLogConcurrencyError extends Error {
 export class InMemoryEventLog implements EventLog {
   private readonly logs = new Map<string, LoggedEvent[]>();
 
-  append(gameId: string, expectedSeq: number, events: readonly GameEvent[], signal?: AbortSignal): Promise<number> {
+  append(gameId: string, expectedSeq: number, events: readonly GameEvent[], signal?: AbortSignal,
+    _guard?: Parameters<EventLog['append']>[4]): Promise<number> {
     signal?.throwIfAborted();
     const log = this.logs.get(gameId) ?? [];
     const head = log.length - 1;
