@@ -34,7 +34,11 @@ test('draw arrows and circles without playing moves and keep them aligned after 
   await expect(panel.locator('[data-mark]')).toHaveCount(0);
   await square('f3').press('Escape');
   await expect(panel.getByText('Draw on board')).toBeVisible();
-  await square('e2').click();await square('e4').click();
+  await square('c3').click({button:'right'});
+  await square('e2').click();
+  await expect(panel.locator('[data-mark=c3c3]')).toHaveCount(1);
+  await square('e4').click();
+  await expect(panel.locator('[data-mark]')).toHaveCount(0);
   await expect(panel.locator('textarea')).not.toHaveValue(fen);
 });
 

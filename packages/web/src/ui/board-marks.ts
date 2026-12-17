@@ -81,7 +81,6 @@ export function boardMarks(board:HTMLElement,tools:HTMLElement,i18n:I18n){
       drag={from,id:e.pointerId,color:e.shiftKey?1:e.ctrlKey?2:e.altKey?3:palette.selectedIndex};
       board.setPointerCapture(e.pointerId);
     }else if(enabled)e.stopImmediatePropagation();
-    else reset();
   }
   function up(e:PointerEvent){
     if(!drag||drag.id!==e.pointerId)return;

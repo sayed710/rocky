@@ -72,6 +72,7 @@ test.describe('Game actions flow', () => {
       await page1.getByRole('button',{name:'Stop drawing'}).click();
       // White plays e4
       await page1.locator('[data-square="e2"]').click();
+      await expect(page1.locator('#board [data-mark=e2e4]')).toHaveCount(1);
       await page1.locator('[data-square="e4"]').click();
       await expect(status2).toHaveText(/your move/i, { timeout: 10_000 });
       await expect(page1.locator('#board [data-mark]')).toHaveCount(0);
