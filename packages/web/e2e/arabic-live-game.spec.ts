@@ -97,6 +97,18 @@ test('EN/AR live game, lobby/create game and profile remain contained at all rel
       expect(boardBox!.x + boardBox!.width).toBeLessThanOrEqual(width + 1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       await expect(page.locator('#action-offer-draw')).toHaveText('عرض التعادل');
+      const focus=page.locator('#focus-game');
+      await expect(focus).toHaveText('وضع التركيز');
+      await focus.click();
+      await expect(focus).toHaveText('إنهاء التركيز');
+      await expect(page.locator('.topbar .nav')).toBeHidden();
+      await expect(page.locator('#game-sharing')).toBeHidden();
+      for(const id of ['flip','clock','meta-connection','action-resign','action-offer-draw']){
+        await expect(page.locator('#'+id)).toBeVisible();
+      }
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await focus.press('Enter');
+      await expect(page.locator('.topbar .nav')).toBeVisible();
       const clock = page.locator('#clock');
       await expect(clock.locator('#clock-white .clock-label')).toHaveText('الأبيض');
       await expect(clock.locator('#clock-black .clock-label')).toHaveText('الأسود');

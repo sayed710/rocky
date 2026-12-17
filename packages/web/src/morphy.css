@@ -81,6 +81,12 @@ button,input,select,textarea{font-family:inherit}
   border-block-end:1px solid var(--line);
   font-size:.86rem;gap:12px 16px;
 }
+/* Keep the board, both clocks, connection, draw offers and resign controls live. */
+.topbar:has(#focus-game[aria-pressed=true]){justify-content:center;padding-block:8px}
+.topbar:has(#focus-game[aria-pressed=true]) > :not(#focus-game,#flip){display:none}
+body:has(#focus-game[aria-pressed=true]) #game-main :is(#game-export,#game-sharing,#analysis,#opening,#coach),
+body:has(#focus-game[aria-pressed=true]) #game-main .metadata-row:has(#meta-spectators){display:none}
+#focus-game[aria-pressed=true]{background:var(--fg);color:var(--bg)}
 .nav{flex:1;justify-content:center;font-weight:650}
 .nav-search{position:relative}
 #locale-select,#auth-logout,#flip{

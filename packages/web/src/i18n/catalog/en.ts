@@ -32,6 +32,8 @@ export const enMessages = {
   'shell.themeToggle': 'Toggle light/dark theme',
   'shell.themeToggle.toLight': 'Switch to light theme',
   'shell.themeToggle.toDark': 'Switch to dark theme',
+  'game.focus.enter': 'Focus mode',
+  'game.focus.exit': 'Exit focus mode',
   'shell.flipBoard': 'Flip',
   'shell.flipBoardAria': 'Flip board',
   'shell.authStatus.notSignedIn': 'Not signed in',

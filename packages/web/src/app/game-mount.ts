@@ -237,6 +237,22 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   const gameLinkShare = mountGameLinkShare({ doc, gameId, i18n });
   let gameReviewCapabilities: unknown = null;
   let gameOver = false;
+  let gameRouteActive = true;
+  const focusButton = doc.getElementById('focus-game');
+  let focused = false;
+  const renderFocus = (): void => {
+    if (!focusButton) return;
+    if (!gameRouteActive || gameOver) focused = false;
+    focusButton.hidden = !gameRouteActive || gameOver;
+    focusButton.setAttribute('aria-pressed', String(focused));
+    focusButton.textContent = i18n.t(focused ? 'game.focus.exit' : 'game.focus.enter');
+  };
+  const toggleFocus = (): void => {
+    focused = !focused;
+    renderFocus();
+  };
+  focusButton?.addEventListener('click', toggleFocus);
+  renderFocus();
   let isGamePlayer = false;
   let isHumanGame = false;
   let gameReviewPending = false;
@@ -1359,6 +1375,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
     isGamePlayer = state.isPlayer;
     isHumanGame = state.isHumanGame;
     gameOver = state.isOver;
+    renderFocus();
     pgnExport.setFinished(state.isOver);
     if (state.conclusiveJoinRejected) {
       gameReviewController.invalidate();
@@ -1435,6 +1452,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   };
 
   const unsubscribeLocale = i18n.onLocaleChange(() => {
+    renderFocus();
     refreshGameReview();
     if (gameReviewReturnFinalBtn) {
       gameReviewReturnFinalBtn.textContent = i18n.t('game.review.returnFinal');
@@ -1898,7 +1916,6 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   // reconnect flow immediately (a browser going offline should show
   // "Reconnecting…" now, not after a full heartbeat interval); on `online`,
   // retry at once instead of waiting out the backoff.
-  let gameRouteActive = true;
   let disposed = false;
   const connectivityTarget = typeof window !== 'undefined' ? window : null;
   const onOffline = (): void => gameSync.networkOffline();
@@ -1919,6 +1936,8 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
       guide?.dispose();
       guide=undefined;
       gameRouteActive = false;
+      focusButton?.removeEventListener('click', toggleFocus);
+      renderFocus();
       refreshReturnFinalVisibility();
       connectivityTarget?.removeEventListener('offline', onOffline);
       connectivityTarget?.removeEventListener('online', onOnline);
