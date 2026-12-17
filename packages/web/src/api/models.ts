@@ -355,7 +355,7 @@ export interface TimeControl {
   readonly initialMs: number;
   readonly incrementMs: number;
   readonly delayMs: number;
-  readonly kind: 'increment' | 'delay' | 'sudden_death' | 'unlimited';
+  readonly kind: 'increment' | 'delay' | 'sudden_death' | 'daily' | 'unlimited';
 }
 
 /**

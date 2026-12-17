@@ -1947,10 +1947,12 @@ export function buildRouter(deps: RouteDeps): Router {
         players: { white: whiteId, black: blackId },
         rated: seek.rated,
         at: startedAt,
-        // Two humans: readiness before the first move, clock from the first move, and the seek
-        // no-show deadline (ADR-0148). The bot route below deliberately records no source.
-        source: 'seek',
-        noShowAfterMs: config.noShow.seekMs,
+        // Daily opponents need never be online together. Start White's clock at
+        // acceptance instead of waiting for simultaneous live readiness (ADR-0148).
+        ...(seek.timeControl.kind === 'daily' ? {} : {
+          source: 'seek' as const,
+          noShowAfterMs: config.noShow.seekMs,
+        }),
         ...(seek.variant === 'chess960' ? { chess960StartId: chess960Starts.next() } : {}),
       });
 
@@ -2791,6 +2793,9 @@ export function buildRouter(deps: RouteDeps): Router {
       const format = oneOf(reqString(body, 'format'), ['round_robin', 'swiss', 'arena'], 'format');
       const variant = parseCreatableVariant(reqString(body, 'variant'));
       const timeControl = parseTimeControl(body['timeControl']);
+      if (timeControl.kind === 'daily') {
+        throw HttpError.validation('Daily time controls are not available for live tournaments');
+      }
 
       if (format === 'arena') {
         const durationMs = optInt(body, 'durationMs', { min: 1, max: Number.MAX_SAFE_INTEGER });

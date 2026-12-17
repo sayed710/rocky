@@ -1554,13 +1554,13 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         authoritativeGameTurn = myTurn;
         board.setTurn(myTurn);
       },
-      onClock: (whiteMs: number, blackMs: number) => {
+      onClock: (whiteMs: number, blackMs: number, daily: boolean) => {
         if (whiteClockTimeEl) {
-          whiteClockTimeEl.textContent = formatClock(whiteMs);
+          whiteClockTimeEl.textContent = formatClock(whiteMs, daily);
           applyLtrIsolation(whiteClockTimeEl);
         }
         if (blackClockTimeEl) {
-          blackClockTimeEl.textContent = formatClock(blackMs);
+          blackClockTimeEl.textContent = formatClock(blackMs, daily);
           applyLtrIsolation(blackClockTimeEl);
         }
       },

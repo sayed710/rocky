@@ -714,6 +714,8 @@ export const enMessages = {
   'game.review.classification.missedWin': 'Missed win',
   'game.review.classification.unrated': 'Unrated',
   'timeControl.unlimited': 'Unlimited',
+  'timeControl.daily': '24h/move',
+  'lobby.dailySummary': 'White’s clock starts on acceptance. Each turn allows 24 hours, even when offline.',
   'timeControl.min': '{count} min',
   'timeControl.sec': '{count} sec',
   'timeControl.delay': '{base} delay {delay}',

@@ -6,6 +6,21 @@ const inc: TimeControl = { initialMs: 180_000, incrementMs: 2_000, delayMs: 0, k
 const delay: TimeControl = { initialMs: 60_000, incrementMs: 0, delayMs: 3_000, kind: 'delay' };
 const sd: TimeControl = { initialMs: 30_000, incrementMs: 0, delayMs: 0, kind: 'sudden_death' };
 
+test('daily renews only legal on-time turns, without banking unused time', () => {
+  const day = 86_400_000;
+  const tc: TimeControl = { kind: 'daily', initialMs: day, incrementMs: 0, delayMs: 0 };
+  const start = initClock(tc, 0);
+  const first = charge(start, 'w', day - 1, tc);
+  assert.equal(first.clock.remaining.w, day);
+  assert.equal(first.chargedMs, day - 1);
+  const second = charge(first.clock, 'b', day, tc);
+  assert.deepEqual(second.clock.remaining, {w: day, b: day});
+  assert.equal(hasFlagged(second.clock, 'w', 2 * day - 1, tc), false);
+  const late = charge(second.clock, 'w', 2 * day, tc);
+  assert.equal(late.flagged, true);
+  assert.equal(late.clock.remaining.w, 0);
+});
+
 test('increment: elapsed is deducted then increment added', () => {
   const c0 = initClock(inc, 1_000);
   const r = charge(c0, 'w', 6_000, inc); // spent 5s

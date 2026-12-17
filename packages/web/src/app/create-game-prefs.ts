@@ -43,7 +43,7 @@ export type CreateGamePrefs =
       readonly maxRating: number | null;
     }
   | {
-      readonly time: typeof UNLIMITED_TIME_ID;
+      readonly time: typeof UNLIMITED_TIME_ID | 'daily';
       readonly mode: SeekMode;
       readonly variant: Variant;
       readonly color: SeekColor;
@@ -150,9 +150,8 @@ export function parseCreateGamePrefs(raw: string | null): CreateGamePrefs | null
   const time = o.time;
   if (typeof time !== 'string') return null;
 
-  if (time === UNLIMITED_TIME_ID) {
-    // No minutes/increment to read: the untimed choice carries no durations, and
-    // any that a stored blob happens to hold are deliberately dropped here.
+  if (time === UNLIMITED_TIME_ID || time === 'daily') {
+    // Both fixed choices ignore any custom durations stored alongside them.
     return { time, mode, variant, color, minRating, maxRating };
   }
 

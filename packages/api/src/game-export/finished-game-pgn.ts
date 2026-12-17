@@ -205,6 +205,7 @@ export function pgnTimeControl(tc: TimeControl): string | undefined {
   const base = wholeSeconds(tc.initialMs);
   if (base === undefined || base <= 0) return undefined;
   if (tc.kind === 'sudden_death') return String(base);
+  if (tc.kind === 'daily') return `1/${base}`;
   const increment = wholeSeconds(tc.incrementMs);
   return increment === undefined ? undefined : `${base}+${increment}`;
 }

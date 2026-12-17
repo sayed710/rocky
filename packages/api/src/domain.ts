@@ -78,6 +78,7 @@ export const TIME_CONTROL_KINDS: readonly TimeControl['kind'][] = [
   'increment',
   'delay',
   'sudden_death',
+  'daily',
   'unlimited',
 ];
 
@@ -143,6 +144,11 @@ export function parseTimeControl(raw: unknown, field = 'timeControl'): TimeContr
   const incrementMs = duration(obj['incrementMs'], `${field}.incrementMs`);
   const delayMs = duration(obj['delayMs'], `${field}.delayMs`);
 
+  if (kind === 'daily' && (initialMs !== 86_400_000 || incrementMs !== 0 || delayMs !== 0)) {
+    throw HttpError.validation('Daily games require 24 hours per move without increment or delay', {
+      [field]: 'Expected 86400000 ms per move with zero increment and delay',
+    });
+  }
   if (kind === 'unlimited') {
     if (initialMs !== 0 || incrementMs !== 0 || delayMs !== 0) {
       throw HttpError.validation('unlimited time control must have zero durations', {

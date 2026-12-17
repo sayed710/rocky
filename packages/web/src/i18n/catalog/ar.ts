@@ -648,6 +648,8 @@ export const arMessages = {
   "game.review.classification.missedWin": "فوز ضائع",
   "game.review.classification.unrated": "بلا تصنيف",
   "timeControl.unlimited": "بلا حد زمني",
+  "timeControl.daily": "يوم للنقلة",
+  "lobby.dailySummary": "يبدأ وقت الأبيض عند قبول الطلب. لكل نقلة ٢٤ ساعة حتى لو خرجت من الموقع.",
   "timeControl.min": "{count} دقيقة",
   "timeControl.sec": "{count} ثانية",
   "timeControl.delay": "{base} بتأخير {delay}",

@@ -173,7 +173,7 @@ function validateSideToMove(side: unknown): asserts side is Color {
 }
 
 function validateTimeControlKind(kind: unknown): asserts kind is TimeControl['kind'] {
-  if (kind !== 'increment' && kind !== 'delay' && kind !== 'sudden_death' && kind !== 'unlimited') {
+  if (kind !== 'increment' && kind !== 'delay' && kind !== 'sudden_death' && kind !== 'daily' && kind !== 'unlimited') {
     throw new GameError(`Invalid time control kind: ${kind}`);
   }
 }
@@ -623,6 +623,7 @@ function resolveFinalMoverBalance(
   if (postCharge <= 0) {
     return { finalBalance: 0, flagged: true };
   }
+  if (tc.kind === 'daily') return { finalBalance: tc.initialMs, flagged: false };
   const finalBalance = tc.kind === 'increment'
     ? safeAdd(postCharge, tc.incrementMs, 'Mover balance with increment')
     : postCharge;

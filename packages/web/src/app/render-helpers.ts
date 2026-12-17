@@ -5,11 +5,14 @@ import type { TimeControl } from '../net/ws-protocol.js';
 
 import type { I18nManager } from '../i18n/manager.js';
 
-/** Format clock milliseconds as `M:SS`. */
-export function formatClock(ms: number): string {
+/** Use H:MM:SS for correspondence clocks, M:SS for live games. */
+export function formatClock(ms: number, daily = false): string {
   const totalSeconds = Math.max(0, Math.floor(ms / 1000));
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
+  if (daily) {
+    return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+  }
   return `${minutes}:${seconds.toString().padStart(2, '0')}`;
 }
 
@@ -20,6 +23,7 @@ export function formatTimeControl(
 ): string {
   const t = i18n.t.bind(i18n);
   if (tc.kind === 'unlimited') return t('timeControl.unlimited');
+  if (tc.kind === 'daily') return t('timeControl.daily');
   if (tc.kind === 'sudden_death') {
     const sec = tc.initialMs / 1000;
     if (sec >= 60 && sec % 60 === 0) {

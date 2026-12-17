@@ -14533,6 +14533,7 @@
               "increment",
               "delay",
               "sudden_death",
+              "daily",
               "unlimited"
             ]
           }

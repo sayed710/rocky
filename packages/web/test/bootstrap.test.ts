@@ -318,6 +318,8 @@ test('formatClock formats milliseconds as M:SS', () => {
   assert.equal(formatClock(59_000), '0:59');
   assert.equal(formatClock(0), '0:00');
   assert.equal(formatClock(3_600_000), '60:00');
+  assert.equal(formatClock(86_400_000, true), '24:00:00');
+  assert.equal(formatClock(59_000, true), '0:00:59');
   assert.equal(formatClock(-5_000), '0:00'); // clamped to 0
 });
 

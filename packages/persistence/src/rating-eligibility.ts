@@ -52,7 +52,7 @@ const RESULTS_BY_TERMINATION: ReadonlyMap<Termination, readonly ResultString[]> 
 ]);
 const UNPLAYED_TERMINATIONS: ReadonlySet<Termination> = new Set<Termination>(['aborted', 'no_show']);
 const WINNER_BY_RESULT: Readonly<Record<ResultString, 'w' | 'b' | null>> = { '1-0': 'w', '0-1': 'b', '1/2-1/2': null, '*': null };
-const TIME_CONTROL_KINDS: ReadonlySet<unknown> = new Set(['increment', 'delay', 'sudden_death', 'unlimited']);
+const TIME_CONTROL_KINDS: ReadonlySet<unknown> = new Set(['increment', 'delay', 'sudden_death', 'daily', 'unlimited']);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

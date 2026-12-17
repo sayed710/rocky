@@ -18,7 +18,7 @@ export interface TimeControl {
   readonly incrementMs: number;
   /** Delay before a move starts consuming time (Bronstein/US delay). */
   readonly delayMs: number;
-  readonly kind: 'increment' | 'delay' | 'sudden_death' | 'unlimited';
+  readonly kind: 'increment' | 'delay' | 'sudden_death' | 'daily' | 'unlimited';
 }
 
 /** Mutable-by-copy clock state for both sides. */
@@ -89,6 +89,8 @@ export function charge(
   const flagged = after <= 0;
   if (flagged) {
     after = 0;
+  } else if (tc.kind === 'daily') {
+    after = tc.initialMs;
   } else if (tc.kind === 'increment') {
     after += tc.incrementMs;
   }
