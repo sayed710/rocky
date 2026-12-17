@@ -107,7 +107,7 @@ for (const viewport of [
     await openCreateGame(page);
     const createForm = page.locator('#create-game-form');
 
-    await expect(createForm.locator('input[name="cg-time"]')).toHaveCount(12);
+    await expect(createForm.locator('input[name="cg-time"]')).toHaveCount(13);
     await expect(createForm.locator('input[name="cg-mode"]')).toHaveCount(2);
     await expect(createForm.locator('input[name="cg-variant"]')).toHaveCount(8);
     await expect(createForm.locator('input[name="cg-color"]')).toHaveCount(3);
@@ -123,7 +123,7 @@ for (const viewport of [
       radios.map((radio) => (radio as HTMLInputElement).value),
     )).toEqual([
       '1+0', '2+1', '3+0', '3+2', '5+0', '5+3',
-      '10+0', '10+5', '15+10', '30+20', 'unlimited', 'custom',
+      '10+0', '10+5', '15+10', '30+20', 'unlimited', 'custom', 'daily',
     ]);
     expect(await createForm.locator('input[name="cg-mode"]').evaluateAll((radios) =>
       radios.map((radio) => (radio as HTMLInputElement).value),
@@ -565,6 +565,18 @@ test('Unlimited is reachable and selectable by keyboard alone, with a visible fo
   });
   expect(outline.style).not.toBe('none');
   expect(Number.parseFloat(outline.width)).toBeGreaterThanOrEqual(3);
+});
+
+test('daily seek explains offline time and submits a fresh day per turn', async ({ page }) => {
+  await openCreateGame(page);
+  const form = page.locator('#create-game-form');
+  await form.locator('.cg-chip:has(input[value="daily"])').click();
+  await expect(form.locator('.cg-time-summary')).toContainText('24 hours');
+  const request = seekRequest(page);
+  await form.locator('.cg-submit').click();
+  expect((await request).postDataJSON().timeControl).toEqual({
+    kind: 'daily', initialMs: 86400000, incrementMs: 0, delayMs: 0,
+  });
 });
 
 test('Unlimited with Random and Casual reaches the exact zero-duration payload', async ({ page }) => {

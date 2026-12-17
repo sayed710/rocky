@@ -100,6 +100,8 @@ body:has(#focus-game[aria-pressed=true]) #game-main .metadata-row:has(#meta-spec
 #blindfold-game[aria-pressed=true]{background:var(--fg);color:var(--bg)}
 #blindfold-game{margin-block:8px;width:100%}
 #blindfold-move{font-weight:600;margin-block:0 8px}
+.clock[data-daily=true]{font-size:1.125rem;flex-wrap:wrap;gap:8px}
+.clock[data-daily=true] .clock-side{flex:1 0 auto;flex-direction:column;gap:2px}
 body:has(#blindfold-game[aria-pressed=true]) :is(#board .cb-piece,.cb-float){visibility:hidden}
 body:has(#blindfold-game[aria-pressed=true]) #board :is(.cb-last,.cb-premove)::before,
 body:has(#blindfold-game[aria-pressed=true]) #board :is(.cb-legal,.cb-capture)::after{display:none}

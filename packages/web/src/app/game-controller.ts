@@ -79,7 +79,7 @@ export interface GameControllerCallbacks {
   /** Called when the side-to-move / my-turn status changes. */
   onTurn: (myTurn: boolean) => void;
   /** Called when the clock values change (ms remaining for white / black). */
-  onClock: (whiteMs: number, blackMs: number) => void;
+  onClock: (whiteMs: number, blackMs: number, daily: boolean) => void;
   /** Called when the game status changes (e.g. "playing", "checkmate 1-0"). */
   onStatus: (text: string) => void;
   /**
@@ -354,7 +354,7 @@ export class GameController {
     if (shouldEmit) {
       this.currentClock = { w: displayW, b: displayB };
       this.lastEmittedSec = { w: secW, b: secB };
-      this.callbacks.onClock(displayW, displayB);
+      this.callbacks.onClock(displayW, displayB, state.snapshot?.timeControl?.kind === 'daily');
     }
   }
 

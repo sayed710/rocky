@@ -2121,7 +2121,7 @@ test('mountLobby: create-game renders canonical choices with the advanced ones d
   const form = elements.get('create-game')!.querySelector('#create-game-form')!;
   assert.deepEqual(
     form.querySelectorAll<FakeDOMElement>('input[name="cg-time"]').map((radio) => radio.value),
-    ['1+0', '2+1', '3+0', '3+2', '5+0', '5+3', '10+0', '10+5', '15+10', '30+20', 'unlimited', 'custom'],
+    ['1+0', '2+1', '3+0', '3+2', '5+0', '5+3', '10+0', '10+5', '15+10', '30+20', 'unlimited', 'custom', 'daily'],
   );
   assert.deepEqual(
     form.querySelectorAll<FakeDOMElement>('input[name="cg-mode"]').map((radio) => radio.value),

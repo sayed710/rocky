@@ -1301,7 +1301,7 @@ export class GameSync {
       && typeof t.incrementMs === 'number' && Number.isFinite(t.incrementMs) && t.incrementMs >= 0
       && typeof t.delayMs === 'number' && Number.isFinite(t.delayMs) && t.delayMs >= 0;
     if (!hasValidTimes) return false;
-    return t.kind === 'increment' || t.kind === 'delay' || t.kind === 'sudden_death' || t.kind === 'unlimited';
+    return t.kind === 'increment' || t.kind === 'delay' || t.kind === 'sudden_death' || t.kind === 'daily' || t.kind === 'unlimited';
   }
 
   private isValidClock(clock: unknown): boolean {

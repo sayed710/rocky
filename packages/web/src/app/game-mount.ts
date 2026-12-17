@@ -177,6 +177,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   const statusEl = doc.getElementById('status');
   const flipEl = doc.getElementById('flip');
   const whiteClockTimeEl = doc.getElementById('clock-white')?.querySelector<HTMLElement>('.clock-time');
+  const clockPanel = doc.getElementById('clock');
   const blackClockTimeEl = doc.getElementById('clock-black')?.querySelector<HTMLElement>('.clock-time');
 
   // Game metadata
@@ -1554,13 +1555,14 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         authoritativeGameTurn = myTurn;
         board.setTurn(myTurn);
       },
-      onClock: (whiteMs: number, blackMs: number) => {
+      onClock: (whiteMs: number, blackMs: number, daily: boolean) => {
+        clockPanel?.setAttribute('data-daily', String(daily));
         if (whiteClockTimeEl) {
-          whiteClockTimeEl.textContent = formatClock(whiteMs);
+          whiteClockTimeEl.textContent = formatClock(whiteMs, daily);
           applyLtrIsolation(whiteClockTimeEl);
         }
         if (blackClockTimeEl) {
-          blackClockTimeEl.textContent = formatClock(blackMs);
+          blackClockTimeEl.textContent = formatClock(blackMs, daily);
           applyLtrIsolation(blackClockTimeEl);
         }
       },

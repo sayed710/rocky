@@ -298,6 +298,9 @@ export class CreateGamePanel {
       if (unlLabelSpan) {
         unlLabelSpan.textContent = this.i18n.t('lobby.timeUnlimited');
       }
+      const daily = this.form.querySelector<HTMLInputElement>('input[name="cg-time"][value="daily"]')?.closest('label');
+      const dailyLabel = daily?.querySelector('.cg-chip-label');
+      if (dailyLabel) dailyLabel.textContent = this.i18n.t('timeControl.daily');
       const customRadio = this.form.querySelector<HTMLInputElement>(`input[name="cg-time"][value="${CUSTOM_PRESET_ID}"]`);
       const customLabelSpan = customRadio?.closest('label')?.querySelector('.cg-chip-label');
       if (customLabelSpan) {
@@ -361,6 +364,7 @@ export class CreateGamePanel {
         getSpeedLabel(estimateSpeed(UNLIMITED_TIME_CONTROL), this.i18n),
       ),
       this.radio('cg-time', CUSTOM_PRESET_ID, this.i18n.t('lobby.timeCustom'), initialTimeId === CUSTOM_PRESET_ID),
+      this.radio('cg-time', 'daily', this.i18n.t('timeControl.daily'), initialTimeId === 'daily'),
     );
     this.timeLegend = el(this.doc, 'legend', {}, this.i18n.t('lobby.time'));
     return el(
@@ -670,7 +674,7 @@ export class CreateGamePanel {
       };
     }
 
-    if (selected === UNLIMITED_TIME_ID) {
+    if (selected === UNLIMITED_TIME_ID || selected === 'daily') {
       // The custom fields are deliberately not read: they belong to a choice that
       // is not selected, so whatever they hold — valid or not — cannot reach the
       // request or block it.
@@ -682,12 +686,14 @@ export class CreateGamePanel {
       return {
         params: {
           variant,
-          timeControl: UNLIMITED_TIME_CONTROL,
+          timeControl: selected === 'daily'
+            ? { kind: 'daily', initialMs: 86_400_000, incrementMs: 0, delayMs: 0 }
+            : UNLIMITED_TIME_CONTROL,
           rated: mode === 'rated',
           color,
           ...ratings,
         },
-        prefs: { time: UNLIMITED_TIME_ID, mode, variant, color, ...ratings },
+        prefs: { time: selected, mode, variant, color, ...ratings },
       };
     }
 
@@ -908,6 +914,10 @@ export class CreateGamePanel {
       return;
     }
     this.clearCustomError();
+    if (selected === 'daily') {
+      this.timeSummary.textContent = this.i18n.t('lobby.dailySummary');
+      return;
+    }
     if (selected === UNLIMITED_TIME_ID) {
       this.timeSummary.textContent = this.i18n.t('lobby.timeUnlimitedSummary', {
         speed: getSpeedLabel(estimateSpeed(UNLIMITED_TIME_CONTROL), this.i18n),

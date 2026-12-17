@@ -626,7 +626,7 @@ export class Game {
       if (!s.releasedClock.isChessApplicable) return null;
       return computeFlagDeadline(s.releasedClock.basis, s.timeControl);
     }
-    if (s.ply === 0) return null;
+    if (s.ply === 0 && s.timeControl.kind !== 'daily') return null;
     return flagDeadline(s.clock, s.position.turn, s.timeControl);
   }
 
@@ -641,7 +641,7 @@ export class Game {
       if (!s.releasedClock.isChessApplicable) return false;
       return hasFlaggedAt(s.releasedClock.basis, at, s.timeControl);
     }
-    if (s.ply === 0) return false;
+    if (s.ply === 0 && s.timeControl.kind !== 'daily') return false;
     return hasFlagged(s.clock, s.position.turn, at, s.timeControl);
   }
 

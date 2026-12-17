@@ -49,7 +49,7 @@ export interface TimeControl {
   readonly initialMs: number;
   readonly incrementMs: number;
   readonly delayMs: number;
-  readonly kind: 'increment' | 'delay' | 'sudden_death' | 'unlimited';
+  readonly kind: 'increment' | 'delay' | 'sudden_death' | 'daily' | 'unlimited';
 }
 
 export type ResultString = '1-0' | '0-1' | '1/2-1/2' | '*';
@@ -472,7 +472,7 @@ function validState(value: Record<string, unknown>): boolean {
     VARIANTS.some(v => v === value.variant) && record(value.players) &&
     typeof value.players.white === 'string' && typeof value.players.black === 'string' &&
     record(tc) && nonnegative(tc.initialMs) && nonnegative(tc.incrementMs) && nonnegative(tc.delayMs) &&
-    typeof tc.kind === 'string' && ['increment', 'delay', 'sudden_death', 'unlimited'].includes(tc.kind) &&
+    typeof tc.kind === 'string' && ['increment', 'delay', 'sudden_death', 'daily', 'unlimited'].includes(tc.kind) &&
     typeof value.fen === 'string' && typeof value.fenHash === 'string' &&
     typeof value.ply === 'number' && Number.isSafeInteger(value.ply) && value.ply >= 0 && color(value.turn) &&
     clock(value.clock) && (value.turnStartedAt === null || nonnegative(value.turnStartedAt)) &&

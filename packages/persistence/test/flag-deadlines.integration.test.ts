@@ -82,6 +82,22 @@ async function row(pool: Pool, gameId: string): Promise<{ seq: number; due: numb
   return res.rows[0] ? { seq: res.rows[0].seq, due: Number(res.rows[0].due_ms) } : null;
 }
 
+test('daily opening deadline is replaced by the first move and removed on expiry', { skip }, async () => {
+  await withTestDatabase(async ({ pool }) => {
+    await migrate(pool, MIGRATIONS);
+    const store = new PostgresEventStore(pool);
+    const day = 86_400_000;
+    const daily: TimeControl = { kind: 'daily', initialMs: day, incrementMs: 0, delayMs: 0 };
+    const id = await create(store, pool, daily);
+    assert.deepEqual(await row(pool, id), { seq: 0, due: T0 + day });
+    await step(store, id, g => g.playMove('e2e4', T0 + 500));
+    assert.deepEqual(await row(pool, id), { seq: 1, due: T0 + day + 500 });
+    const idle = await create(store, pool, daily);
+    await step(store, idle, g => g.claimFlag(T0 + day));
+    assert.equal(await row(pool, idle), null);
+  });
+});
+
 test('migration 0043 adds the trigger-kept flag queue with an index the worker query uses', { skip }, async () => {
   await withTestDatabase(async ({ pool }) => {
     await migrate(pool, MIGRATIONS);
