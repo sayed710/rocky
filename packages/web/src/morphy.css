@@ -101,7 +101,7 @@ body:has(#focus-game[aria-pressed=true]) #game-main .metadata-row:has(#meta-spec
 #blindfold-game{margin-block:8px;width:100%}
 #blindfold-move{font-weight:600;margin-block:0 8px}
 body:has(#blindfold-game[aria-pressed=true]) :is(#board .cb-piece,.cb-float){visibility:hidden}
-body:has(#blindfold-game[aria-pressed=true]) #board .cb-last::before,
+body:has(#blindfold-game[aria-pressed=true]) #board :is(.cb-last,.cb-premove)::before,
 body:has(#blindfold-game[aria-pressed=true]) #board :is(.cb-legal,.cb-capture)::after{display:none}
 .nav{flex:1;justify-content:center;font-weight:650}
 .nav-search{position:relative}
