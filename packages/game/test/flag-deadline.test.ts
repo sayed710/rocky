@@ -33,6 +33,24 @@ function create(tc: TimeControl, opts: { source?: 'seek'; variant?: Variant; fen
   return game;
 }
 
+test('daily flags from acceptance without a first move, even after replay', () => {
+  const day = 86_400_000;
+  const created = Game.create({
+    gameId: 'daily', at: T0, players: { white: 'w', black: 'b' },
+    timeControl: { kind: 'daily', initialMs: day, incrementMs: 0, delayMs: 0 },
+  });
+  const game = Game.fromEvents(created.events);
+  assert.equal(game.flagDeadline, T0 + day);
+  assert.equal(game.timeoutDue(T0 + day - 1), false);
+  assert.equal(game.timeoutDue(T0 + day), true);
+  assert.deepEqual(game.claimFlag(T0 + day).events, [
+    { type: 'GameEnded', at: T0 + day, termination: 'timeout', result: '0-1', winner: 'b' },
+  ]);
+  const moved = game.playMove('e2e4', T0 + day - 1).game;
+  assert.equal(moved.flagDeadline, T0 + 2 * day - 1);
+  assert.equal(moved.timeoutDue(T0 + day), false);
+});
+
 for (const clock of [SUDDEN,FISCHER,DELAY]) {
   test(`${clock.kind}: mate on halfmove 100 outranks the draw only before the deadline`, async () => {
     const start = create(clock, { fen:'6k1/8/6K1/5Q2/8/8/8/8 b - - 98 1' });
