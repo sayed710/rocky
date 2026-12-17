@@ -9,7 +9,7 @@ export function streak(days:Progress,today:number){
 }
 
 export function dailyCalendar(doc:Document,t:(ar:string,en:string)=>string,locale:string,
-  days:Progress,today:number,selected:number,openDay:(day:number)=>void){
+  days:Progress,today:number,selected:number,openDay:(day?:number)=>void){
   const make=<K extends keyof HTMLElementTagNameMap>(tag:K,label='')=>{
     const node=doc.createElement(tag);node.textContent=label;return node;
   };
@@ -27,7 +27,7 @@ export function dailyCalendar(doc:Document,t:(ar:string,en:string)=>string,local
   let month=selected;
   const grid=make('div');grid.className='daily-grid';
   const prev=action(t('السابق','Previous'),()=>{month=start(month,-1);draw();});
-  const jump=action(t('اليوم','Today'),()=>openDay(today));
+  action(t('اليوم','Today'),()=>openDay());
   const next=action(t('التالي','Next'),()=>{month=start(month,1);draw();});
   function start(day:number,delta=0){
     const d=date(day);
@@ -37,7 +37,6 @@ export function dailyCalendar(doc:Document,t:(ar:string,en:string)=>string,local
     const begin=start(month),end=start(month,1);
     heading.textContent=format(begin,{month:'long',year:'numeric'});
     prev.disabled=begin<=first;next.disabled=end>today;
-    jump.disabled=selected===today&&start(today)===begin;
     grid.replaceChildren();
     for(let i=0;i<7;i++)grid.append(make('small',format(4+i,{weekday:'narrow'})));
     for(let i=0;i<(date(begin).getUTCDay()+6)%7;i++)grid.append(make('span'));

@@ -18,6 +18,15 @@ test('daily archive restores server progress after clearing device history',asyn
   await page.locator('[data-practice=daily]').click();
   const current=page.locator('.daily-grid [aria-current=date]');
   const today=Number(await current.getAttribute('data-day'));
+  await page.evaluate(({today,id})=>{
+    const prefix='morphy.practice.'+id+'.';
+    localStorage.setItem(prefix+'day',String(today));
+    localStorage.setItem(prefix+'streak','99');
+    localStorage.setItem(prefix+'calendar',JSON.stringify([[today,true]]));
+  },{today,id:auth.user.id});
+  await page.locator('.daily-controls').getByText('Today',{exact:true}).click();
+  await expect(current).not.toContainText('✓');
+  await expect(page.locator('#training-panel')).toContainText('Day streak 0');
   const p=edgeMate(dailySeed(today));
   const mate=p.legalMoves().find(m=>{const s=p.play(m).status();return s.over&&s.reason==='checkmate';})!;
   const uci=p.toUci(mate);

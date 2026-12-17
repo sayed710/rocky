@@ -74,6 +74,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
   }
   const today=()=>Math.floor(Date.now()/86400000);
   let unsavedDays:Progress|undefined;
+  let verifiedDay:number|undefined;
   function localDays():Progress{
     const days:Progress=new Map();
     const last=Number(read('day'));
@@ -93,18 +94,19 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
   const dailyLabel=()=>t('لغز اليوم','Daily puzzle');
   async function openDaily(day?:number){
     const owner=player?.userId;
-    if(!owner){practice('daily',dailyLabel(),undefined,undefined,{day:day??today(),now:today(),days:localDays()});return;}
+    if(!owner){
+      const now=today();
+      const chosen=day!==undefined&&day<=now&&day>now-365?day:now;
+      practice('daily',dailyLabel(),undefined,undefined,{day:chosen,now,days:localDays()});return;
+    }
     open(dailyLabel());
     const token=generation;
     const message=el('p',t('جارٍ تحميل التقويم…','Loading calendar…'));dialog!.append(message);
     try{
       const data=await api.users.daily();
       if(token!==generation||!dialog!.open||player?.userId!==owner)return;
-      const days=localDays();
-      for(const entry of data.days)days.set(entry.day,entry.onTime);
-      if(days.get(data.today)){
-        save('streak',String(streak(days,data.today)));save('day',String(data.today));
-      }
+      const days:Progress=new Map(data.days.map(entry=>[entry.day,entry.onTime]));
+      verifiedDay=days.get(data.today)?data.today:undefined;
       const chosen=day!==undefined&&day<=data.today&&day>data.today-365?day:data.today;
       practice('daily',dailyLabel(),undefined,undefined,{day:chosen,now:data.today,days});
     }catch{
@@ -701,7 +703,9 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
           const result=await api.users.daily({day,move});
           if(token!==generation||player?.userId!==owner)return;
           calendar.now=result.today;
+          days.clear();
           for(const entry of result.days)days.set(entry.day,entry.onTime);
+          verifiedDay=days.get(result.today)?result.today:undefined;
         }catch{
           if(token!==generation||player?.userId!==owner)return;
           feedback.textContent=syncError();
@@ -717,7 +721,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
           warning.hidden=false;warning.textContent=storageWarning();
         }
       }
-      if(day===calendar.now){
+      if(!owner&&day===calendar.now){
         save('streak',String(streak(days,calendar.now)));save('day',String(day));
       }
       feedback.textContent='✓';
@@ -743,7 +747,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     hub!.replaceChildren(el('h2',t('التدريب','Practice')));
     const grid=el('div','','practice-menu');
     for(const [mode,label,detail] of [
-      ['daily',t('لغز اليوم','Daily puzzle'),Number(read('day'))===today()?'✓':t('مات في نقلة','Mate in one')],
+      ['daily',t('لغز اليوم','Daily puzzle'),(player?verifiedDay:Number(read('day')))===today()?'✓':t('مات في نقلة','Mate in one')],
       ['lessons',t('دروس تفاعلية','Guided lessons'),t('من الافتتاح للمات','First moves to mate')],
       ['tactics',t('مات في نقلتين','Mate in two'),t('٦ ألغاز','6 puzzles')],
       ['three',t('تحدّي السرعة','Sprint'),t('٣ دقائق','3 minutes')],
@@ -794,6 +798,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     },
     session(p:Player){
       if(player?.userId!==p?.userId){
+        verifiedDay=undefined;
         temporaryAttempts=undefined;
         if(dialog.open)dialog.close();
       }

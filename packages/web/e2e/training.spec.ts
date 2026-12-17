@@ -59,6 +59,9 @@ test('calendar keeps the selected UTC day through restart and midnight',async({p
   await page.locator('[data-practice=daily]').click();
   await expect(cell(day)).toContainText('✓');
   await expect(cell(day+1)).toContainText('✓');
+  await page.clock.setFixedTime(new Date('2026-03-03T00:01:00Z'));
+  await panel.getByRole('button',{name:'Today',exact:true}).click();
+  await expect(cell(day+2)).toHaveAttribute('aria-pressed','true');
   expect(await panel.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1);
 });
 
