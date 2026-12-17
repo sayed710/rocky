@@ -69,6 +69,8 @@ test.describe('Game actions flow', () => {
       await expect(status2).toHaveText(/your move/i, { timeout: 10_000 });
 
       // White leaves a live confirmation open while Black ends the game.
+      await page1.getByRole('button',{name:'Focus mode',exact:true}).click();
+      await expect(page1.locator('#auth-status')).toBeHidden();
       await page1.click('#action-resign');
       await expect(page1.locator('#confirm-resign-yes')).toBeFocused();
 
@@ -84,6 +86,8 @@ test.describe('Game actions flow', () => {
 
       // The terminal view removes live actions while retaining the authoritative result.
       await expect(page1.locator('#game-actions')).toBeHidden();
+      await expect(page1.locator('#focus-game')).toBeHidden();
+      await expect(page1.locator('#auth-status')).toBeVisible();
       await expect(page2.locator('#game-actions')).toBeHidden();
       await expect(page1.locator('#confirm-resign')).toBeHidden();
       await expect(status1).toBeFocused();
