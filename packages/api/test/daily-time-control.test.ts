@@ -14,6 +14,39 @@ test('daily is fixed per move and exports as one move per day', () => {
   }
 });
 
+test('only the waiting player may store a legal conditional reply for the current ply', async()=>{
+  const h=await startHarness();
+  try {
+    const white=await h.makeUser('line-white');
+    const black=await h.makeUser('line-black');
+    const viewer=await h.makeUser('line-viewer');
+    const created=await h.json('POST','/v1/seeks',{token:white.token,
+      body:{variant:'standard',color:'white',timeControl:daily,rated:false}});
+    const accepted=await h.json('POST',`/v1/seeks/${created.body.id}/accept`,{token:black.token});
+    const path=`/v1/games/${accepted.body.gameId}/conditional-reply`;
+    let saved:{expected:string;reply:string}|null=null;
+    Object.assign(h.repos.events,{
+      async manageReply(_id:string,_head:number,owner:string,ply:number,change?:typeof saved){
+        assert.equal(owner,black.userId);
+        assert.equal(ply,0);
+        if(change!==undefined)saved=change;
+        return saved;
+      },
+    });
+    const post=(token:string,body:Record<string,unknown>)=>h.json('POST',path,{token,body});
+    const line={expected:'e2e4',reply:'e7e5'};
+    const save={action:'save',ply:0,...line};
+    assert.equal((await post(white.token,save)).status,409);
+    assert.equal((await post(black.token,{...save,ply:2})).status,409);
+    assert.equal((await post(black.token,{...save,reply:'e7e4'})).status,422);
+    assert.deepEqual((await post(black.token,save)).body,line);
+    assert.equal((await post(viewer.token,{action:'read',ply:0})).status,404);
+    assert.equal((await post(white.token,{action:'read',ply:0})).status,409);
+    assert.deepEqual((await post(black.token,{action:'read',ply:0})).body,line);
+    assert.deepEqual((await post(black.token,{action:'clear',ply:0})).body,{expected:'',reply:''});
+  } finally {await h.close();}
+});
+
 test('daily challenges use the correspondence pool and can be accepted asynchronously', async () => {
   const h = await startHarness();
   try {

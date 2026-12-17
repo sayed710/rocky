@@ -78,6 +78,7 @@ export interface GameControllerCallbacks {
   onPosition: (fen: string) => void;
   /** Called when the side-to-move / my-turn status changes. */
   onTurn: (myTurn: boolean) => void;
+  onConditionalTurn?: (ply:number|null) => void;
   /** Called when the clock values change (ms remaining for white / black). */
   onClock: (whiteMs: number, blackMs: number, daily: boolean) => void;
   /** Called when the game status changes (e.g. "playing", "checkmate 1-0"). */
@@ -436,6 +437,11 @@ export class GameController {
       this.currentMyTurn = myTurn;
       this.callbacks.onTurn(myTurn);
     }
+    this.callbacks.onConditionalTurn?.(
+      state.connected && !state.recovering && state.pending===null && state.status?.over===false &&
+      state.turn!==null && state.myColor!==null && state.turn!==state.myColor &&
+      state.adjudication!=='proving' && state.snapshot?.timeControl?.kind==='daily' ? state.ply : null
+    );
 
     // --- Clock (with change detection and live countdown timer) ---
     const isLive = state.status?.over === false && state.clock !== null && state.turn !== null && state.turnStartedAt !== null;

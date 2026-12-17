@@ -97,6 +97,11 @@ body:has(#focus-game[aria-pressed=true]) #game-main :is(#game-export,#game-shari
 body:has(#focus-game[aria-pressed=true]) #game-main .metadata-row:has(#meta-spectators){display:none}
 #focus-game[aria-pressed=true]{background:var(--fg);color:var(--bg)}
 /* Visual practice only. Keep accessible square names and promotion choices. */
+#daily-reply details{background:var(--panel-strong);border-radius:10px;padding:12px;margin-block:8px}
+#daily-reply summary{cursor:pointer;font-weight:700}
+#daily-reply form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#daily-reply input{width:100%;box-sizing:border-box;margin-block:6px}
+#daily-reply p{grid-column:1/-1;font-size:.9rem;margin-block:8px}
 #blindfold-game[aria-pressed=true]{background:var(--fg);color:var(--bg)}
 #blindfold-game{margin-block:8px;width:100%}
 #blindfold-move{font-weight:600;margin-block:0 8px}

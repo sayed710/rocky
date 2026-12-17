@@ -1246,6 +1246,83 @@
         }
       }
     },
+    "/v1/games/{gameId}/conditional-reply": {
+      "post": {
+        "summary": "Manage your private reply for the current daily turn",
+        "tags": [
+          "games"
+        ],
+        "operationId": "post_v1_games_by_gameId_conditional_reply",
+        "responses": {
+          "200": {
+            "description": "Your reply or empty strings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConditionalResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Position changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "gameId",
+            "in": "path",
+            "required": true,
+            "description": "Game ID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConditionalRequest"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/me/daily-puzzles": {
       "get": {
         "summary": "Read private daily puzzle completions",
@@ -15015,6 +15092,49 @@
                 }
               }
             }
+          }
+        }
+      },
+      "ConditionalRequest": {
+        "type": "object",
+        "required": [
+          "ply",
+          "action"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "ply": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "read",
+              "save",
+              "clear"
+            ]
+          },
+          "expected": {
+            "type": "string"
+          },
+          "reply": {
+            "type": "string"
+          }
+        }
+      },
+      "ConditionalResponse": {
+        "type": "object",
+        "required": [
+          "expected",
+          "reply"
+        ],
+        "properties": {
+          "expected": {
+            "type": "string"
+          },
+          "reply": {
+            "type": "string"
           }
         }
       },

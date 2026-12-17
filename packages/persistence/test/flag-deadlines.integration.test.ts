@@ -82,6 +82,29 @@ async function row(pool: Pool, gameId: string): Promise<{ seq: number; due: numb
   return res.rows[0] ? { seq: res.rows[0].seq, due: Number(res.rows[0].due_ms) } : null;
 }
 
+test('daily replies are private, expire on a different move and fence a concurrent cancellation', {skip}, async()=>{
+  await withTestDatabase(async({pool})=>{
+    await migrate(pool,MIGRATIONS);
+    const store=new PostgresEventStore(pool);
+    const id=await create(store,pool,{kind:'daily',initialMs:86400000,incrementMs:0,delayMs:0});
+    const owner=uuidv7(), other=uuidv7();
+    const line={expected:'e2e4',reply:'e7e5'};
+    await store.manageReply(id,0,owner,0,line);
+    assert.equal(await store.manageReply(id,0,other,0),null);
+    assert.deepEqual(await store.readReply(id,0,owner),line);
+    const game=Game.fromEvents((await store.load(id)).map(e=>e.event));
+    const first=game.playMove(line.expected,T0+1);
+    const second=first.game.playMove(line.reply,T0+1);
+    await store.manageReply(id,0,owner,0,null);
+    await assert.rejects(store.append(id,0,[...first.events,...second.events],undefined,{...line,owner,ply:0}));
+    assert.equal((await store.load(id)).length,1);
+    await store.manageReply(id,0,owner,0,line);
+    await step(store,id,g=>g.playMove('d2d4',T0+2));
+    assert.equal(await store.readReply(id,0,owner),null);
+    await assert.rejects(store.manageReply(id,0,owner,0,line));
+  });
+});
+
 test('daily opening deadline is replaced by the first move and removed on expiry', { skip }, async () => {
   await withTestDatabase(async ({ pool }) => {
     await migrate(pool, MIGRATIONS);

@@ -80,6 +80,8 @@ export interface ActiveGameRecord {
  *  - return events in ascending `seq` order from {@link load}/{@link loadSince}.
  */
 export interface EventStore {
+  manageReply?(gameId: string, head: number, owner: string, ply: number,
+    change?: {expected:string; reply:string} | null): Promise<{expected:string; reply:string} | null>;
   /**
    * Append `events` after `expectedSeq` (the caller's last known head; `-1` for a
    * brand-new game). Atomic. Returns the new head seq. Throws {@link ConcurrencyError}
