@@ -83,8 +83,11 @@ test.describe('Game actions flow', () => {
       await expect(page1.locator('#board [data-mark]')).toHaveCount(0);
 
       // White leaves a live confirmation open while Black ends the game.
+      await expect(page1.locator('#blindfold-move')).toContainText('e2e4');
+      await expect(page2.locator('#blindfold-move')).toBeHidden();
       await expect(page1.locator('#board .cb-piece:visible')).toHaveCount(0);
       await page1.getByRole('button',{name:'Show pieces'}).click();
+      await expect(page1.locator('#blindfold-move')).toBeHidden();
       await expect(page1.locator('#board [data-square=e4] .cb-piece')).toBeVisible();
       await blindfold.click();
       await page1.getByRole('button',{name:'Focus mode',exact:true}).click();

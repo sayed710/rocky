@@ -30,6 +30,7 @@ export const arMessages = {
   "game.focus.enter": "وضع التركيز",
   "game.blindfold.enter": "اللعب من الذاكرة",
   "game.blindfold.exit": "إظهار القطع",
+  "game.blindfold.last": "آخر نقلة",
   "game.focus.exit": "إنهاء التركيز",
   "shell.flipBoard": "قلب الرقعة",
   "shell.flipBoardAria": "قلب الرقعة",

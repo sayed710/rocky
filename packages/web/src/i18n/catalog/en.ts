@@ -35,6 +35,7 @@ export const enMessages = {
   'game.focus.enter': 'Focus mode',
   'game.blindfold.enter': 'Blindfold practice',
   'game.blindfold.exit': 'Show pieces',
+  'game.blindfold.last': 'Last move',
   'game.focus.exit': 'Exit focus mode',
   'shell.flipBoard': 'Flip',
   'shell.flipBoardAria': 'Flip board',

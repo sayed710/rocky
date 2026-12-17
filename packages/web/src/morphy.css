@@ -98,6 +98,8 @@ body:has(#focus-game[aria-pressed=true]) #game-main .metadata-row:has(#meta-spec
 #focus-game[aria-pressed=true]{background:var(--fg);color:var(--bg)}
 /* Visual practice only. Keep accessible square names and promotion choices. */
 #blindfold-game[aria-pressed=true]{background:var(--fg);color:var(--bg)}
+#blindfold-game{margin-block:8px;width:100%}
+#blindfold-move{font-weight:600;margin-block:0 8px}
 body:has(#blindfold-game[aria-pressed=true]) :is(#board .cb-piece,.cb-float){visibility:hidden}
 body:has(#blindfold-game[aria-pressed=true]) #board .cb-last::before,
 body:has(#blindfold-game[aria-pressed=true]) #board :is(.cb-legal,.cb-capture)::after{display:none}
