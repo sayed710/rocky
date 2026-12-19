@@ -1284,8 +1284,28 @@
               }
             }
           },
+          "404": {
+            "description": "Game not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "409": {
-            "description": "Position changed",
+            "description": "Position changed or conditional replies unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Illegal conditional line",
             "content": {
               "application/json": {
                 "schema": {

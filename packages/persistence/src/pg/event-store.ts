@@ -118,7 +118,7 @@ export class PostgresEventStore implements EventStore {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
-      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 23))', [gameId]);
+      await client.query('SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1::text, 23::bigint))', [gameId]);
       const actual = await this.headSeq(client, gameId);
       if (actual !== head) throw new ConcurrencyError(gameId, head, actual);
       if (change === null) {
@@ -164,7 +164,7 @@ export class PostgresEventStore implements EventStore {
       await client.query('BEGIN');
       if (expectedSeq === -1) await lockGameCreationPlayers(client, events);
       if (guard || events.some(event=>event.type==='GameEnded')) {
-        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 23))', [gameId]);
+        await client.query('SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1::text, 23::bigint))', [gameId]);
       }
       if (guard) {
         // Serialize with edits. A cancellation between lookup and append must
@@ -173,7 +173,7 @@ export class PostgresEventStore implements EventStore {
           'SELECT expected,reply FROM daily_replies WHERE game_id=$1 AND ply=$2 AND owner_id=$3',
           [gameId,guard.ply,guard.owner]);
         if ((row.rows[0]?.expected ?? '') !== guard.expected || (row.rows[0]?.reply ?? '') !== guard.reply) {
-          throw new PersistenceError('Daily position changed. Retry move.');
+          throw new ConcurrencyError(gameId,expectedSeq);
         }
       }
       const head = await this.headSeq(client, gameId);

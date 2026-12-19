@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { parseTimeControl } from '../src/domain';
 import { pgnTimeControl } from '../src/game-export/finished-game-pgn';
 import { startHarness } from './helpers';
+import { ConcurrencyError } from '@chess-platform/persistence';
 
 const daily = { kind: 'daily', initialMs: 86_400_000, incrementMs: 0, delayMs: 0 } as const;
 
@@ -24,15 +25,6 @@ test('only the waiting player may store a legal conditional reply for the curren
       body:{variant:'standard',color:'white',timeControl:daily,rated:false}});
     const accepted=await h.json('POST',`/v1/seeks/${created.body.id}/accept`,{token:black.token});
     const path=`/v1/games/${accepted.body.gameId}/conditional-reply`;
-    let saved:{expected:string;reply:string}|null=null;
-    Object.assign(h.repos.events,{
-      async manageReply(_id:string,_head:number,owner:string,ply:number,change?:typeof saved){
-        assert.equal(owner,black.userId);
-        assert.equal(ply,0);
-        if(change!==undefined)saved=change;
-        return saved;
-      },
-    });
     const post=(token:string,body:Record<string,unknown>)=>h.json('POST',path,{token,body});
     const line={expected:'e2e4',reply:'e7e5'};
     const save={action:'save',ply:0,...line};
@@ -44,6 +36,10 @@ test('only the waiting player may store a legal conditional reply for the curren
     assert.equal((await post(white.token,{action:'read',ply:0})).status,409);
     assert.deepEqual((await post(black.token,{action:'read',ply:0})).body,line);
     assert.deepEqual((await post(black.token,{action:'clear',ply:0})).body,{expected:'',reply:''});
+    Object.assign(h.repos.events,{manageReply:async()=>{throw new ConcurrencyError(accepted.body.gameId,0,1);}});
+    assert.equal((await post(black.token,save)).status,409);
+    Object.assign(h.repos,{conditionalRepliesEnabled:false});
+    assert.equal((await post(black.token,save)).body.error.message,'Conditional replies unavailable');
   } finally {await h.close();}
 });
 

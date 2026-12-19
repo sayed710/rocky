@@ -18,6 +18,7 @@ import {
   PLAYER_REPORT_REASONS,
   PLAYER_REPORT_STATUSES,
   PlayerLockUnavailableError,
+  ConcurrencyError,
   type RatingRow,
   type TournamentsRepository,
 } from '@chess-platform/persistence';
@@ -986,7 +987,8 @@ export function buildRouter(deps: RouteDeps): Router {
   router.post('/v1/games/:gameId/conditional-reply',doc({
     summary:'Manage your private reply for the current daily turn',tags:['games'],security:'bearer',
     params:[pathParam('gameId','Game ID')],requestSchema:'ConditionalRequest',
-    responses:{200:['ConditionalResponse','Your reply or empty strings'],409:['Error','Position changed']},
+    responses:{200:['ConditionalResponse','Your reply or empty strings'],404:['Error','Game not found'],
+      409:['Error','Position changed or conditional replies unavailable'],422:['Error','Illegal conditional line']},
   }),AUTHED,async ctx=>{
     const {userId}=requireAuth(ctx);
     const id=parseUuid(ctx.params['gameId']!,'gameId');
@@ -994,7 +996,7 @@ export function buildRouter(deps: RouteDeps): Router {
     const action=oneOf(reqString(body,'action'),['read','save','clear'],'action');
     const ply=optInt(body,'ply',{min:0,max:2147483646});
     if(ply===undefined)throw HttpError.badRequest('Missing ply');
-    if(!repos.events.manageReply || process.env['ADJUDICATION_ENABLED']==='1') {
+    if(!repos.events.manageReply || repos.conditionalRepliesEnabled===false || process.env['ADJUDICATION_ENABLED']==='1') {
       throw HttpError.conflict('Conditional replies unavailable');
     }
     const log=await repos.events.load(id);
@@ -1020,8 +1022,13 @@ export function buildRouter(deps: RouteDeps): Router {
       }catch{throw HttpError.validation('Illegal conditional line');}
       change={expected,reply};
     }
-    const saved=await repos.events.manageReply(id,log[log.length-1]!.seq,userId,game.ply,change);
-    return json(200,saved??{expected:'',reply:''},raceHeaders);
+    try{
+      const saved=await repos.events.manageReply(id,log[log.length-1]!.seq,userId,game.ply,change);
+      return json(200,saved??{expected:'',reply:''},raceHeaders);
+    }catch(error){
+      if(error instanceof ConcurrencyError)throw HttpError.conflict('Position changed');
+      throw error;
+    }
   });
   const dailyTime=()=>Math.floor(clock.now()/86400000);
   router.get('/v1/me/daily-puzzles',doc({

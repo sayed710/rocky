@@ -48,6 +48,8 @@ services:
       postgres:
         condition: service_healthy
     environment:
+      # Only opt in where the gateway's move processing mode is known.
+      ADJUDICATION_ENABLED: &gateway_adjudication "${ADJUDICATION_ENABLED:-0}"
       DATABASE_URL: postgres://gambit:${POSTGRES_PASSWORD:-gambit_dev}@postgres:5432/gambit
       ACCESS_TOKEN_SECRET: ${ACCESS_TOKEN_SECRET:-dev-secret-change-me-in-production-at-least-32-bytes!!}
       PORT: "8080"
@@ -87,6 +89,7 @@ services:
       redis:
         condition: service_healthy
     environment:
+      ADJUDICATION_ENABLED: *gateway_adjudication
       # Shared durable event log: the gateway persists game events to (and
       # rehydrates them from) the same Postgres store the API writes. The API
       # runs migrations on startup, so the schema exists before the gateway
