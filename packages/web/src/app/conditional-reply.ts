@@ -26,10 +26,16 @@ export function renderConditionalReply(root:HTMLElement, api:GambitClient, gameI
   status.setAttribute('role','status');
   form.append(submit,clear,status);details.append(title,note,form);root.replaceChildren(details);
   let busy=false;
+  function disableInputs(disabled:boolean){
+    expected.disabled=reply.disabled=submit.disabled=clear.disabled=disabled;
+  }
+  // The toggle event is queued. Lock before the browser exposes the form.
+  disableInputs(true);
+  title.onclick=()=>{disableInputs(true);};
   async function request(action:'read'|'save'|'clear'){
     if(busy||!details.isConnected)return;
     busy=true;
-    expected.disabled=reply.disabled=submit.disabled=clear.disabled=true;
+    disableInputs(true);
     status.textContent=ar?'جارٍ التحديث…':'Updating…';
     try{
       const result=await api.users.conditionalReply(gameId,{ply,action,...(action==='save'
@@ -43,7 +49,7 @@ export function renderConditionalReply(root:HTMLElement, api:GambitClient, gameI
         ?(ar?'راجع قانونية النقلتين.':'Check that both moves are legal.')
         :(ar?'تعذّر التحديث. اقفل القسم وافتحه للمحاولة تاني.':'Update failed. Reopen to retry.');
     }finally{
-      busy=false;expected.disabled=reply.disabled=submit.disabled=clear.disabled=false;
+      busy=false;disableInputs(!details.open);
     }
   }
   details.ontoggle=()=>{if(details.open)void request('read');};

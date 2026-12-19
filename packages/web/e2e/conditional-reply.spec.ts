@@ -34,6 +34,14 @@ test('a private daily reply survives reload and plays with its author offline', 
     await panel.locator('[name=reply]').fill('e7e5');
     await panel.locator('[type=submit]').click();
     await expect(panel.getByRole('status')).toHaveText('Reply saved');
+    await panel.locator('[type=button]').click();
+    await expect(panel.getByRole('status')).toHaveText('No saved reply');
+    await panel.locator('summary').click();
+    await panel.locator('summary').click();
+    await panel.locator('[name=expected]').fill('e2e4');
+    await panel.locator('[name=reply]').fill('e7e5');
+    await panel.locator('[type=submit]').click();
+    await expect(panel.getByRole('status')).toHaveText('Reply saved');
     await black.reload();
     await panel.locator('summary').click();
     await expect(panel.locator('[name=reply]')).toHaveValue('e7e5');
