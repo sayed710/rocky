@@ -80,6 +80,8 @@ export interface ActiveGameRecord {
  *  - return events in ascending `seq` order from {@link load}/{@link loadSince}.
  */
 export interface EventStore {
+  manageReply?(gameId: string, head: number, owner: string, ply: number,
+    change?: {expected:string; reply:string} | null): Promise<{expected:string; reply:string} | null>;
   /**
    * Append `events` after `expectedSeq` (the caller's last known head; `-1` for a
    * brand-new game). Atomic. Returns the new head seq. Throws {@link ConcurrencyError}
@@ -145,6 +147,24 @@ export function upcast(type: string, version: number, payload: unknown): GameEve
 
 /** Deterministic, process-local {@link EventStore} for tests and local dev. */
 export class InMemoryEventStore implements EventStore {
+  private readonly replies=new Map<string,{owner:string;ply:number;expected:string;reply:string}>();
+
+  private lookup(gameId:string, ply:number, owner:string) {
+    const row=this.replies.get(gameId);
+    return row?.ply===ply && row.owner===owner ? {expected:row.expected,reply:row.reply} : null;
+  }
+
+  async readReply(gameId:string, ply:number, owner:string) {
+    return this.lookup(gameId,ply,owner);
+  }
+
+  async manageReply(gameId:string, head:number, owner:string, ply:number, change?:{expected:string;reply:string}|null) {
+    const actual=(this.logs.get(gameId)?.length??0)-1;
+    if(head!==actual)throw new ConcurrencyError(gameId,head,actual);
+    if(change===null && this.replies.get(gameId)?.owner===owner)this.replies.delete(gameId);
+    if(change)this.replies.set(gameId,{...change,ply,owner});
+    return this.lookup(gameId,ply,owner);
+  }
   private readonly logs = new Map<string, StoredEvent[]>();
   private readonly playerLocks = new Map<string, PlayerMutex>();
 
@@ -152,7 +172,8 @@ export class InMemoryEventStore implements EventStore {
   constructor(private readonly now: () => number = () => Date.now()) {}
 
   /** Serialize human game creation with assistance delivery in the process-local implementation. */
-  async append(gameId: string, expectedSeq: number, events: readonly GameEvent[]): Promise<number> {
+  async append(gameId: string, expectedSeq: number, events: readonly GameEvent[], _signal?:AbortSignal,
+    guard?:{ply:number;owner:string;expected:string;reply:string}): Promise<number> {
     const releases: Array<() => Promise<void>> = [];
     try {
       if (expectedSeq === -1) {
@@ -162,6 +183,12 @@ export class InMemoryEventStore implements EventStore {
       }
       const log = this.logs.get(gameId) ?? [];
       const head = log.length - 1;
+      if(guard){
+        const pair=this.lookup(gameId,guard.ply,guard.owner);
+        if((pair?.expected??'')!==guard.expected || (pair?.reply??'')!==guard.reply){
+          throw new ConcurrencyError(gameId,expectedSeq);
+        }
+      }
       if (head !== expectedSeq) throw new ConcurrencyError(gameId, expectedSeq, head);
       if (events.length === 0) return head;
       if (head === -1 && events[0]!.type !== 'GameCreated') {
@@ -178,6 +205,7 @@ export class InMemoryEventStore implements EventStore {
         });
       }
       this.logs.set(gameId, log);
+      if(events.some(e=>e.type==='MovePlayed'||e.type==='GameEnded'))this.replies.delete(gameId);
       return log.length - 1;
     } finally {
       for (const release of releases.reverse()) await release();

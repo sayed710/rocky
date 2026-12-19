@@ -18,6 +18,7 @@ import {
   PLAYER_REPORT_REASONS,
   PLAYER_REPORT_STATUSES,
   PlayerLockUnavailableError,
+  ConcurrencyError,
   type RatingRow,
   type TournamentsRepository,
 } from '@chess-platform/persistence';
@@ -27,7 +28,7 @@ import { seekViews } from './seek-views';
 import type { RequestMeta } from './auth/service';
 import { EMAIL_ADDRESS_PATTERN } from './email/address.js';
 import type { Repositories } from './deps';
-import { Game, classifySpeed } from '@chess-platform/game';
+import { Game, classifySpeed, isHumanGamePlayers } from '@chess-platform/game';
 import { parseRole, parseSeekColor, parseSpeed, parseTimeControl, parseUuid, parseVariant, parseCreatableVariant, CREATABLE_VARIANTS, HANDLE_PATTERN, UUID_PATTERN } from './domain';
 import { BOT_ACCOUNTS, botAccountByLevel } from './bot/catalogue';
 import { LiveGameAssistanceGuard } from './fair-play/live-game-assistance-guard';
@@ -982,6 +983,52 @@ export function buildRouter(deps: RouteDeps): Router {
     if(index===undefined||!/^([a-h][1-8]){2}$/.test(move))throw HttpError.badRequest('Invalid answer');
     const row=await races.update(raceCode(ctx.params['code']!),r=>submitRace(r,userId,clock.now(),index,move));
     return json(200,raceView(row,userId,clock.now()),raceHeaders);
+  });
+  router.post('/v1/games/:gameId/conditional-reply',doc({
+    summary:'Manage your private reply for the current daily turn',tags:['games'],security:'bearer',
+    params:[pathParam('gameId','Game ID')],requestSchema:'ConditionalRequest',
+    responses:{200:['ConditionalResponse','Your reply or empty strings'],404:['Error','Game not found'],
+      409:['Error','Position changed or conditional replies unavailable'],422:['Error','Illegal conditional line']},
+  }),AUTHED,async ctx=>{
+    const {userId}=requireAuth(ctx);
+    const id=parseUuid(ctx.params['gameId']!,'gameId');
+    const body=strictObject(ctx.body,['ply','action','expected','reply']);
+    const action=oneOf(reqString(body,'action'),['read','save','clear'],'action');
+    const ply=optInt(body,'ply',{min:0,max:2147483646});
+    if(ply===undefined)throw HttpError.badRequest('Missing ply');
+    if(!repos.events.manageReply || repos.conditionalRepliesEnabled===false || process.env['ADJUDICATION_ENABLED']==='1') {
+      throw HttpError.conflict('Conditional replies unavailable');
+    }
+    const log=await repos.events.load(id);
+    const first=log[0]?.event;
+    if(first?.type!=='GameCreated'||(first.players.white!==userId && first.players.black!==userId)){
+      throw HttpError.notFound('Game not found');
+    }
+    const game=Game.fromEvents(log.map(row=>row.event));
+    const at=clock.now();
+    if(game.variant!=='standard'||game.timeControl.kind!=='daily'||!isHumanGamePlayers(game.players)||game.status.over||
+       game.timeoutDue(at)||game.ply!==ply||(game.turn==='w'?game.players.white:game.players.black)===userId){
+      throw HttpError.conflict('Position unavailable');
+    }
+    let change: {expected:string;reply:string}|null|undefined;
+    if(action==='clear') change=null;
+    if(action==='save'){
+      const expected=reqString(body,'expected'),reply=reqString(body,'reply');
+      const uci=/^[a-h][1-8][a-h][1-8][qrbn]?$/;
+      if(!uci.test(expected)||!uci.test(reply))throw HttpError.validation('Use coordinate moves');
+      try{
+        const after=game.playMove(expected,at).game;
+        if(after.status.over || after.playMove(reply,at).game.ply!==game.ply+2) throw new Error();
+      }catch{throw HttpError.validation('Illegal conditional line');}
+      change={expected,reply};
+    }
+    try{
+      const saved=await repos.events.manageReply(id,log[log.length-1]!.seq,userId,game.ply,change);
+      return json(200,saved??{expected:'',reply:''},raceHeaders);
+    }catch(error){
+      if(error instanceof ConcurrencyError)throw HttpError.conflict('Position changed');
+      throw error;
+    }
   });
   const dailyTime=()=>Math.floor(clock.now()/86400000);
   router.get('/v1/me/daily-puzzles',doc({

@@ -99,6 +99,7 @@ import {
   setResultVisible as setExplainResultVisible,
   type ExplainMessageKey,
 } from './explain-view.js';
+import { renderConditionalReply } from './conditional-reply.js';
 import { formatClock, formatTimeControl } from './render-helpers.js';
 import type { AuthSession } from './auth-controller.js';
 import { gameReviewAnnotation } from './game-review-annotation.js';
@@ -286,6 +287,20 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   let selectedReviewFen: string | null = null;
   let authoritativeGameFen: string | null = null;
   let authoritativeGameTurn = false;
+  const replyPanel=doc.getElementById('daily-reply');
+  let replyKey='';
+  let conditionalPly:number|null=null;
+  function syncReply(){
+    if(!replyPanel)return;
+    const key=gameRouteActive && !gameOver && isGamePlayer && isHumanGame && conditionalPly!==null &&
+      gameReviewSessionId && lastMetadataState?.variant==='standard' &&
+      lastMetadataState.timeControl?.kind==='daily' ? [gameReviewSessionId,conditionalPly,i18n.locale].join('|'):'';
+    if(key===replyKey)return;
+    replyPanel.hidden=!key;
+    replyKey=key;
+    if(key && conditionalPly!==null)renderConditionalReply(replyPanel,deps.client,gameId,conditionalPly,i18n);
+    else replyPanel.replaceChildren();
+  }
   let authoritativeGameStatus = '';
   let authoritativeLastMove: readonly [string, string] | null = null;
   let selectedReviewPresentation: { san: string; bestMove: string | null } | null = null;
@@ -1398,6 +1413,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
     isGamePlayer = state.isPlayer;
     isHumanGame = state.isHumanGame;
     gameOver = state.isOver;
+    syncReply();
     renderFocus();
     pgnExport.setFinished(state.isOver);
     if (state.conclusiveJoinRejected) {
@@ -1475,6 +1491,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   };
 
   const unsubscribeLocale = i18n.onLocaleChange(() => {
+    syncReply();
     renderFocus();
     refreshGameReview();
     if (gameReviewReturnFinalBtn) {
@@ -1551,6 +1568,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         refreshOpeningControls();
         coachStateChanged();
       },
+      onConditionalTurn: ply=>{conditionalPly=ply;syncReply();},
       onTurn: (myTurn: boolean) => {
         authoritativeGameTurn = myTurn;
         board.setTurn(myTurn);
@@ -1582,6 +1600,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
       },
       onMetadata: (state) => {
         lastMetadataState = state;
+        syncReply();
         if (state.variant) {
           currentVariant = state.variant;
           refreshAnalysisControls();
@@ -1962,6 +1981,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
       guide?.dispose();
       guide=undefined;
       gameRouteActive = false;
+      syncReply();
       focusButton?.removeEventListener('click', toggleFocus);
       blindfoldButton?.removeEventListener('click', toggleBlindfold);
       renderFocus();
@@ -2073,6 +2093,8 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
     onLogoutRequested: () => {
       if (analysisDisposed) return;
       logoutPending = true;
+      conditionalPly=null;
+      syncReply();
       gameSync.logoutRequested();
       gameReviewSessionId = null;
       gameReviewController.sessionChanged(null);
@@ -2089,6 +2111,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
       logoutPending = false;
       gameSync.sessionChanged(session?.userId ?? null);
       gameReviewSessionId = session?.userId ?? null;
+      syncReply();
       gameReviewController.sessionChanged(gameReviewSessionId);
       refreshAnalysisControls();
       // Every control depends on live authentication; refreshing only one left Explain disabled under

@@ -198,6 +198,8 @@ export function createPgRepositories(
     },
     users: new PgUsersRepository(pool),
     races: postgresRaces(pool),
+    // PostgreSQL deployments must explicitly agree on the gateway mode.
+    conditionalRepliesEnabled: process.env['ADJUDICATION_ENABLED'] === '0',
     sessions: new PgSessionsRepository(pool),
     ratings: new PgRatingsRepository(pool),
     games: new PgGamesRepository(pool),

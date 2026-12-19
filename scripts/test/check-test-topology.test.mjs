@@ -450,7 +450,8 @@ test('topology: extractPlaywrightPatterns fails closed on non-literal static exp
 
 test('topology: getPlaywrightDiscoveredFiles derives reachable files directly from Playwright CLI', () => {
   const discovered = getPlaywrightDiscoveredFiles('packages/web');
-  assert.equal(discovered.size, 42);
+  assert.equal(discovered.size, 43);
+  assert.ok(discovered.has('packages/web/e2e/conditional-reply.spec.ts'));
   for (const spec of ['training','direct-challenge','collection-sync']) {
     assert.ok(discovered.has('packages/web/e2e/'+spec+'.spec.ts'));
   }
@@ -492,7 +493,8 @@ test('topology: backend-free Playwright discovers only the eighteen offline spec
   assert.ok(!offline.has('packages/web/e2e/game-actions.spec.ts'));
   assert.ok(!offline.has('packages/web/e2e/illegal-move-feedback.spec.ts'));
   assert.ok(!offline.has('packages/web/e2e/board-ownership.spec.ts'));
-  assert.equal(full.size, 42);
+  assert.ok(!offline.has('packages/web/e2e/conditional-reply.spec.ts'));
+  assert.equal(full.size, 43);
 });
 
 test('topology: falsification regression proves validation flags ignored test files unreachable', () => {

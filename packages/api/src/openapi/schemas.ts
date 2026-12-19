@@ -246,6 +246,15 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
         properties:{day:{type:'integer'},onTime:{type:'boolean'}}}},
     },
   },
+  ConditionalRequest: {
+    type:'object',required:['ply','action'],additionalProperties:false,
+    properties:{ply:{type:'integer',minimum:0},action:{type:'string',enum:['read','save','clear']},
+      expected:{type:'string'},reply:{type:'string'}},
+  },
+  ConditionalResponse: {
+    type:'object',required:['expected','reply'],
+    properties:{expected:{type:'string'},reply:{type:'string'}},
+  },
   PuzzleRaceMove: {
     type:'object',required:['index','move'],additionalProperties:false,
     properties:{index:{type:'integer',minimum:0},move:{type:'string',pattern:'^([a-h][1-8]){2}$'}},

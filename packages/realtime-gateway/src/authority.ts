@@ -21,6 +21,7 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   Game,
   GameError,
+  isHumanGamePlayers,
   type AdjudicationClockPolicy,
   type AuthoritativeCommandContext,
   type AuthoritativePlayerCommand,
@@ -1295,6 +1296,21 @@ export class GameAuthority {
         } catch (err) {
           throw new AuthorityError('illegal_move', (err as Error).message);
         }
+        if (this.store.readReply && rec.game.timeControl.kind === 'daily' && rec.game.variant === 'standard'
+            && isHumanGamePlayers(rec.game.players)) {
+          const owner = color === 'w' ? rec.game.players.black : rec.game.players.white;
+          const ply = rec.game.ply;
+          const pair = await this.withDeadline('daily reply', this.durableReadTimeoutMs,
+            () => this.store.readReply!(gameId, ply, owner));
+          const played = result.events.find(event => event.type === 'MovePlayed');
+          if (pair && played?.type === 'MovePlayed' && played.uci === pair.expected && !result.game.status.over) {
+            const response = result.game.playMove(pair.reply, at);
+            result = {game: response.game, events: [...result.events, ...response.events]};
+          }
+          return this.commit(gameId, rec, result, ctx, {
+            owner, ply, expected: pair?.expected ?? '', reply: pair?.reply ?? '',
+          });
+        }
         break;
       }
       case 'resign':
@@ -1464,6 +1480,7 @@ export class GameAuthority {
     rec: GameRecord,
     result: { game: Game; events: GameEvent[] },
     ctx?: CommitContext,
+    guard?: {ply:number; owner:string; expected:string; reply:string},
   ): Promise<ApplyResult> {
     // A no-op (a repeated readiness) changes nothing, so it neither touches the log nor broadcasts.
     if (result.events.length === 0) return { events: [], broadcasts: [], state: this.viewOf(rec.game, rec.persistedSeq) };
@@ -1513,7 +1530,7 @@ export class GameAuthority {
       }, this.durableWriteTimeoutMs);
     }
 
-    const appendP = invokeSafely(() => this.store.append(gameId, rec.persistedSeq, result.events, controller.signal));
+    const appendP = invokeSafely(() => this.store.append(gameId, rec.persistedSeq, result.events, controller.signal, guard));
 
     try {
       try {
