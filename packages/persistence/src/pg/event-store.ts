@@ -118,7 +118,7 @@ export class PostgresEventStore implements EventStore {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
-      await client.query('SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1::text, 23::bigint))', [gameId]);
+      await client.query(`SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('rocky:daily-reply:' || $1::text, 0::bigint))`, [gameId]);
       const actual = await this.headSeq(client, gameId);
       if (actual !== head) throw new ConcurrencyError(gameId, head, actual);
       if (change === null) {
@@ -164,7 +164,7 @@ export class PostgresEventStore implements EventStore {
       await client.query('BEGIN');
       if (expectedSeq === -1) await lockGameCreationPlayers(client, events);
       if (guard || events.some(event=>event.type==='GameEnded')) {
-        await client.query('SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1::text, 23::bigint))', [gameId]);
+        await client.query(`SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('rocky:daily-reply:' || $1::text, 0::bigint))`, [gameId]);
       }
       if (guard) {
         // Serialize with edits. A cancellation between lookup and append must
