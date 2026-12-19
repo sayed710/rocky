@@ -298,7 +298,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
     if(key===replyKey)return;
     replyPanel.hidden=!key;
     replyKey=key;
-    if(key && conditionalPly!==null)renderConditionalReply(replyPanel,deps.client,gameId,conditionalPly,i18n.locale==='ar');
+    if(key && conditionalPly!==null)renderConditionalReply(replyPanel,deps.client,gameId,conditionalPly,i18n);
     else replyPanel.replaceChildren();
   }
   let authoritativeGameStatus = '';
