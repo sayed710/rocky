@@ -46,6 +46,7 @@ import { gameChannel, gamesEndedChannel, type PubSub } from './pubsub';
 export type Command =
   | { readonly kind: 'move'; readonly uci: string }
   | { readonly kind: 'resign' }
+  | { readonly kind: 'vacation' }
   | { readonly kind: 'offerDraw' }
   | { readonly kind: 'acceptDraw' }
   | { readonly kind: 'declineDraw' }
@@ -1316,6 +1317,10 @@ export class GameAuthority {
       case 'resign':
         result = this.guard(() => rec.game.resign(color, at));
         break;
+      case 'vacation':
+        if(!isHumanGamePlayers(rec.game.players))throw new AuthorityError('invalid_command','Human games only');
+        result=this.guard(()=>rec.game.startVacation(color,at));
+        break;
       case 'offerDraw':
         result = this.guard(() => rec.game.offerDraw(color, at));
         break;
@@ -1414,6 +1419,7 @@ export class GameAuthority {
       if (!rec.game.timeoutDue(meta.at)) throw new AuthorityError('invalid_command', 'Flag claim refused: not due');
       return { gameId, prepared: prepareFlagExpiry(rec.game, { ...meta, flagged: rec.game.turn }) };
     }
+    if(cmd.kind==='vacation')throw new AuthorityError('invalid_command','Vacation unavailable in managed games');
     if (cmd.kind === 'adjudicationChanged') throw new AuthorityError('invalid_command', 'not a player command');
     // A due no-show or flag is recorded instead of the command, exactly as without adjudication.
     const due = rec.game.noShowVerdict(meta.at).kind === 'expire' || rec.game.timeoutDue(meta.at);
@@ -1583,7 +1589,7 @@ export class GameAuthority {
     }
 
     const state = this.viewOf(rec.game, rec.persistedSeq);
-    if (result.events.some((ev) => ev.type === 'DrawOffered' || ev.type === 'DrawDeclined')) {
+    if (result.events.some((ev) => ev.type === 'DailyVacation' || ev.type === 'DrawOffered' || ev.type === 'DrawDeclined')) {
       this.pubsub.publish(gameChannel(gameId), { t: 'state', gameId, state });
     }
 
@@ -1659,6 +1665,9 @@ export class GameAuthority {
       turnStartedAt: snap.clock.turnStartedAt,
       status: snap.status,
       drawOffer: snap.drawOffer,
+      ...(snap.timeControl.kind==='daily' && !this.adjudication && snap.source===null &&
+          snap.variant==='standard' && isHumanGamePlayers(snap.players)
+        ? {vacationUsed:snap.vacationUsed??{}} : {}),
       moves: snap.moves.map((m) => ({ ply: m.ply, uci: m.uci, san: m.san, by: m.by })),
       legalMoves: snap.status.over || game.isBlocked ? {} : legalMovesOf(snap.position),
       chess960StartId: snap.chess960StartId,

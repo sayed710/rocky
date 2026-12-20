@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 
 test.skip(!process.env['GAMBIT_E2E_BACKEND'], 'requires the game server');
-test('a private daily reply survives reload and plays with its author offline', async ({browser})=>{
+test('daily vacation and a private multi-turn line survive reload and offline play', async ({browser})=>{
   const white=await browser.newPage();
   const black=await browser.newPage();
   try {
@@ -63,11 +63,36 @@ test('a private daily reply survives reload and plays with its author offline', 
     await panel.locator('summary').click();
     await expect(panel.locator('li')).toHaveCount(2);
     await expect(panel.locator('li').last()).toContainText('e2e4 → e7e5');
+    await panel.getByText('e2e4 → e7e5').click();
+    const tail=panel.locator('[name=continuation]');
+    await tail.fill('g1f3');
+    await panel.locator('[type=submit]').click();
+    await expect(panel.getByRole('status')).toContainText('legal');
+    await tail.fill('g1f3 b8c6 f1c4 g8f6');
+    await panel.locator('[type=submit]').click();
+    await expect(panel.getByText('e2e4 → e7e5 → g1f3 → b8c6 → f1c4 → g8f6')).toBeVisible();
+    await expect(black.locator('#daily-vacation')).toBeHidden();
+    await white.locator('#daily-vacation summary').click();
+    await white.click('#start-vacation');
+    for(const page of [white,black])await expect(page.locator('#vacation-status')).toBeVisible();
+    await white.reload();
+    await expect(white.locator('#vacation-status')).toBeVisible();
+    await expect(white.locator('#daily-vacation')).toBeHidden();
     await black.goto('/');
     await white.locator('#board [data-square=e2]').click();
     await white.locator('#board [data-square=e4]').click();
     await expect(white.locator('#board [data-square=e5] .cb-piece')).toBeVisible();
     await expect(white.locator('#status')).toHaveText(/your move/i);
+    await expect(white.locator('#vacation-status')).toBeHidden();
+    await expect(white.locator('#daily-vacation')).toBeHidden();
+    for(const [from,to,response] of [['g1','f3','c6'],['f1','c4','f6']] as const){
+      await white.locator('#board [data-square='+from+']').click();
+      await white.locator('#board [data-square='+to+']').click();
+      await expect(white.locator('#board [data-square='+response+'] .cb-piece')).toBeVisible();
+    }
+    await black.goto(white.url());
+    await panel.locator('summary').click();
+    await expect(panel.getByRole('status')).toHaveText('No saved reply');
   } finally {
     await white.close();
     await black.close();

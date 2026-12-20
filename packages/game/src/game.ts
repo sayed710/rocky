@@ -152,6 +152,7 @@ export interface GameState {
   readonly moves: readonly MovePlayedEvent[];
   readonly status: GameStatus;
   readonly drawOffer: Color | null;
+  readonly vacationUsed?: Readonly<Partial<Record<Color,true>>>;
   readonly repetition: RepetitionHistory;
   readonly chess960StartId: number | null;
   readonly source: GameSource | null;
@@ -798,6 +799,11 @@ export class Game {
     return { game: this.withEvent(ending), events: [ending] };
   }
 
+  startVacation(by:Color, at:number): {game:Game;events:GameEvent[]} {
+    const event:GameEvent={type:'DailyVacation',by,at,dueAt:(this.flagDeadline??0)+86_400_000};
+    return {game:this.withEvent(event),events:[event]};
+  }
+
   offerDraw(color: Color, at: number): { game: Game; events: GameEvent[] } {
     this.assertOngoing();
     this.assertNotBlocked();
@@ -1080,6 +1086,25 @@ export class Game {
         return reducePlayerReady(state as GameState, event);
       case 'MovePlayed':
         return reduceMovePlayed(state as GameState, event);
+      case 'DailyVacation': {
+        if(!state || state.timeControl.kind!=='daily' || state.source!==null ||
+           state.variant!=='standard' || state.phase!=='idle' || state.clockPolicy!==null ||
+           state.position.turn!==event.by || state.vacationUsed?.[event.by]){
+          throw new GameError('Vacation unavailable for this turn');
+        }
+        const start=state.clock.turnStartedAt;
+        const deadline=flagDeadline(state.clock,event.by,state.timeControl);
+        if(start===null || deadline===null || !Number.isSafeInteger(event.at) || event.at<start ||
+           event.at>=deadline || event.dueAt!==deadline+86_400_000){
+          throw new GameError('Invalid vacation time');
+        }
+        // Future anchor keeps the remaining balance frozen. A move consumes
+        // the vacation immediately and starts the next ordinary daily turn.
+        return {...state,eventSequence:state.eventSequence+1,
+          vacationUsed:Object.freeze({...state.vacationUsed,[event.by]:true as const}),
+          clock:{turnStartedAt:event.at+86_400_000,
+            remaining:{...state.clock.remaining,[event.by]:deadline-event.at}}};
+      }
       case 'DrawOffered':
         return reduceDrawOffered(state as GameState, event);
       case 'DrawDeclined':

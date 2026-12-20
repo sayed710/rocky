@@ -82,6 +82,22 @@ async function row(pool: Pool, gameId: string): Promise<{ seq: number; due: numb
   return res.rows[0] ? { seq: res.rows[0].seq, due: Number(res.rows[0].due_ms) } : null;
 }
 
+test('daily vacation moves the durable flag and an early move clears the pause', {skip}, async()=>{
+  await withTestDatabase(async({pool})=>{
+    await migrate(pool,MIGRATIONS);
+    const store=new PostgresEventStore(pool);
+    const day=86400000;
+    const id=await create(store,pool,{kind:'daily',initialMs:day,incrementMs:0,delayMs:0});
+    const paused=await step(store,id,g=>g.startVacation('w',T0+1000));
+    assert.deepEqual(await row(pool,id),{seq:1,due:T0+2*day});
+    assert.equal(paused.clock.remaining.w,day-1000);
+    assert.equal(paused.timeoutDue(T0+2*day-1),false);
+    assert.equal(paused.timeoutDue(T0+2*day),true);
+    await step(store,id,g=>g.playMove('e2e4',T0+3000));
+    assert.deepEqual(await row(pool,id),{seq:2,due:T0+day+3000});
+  });
+});
+
 test('daily replies are private, expire on a different move and fence a concurrent cancellation', {skip}, async()=>{
   await withTestDatabase(async({pool})=>{
     await migrate(pool,MIGRATIONS);

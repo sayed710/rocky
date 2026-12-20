@@ -454,6 +454,10 @@ export class GameSync {
     return this.sendAction('resign');
   }
 
+  vacation(): boolean {
+    return this.sendAction('vacation');
+  }
+
   offerDraw(): boolean {
     return this.sendAction('offerDraw');
   }

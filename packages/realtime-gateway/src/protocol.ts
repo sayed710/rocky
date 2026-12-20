@@ -85,6 +85,7 @@ export interface StateView {
         readonly winner: Color | null;
       };
   /** The side with an open draw offer, if any. */
+  readonly vacationUsed?: Readonly<Partial<Record<Color,true>>>;
   readonly drawOffer: Color | null;
   /**
    * Present only for an adjudicated game that is not running normally (Issue #124): `proving` while a
@@ -167,7 +168,7 @@ export interface MoveMessage {
 
 /** Commands that do not carry extra data beyond the game id. */
 export interface SimpleCommandMessage {
-  readonly t: 'resign' | 'offerDraw' | 'acceptDraw' | 'declineDraw' | 'claimFlag' | 'abort';
+  readonly t: 'resign' | 'vacation' | 'offerDraw' | 'acceptDraw' | 'declineDraw' | 'claimFlag' | 'abort';
   readonly gameId: string;
 }
 
@@ -409,6 +410,7 @@ export function decode(frame: string): ClientMessage | null {
         clientSeq: parsed['clientSeq'],
       };
     case 'resign':
+    case 'vacation':
     case 'offerDraw':
     case 'acceptDraw':
     case 'declineDraw':

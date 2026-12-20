@@ -78,6 +78,7 @@ export interface GameControllerCallbacks {
   onPosition: (fen: string) => void;
   /** Called when the side-to-move / my-turn status changes. */
   onTurn: (myTurn: boolean) => void;
+  onVacation?: (available:boolean, until:number|null)=>void;
   onConditionalTurn?: (ply:number|null) => void;
   /** Called when the clock values change (ms remaining for white / black). */
   onClock: (whiteMs: number, blackMs: number, daily: boolean) => void;
@@ -265,6 +266,10 @@ export class GameController {
     return this.gameSync.abort();
   }
 
+  vacation():boolean {
+    return this.gameSync.vacation();
+  }
+
   offerDraw(): boolean {
     if (!this.canOfferDraw()) return false;
     return this.gameSync.offerDraw();
@@ -344,6 +349,13 @@ export class GameController {
       }
     }
 
+    const used=state.snapshot?.vacationUsed;
+    const active=state.status?.over===false && state.turn!==null && !!used;
+    const until=active && state.turn && used?.[state.turn] && state.turnStartedAt!==null &&
+      state.turnStartedAt>this.now()+this.gameSync.skew ? state.turnStartedAt : null;
+    this.callbacks.onVacation?.(!!(active && state.connected && !state.recovering &&
+      state.myColor && state.turn===state.myColor && !used?.[state.myColor] && !state.pending &&
+      (state.myColor==='w'?displayW:displayB)>0),until);
     const secW = Math.max(0, Math.floor(displayW / 1000));
     const secB = Math.max(0, Math.floor(displayB / 1000));
 

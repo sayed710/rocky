@@ -210,3 +210,7 @@ body:has(#blindfold-game[aria-pressed=true]) #board :is(.cb-legal,.cb-capture)::
   .nav{font-size:.83rem}
   #lobby .cg-presets{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
+
+#daily-reply li button:first-child{min-width:0;overflow-wrap:anywhere;white-space:normal}
+#daily-vacation,#vacation-status{padding:12px;background:var(--panel-strong);border-radius:10px}
+#daily-vacation summary{cursor:pointer;font-weight:700}

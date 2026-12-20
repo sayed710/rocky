@@ -9,7 +9,7 @@ import { Pool, type PoolClient } from 'pg';
 import { abortableQuery, borrowClient } from './abortable-client';
 import type { GameEvent } from '@chess-platform/game';
 import {
-  replyOptions, type DailyEdit,
+  replyOptions, nextReply, type DailyReply, type DailyEdit,
   CURRENT_EVENT_VERSION,
   upcast,
   type EventStore,
@@ -130,15 +130,15 @@ export class PostgresEventStore implements EventStore {
           [gameId,owner,ply,change.expected]);
       } else if (change) {
         await client.query(
-          `INSERT INTO daily_replies(game_id, owner_id, ply, expected, reply) VALUES ($1,$2,$3,$4,$5)
-           ON CONFLICT (game_id,expected) DO UPDATE SET owner_id=$2, ply=$3, reply=$5`,
-          [gameId, owner, ply, change.expected, change.reply]);
+          `INSERT INTO daily_replies(game_id, owner_id, ply, expected, reply, continuation) VALUES ($1,$2,$3,$4,$5,$6)
+           ON CONFLICT (game_id,expected) DO UPDATE SET owner_id=$2, ply=$3, reply=$5, continuation=$6`,
+          [gameId, owner, ply, change.expected, change.reply, change.continuation??'']);
       }
-      const result = await client.query<{expected:string; reply:string}>(
-        'SELECT expected, reply FROM daily_replies WHERE game_id=$1 AND owner_id=$2 AND ply=$3 ORDER BY expected COLLATE "C"',
+      const result = await client.query<Required<DailyReply>>(
+        'SELECT expected, reply, continuation FROM daily_replies WHERE game_id=$1 AND owner_id=$2 AND ply=$3 ORDER BY expected COLLATE "C"',
         [gameId, owner, ply]);
       await client.query('COMMIT');
-      return replyOptions(result.rows);
+      return replyOptions(result.rows.map(row=>row.continuation?row:{expected:row.expected,reply:row.reply}));
     } catch (error) {
       await client.query('ROLLBACK');
       throw error;
@@ -171,12 +171,14 @@ export class PostgresEventStore implements EventStore {
       if (guard || events.some(event=>event.type==='GameEnded')) {
         await client.query(`SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('rocky:daily-reply:' || $1::text, 0::bigint))`, [gameId]);
       }
+      let next:DailyReply|null=null;
       if (guard) {
         // Serialize with edits. A cancellation between lookup and append must
         // never allow an obsolete reply to be played on behalf of its author.
-        const row = await client.query<{expected:string;reply:string}>(
-          'SELECT expected,reply FROM daily_replies WHERE game_id=$1 AND ply=$2 AND owner_id=$3 AND ($4::text IS NULL OR expected=$4) ORDER BY expected COLLATE "C" LIMIT 1',
+        const row = await client.query<Required<DailyReply>>(
+          'SELECT expected,reply,continuation FROM daily_replies WHERE game_id=$1 AND ply=$2 AND owner_id=$3 AND ($4::text IS NULL OR expected=$4) ORDER BY expected COLLATE "C" LIMIT 1',
           [gameId,guard.ply,guard.owner,guard.move??null]);
+        next=nextReply(events,row.rows[0]?.continuation);
         if ((row.rows[0]?.expected ?? '') !== guard.expected || (row.rows[0]?.reply ?? '') !== guard.reply) {
           throw new ConcurrencyError(gameId,expectedSeq);
         }
@@ -195,6 +197,13 @@ export class PostgresEventStore implements EventStore {
            VALUES ($1, $2, $3, $4, $5::jsonb)`,
           [gameId, seq, event.type, CURRENT_EVENT_VERSION, JSON.stringify(event)],
         );
+      }
+      // The move trigger removed the previous position's options. Install only
+      // the matching continuation inside the same transaction.
+      if(guard && next){
+        await client.query(
+          'INSERT INTO daily_replies(game_id,owner_id,ply,expected,reply,continuation) VALUES ($1,$2,$3,$4,$5,$6)',
+          [gameId,guard.owner,guard.ply+2,next.expected,next.reply,next.continuation??'']);
       }
       signal?.throwIfAborted();
       await client.query('COMMIT');

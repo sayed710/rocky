@@ -15143,6 +15143,11 @@
           },
           "reply": {
             "type": "string"
+          },
+          "continuation": {
+            "type": "string",
+            "maxLength": 191,
+            "description": "Additional UCI pairs separated by spaces. Up to 16 pairs total."
           }
         }
       },
@@ -15159,6 +15164,11 @@
           "reply": {
             "type": "string"
           },
+          "continuation": {
+            "type": "string",
+            "maxLength": 191,
+            "description": "Additional UCI pairs separated by spaces. Up to 16 pairs total."
+          },
           "alternatives": {
             "type": "array",
             "items": {
@@ -15173,6 +15183,11 @@
                 },
                 "reply": {
                   "type": "string"
+                },
+                "continuation": {
+                  "type": "string",
+                  "maxLength": 191,
+                  "description": "Additional UCI pairs separated by spaces. Up to 16 pairs total."
                 }
               }
             }

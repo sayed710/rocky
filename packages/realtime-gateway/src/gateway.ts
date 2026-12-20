@@ -111,6 +111,7 @@ const STATE_REFRESH_ATTEMPTS = 3;
 
 const SIMPLE_TO_COMMAND: Record<SimpleCommandMessage['t'], Command['kind']> = {
   resign: 'resign',
+  vacation: 'vacation',
   offerDraw: 'offerDraw',
   acceptDraw: 'acceptDraw',
   declineDraw: 'declineDraw',
@@ -335,6 +336,7 @@ export class RealtimeGateway {
         this.onMove(session, msg);
         return;
       case 'resign':
+      case 'vacation':
       case 'offerDraw':
       case 'acceptDraw':
       case 'declineDraw':

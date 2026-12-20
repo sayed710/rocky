@@ -35,6 +35,12 @@ test('only the waiting player may store a legal conditional reply for the curren
     assert.equal((await post(viewer.token,{action:'read',ply:0})).status,404);
     assert.equal((await post(white.token,{action:'read',ply:0})).status,409);
     assert.deepEqual((await post(black.token,{action:'read',ply:0})).body,line);
+    for(const continuation of ['g1f3','g1f3 b8b4','a1a1 b8c6','x'.repeat(192)]){
+      assert.equal((await post(black.token,{...save,continuation})).status,422);
+    }
+    const continuation='g1f3 b8c6 f1c4 g8f6';
+    assert.deepEqual((await post(black.token,{...save,continuation})).body,{...line,continuation});
+    assert.deepEqual((await post(black.token,save)).body,line);
     const option={expected:'d2d4',reply:'d7d5'};
     const add={action:'add',ply:0,...option};
     assert.deepEqual((await post(black.token,add)).body,{...option,alternatives:[line]});
