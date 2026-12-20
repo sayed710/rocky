@@ -1,3 +1,4 @@
+import { vacationBalance, type VacationBalance } from './vacation.js';
 /**
  * @packageDocumentation
  * The durable event store: an append-only log of {@link GameEvent}s ordered by a
@@ -104,6 +105,7 @@ export function replyOptions(rows:DailyReply[]) {
 }
 
 export interface EventStore {
+  vacation?(userId:string,at:number,activate?:boolean):Promise<VacationBalance>;
   manageReply?(gameId: string, head: number, owner: string, ply: number,
     change?: DailyEdit | null): Promise<(DailyReply & {alternatives?:DailyReply[]}) | null>;
   /**
@@ -171,6 +173,15 @@ export function upcast(type: string, version: number, payload: unknown): GameEve
 
 /** Deterministic, process-local {@link EventStore} for tests and local dev. */
 export class InMemoryEventStore implements EventStore {
+  private readonly balances=new Map<string,VacationBalance>();
+  async vacation(userId:string,at:number,activate=false){
+    const value=vacationBalance(this.balances.get(userId),at,activate);
+    if(activate)this.balances.set(userId,value);
+    return {...value};
+  }
+  currentWindows(){
+    return new Map(Array.from(this.balances,([id,v])=>[id,v.until]));
+  }
   private readonly replies=new Map<string,{owner:string;ply:number;lines:Map<string,DailyReply>}>();
 
   private lookup(gameId:string, ply:number, owner:string, move?:string) {

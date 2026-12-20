@@ -1247,8 +1247,62 @@
       }
     },
     "/v1/me/daily-vacation": {
+      "get": {
+        "summary": "Remaining account vacation days and renewal time",
+        "tags": [
+          "users"
+        ],
+        "operationId": "get_v1_me_daily_vacation",
+        "responses": {
+          "200": {
+            "description": "Vacation balance and timestamps in milliseconds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VacationBalance"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
       "post": {
-        "summary": "Pause eligible active daily games for one shared 24-hour window",
+        "summary": "Pause current and new eligible daily games for one shared 24-hour window",
         "tags": [
           "users"
         ],
@@ -1298,6 +1352,17 @@
         "security": [
           {
             "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "resume",
+            "in": "query",
+            "required": false,
+            "description": "Use 1 to retry the current window without spending a credit",
+            "schema": {
+              "type": "string"
+            }
           }
         ]
       }
@@ -15168,6 +15233,25 @@
                 }
               }
             }
+          }
+        }
+      },
+      "VacationBalance": {
+        "type": "object",
+        "required": [
+          "days",
+          "nextAt",
+          "until"
+        ],
+        "properties": {
+          "days": {
+            "type": "integer"
+          },
+          "nextAt": {
+            "type": "integer"
+          },
+          "until": {
+            "type": "integer"
           }
         }
       },

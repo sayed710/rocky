@@ -284,8 +284,8 @@ export interface AdjudicationClocksStartedEvent {
 
 /** The discriminated union of all persisted game events. */
 export type GameEvent =
-  | { readonly type:'VacationReserved'; readonly at:number; readonly by:Color }
-  | { readonly type:'DailyVacation'; readonly at:number; readonly by:Color; readonly dueAt:number }
+  | { readonly type:'VacationReserved'; readonly accountUntil?:number; readonly at:number; readonly by:Color }
+  | { readonly type:'DailyVacation'; readonly accountUntil?:number; readonly at:number; readonly by:Color; readonly dueAt:number }
   | GameCreatedEvent
   | PlayerReadyEvent
   | MovePlayedEvent

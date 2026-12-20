@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { parseTimeControl } from '../src/domain';
 import { pgnTimeControl } from '../src/game-export/finished-game-pgn';
 import { startHarness } from './helpers';
-import { ConcurrencyError } from '@chess-platform/persistence';
+import { ConcurrencyError, vacationBalance } from '@chess-platform/persistence';
 
 const daily = { kind: 'daily', initialMs: 86_400_000, incrementMs: 0, delayMs: 0 } as const;
 
@@ -60,6 +60,12 @@ test('only the waiting player may store a legal conditional reply for the curren
     assert.deepEqual((await post(black.token,{action:'clear',ply:0})).body,{expected:'',reply:''});
     const away=(token:string)=>h.json('POST','/v1/me/daily-vacation',{token,body:{}});
     assert.deepEqual((await away(viewer.token)).body,{paused:0,reserved:0,skipped:0});
+    const append=h.repos.events.append.bind(h.repos.events);
+    let conflict=true;
+    h.repos.events.append=(...args)=>{
+      if(conflict){conflict=false;throw new ConcurrencyError(accepted.body.gameId,0,1);}
+      return append(...args);
+    };
     assert.deepEqual((await away(black.token)).body,{paused:0,reserved:1,skipped:0});
     assert.deepEqual((await away(white.token)).body,{paused:1,reserved:0,skipped:0});
     for(const player of [black,white]){
@@ -89,4 +95,47 @@ test('daily challenges use the correspondence pool and can be accepted asynchron
   } finally {
     await h.close();
   }
+});
+
+test('account vacation renews weekly, never double charges and caps accrual',()=>{
+  const day=86_400_000;
+  const start=5000;
+  let balance=vacationBalance(undefined,start,true);
+  assert.deepEqual(balance,{days:6,nextAt:start+7*day,until:start+day});
+  assert.deepEqual(vacationBalance(balance,start+day-1,true),balance);
+  for(let i=1;i<7;i++)balance=vacationBalance(balance,start+i*day,true);
+  assert.equal(balance.days,0);
+  assert.equal(vacationBalance(balance,start+7*day).days,1);
+  assert.equal(vacationBalance(balance,start+100*day).days,14);
+  const empty={days:0,nextAt:start+day,until:0};
+  assert.deepEqual(vacationBalance(empty,start,true),empty);
+});
+
+test('both players can activate before a seek and inherit only the remaining hours',async()=>{
+  const h=await startHarness({accessTokenTtlSec:8*86400});
+  try{
+    const white=await h.makeUser('away-white');
+    const black=await h.makeUser('away-black');
+    const at=h.clock.now();
+    const day=86_400_000;
+    for(const {token} of [white,black]){
+      const activate=()=>h.json('POST','/v1/me/daily-vacation',{token,body:{}});
+      await Promise.all([activate(),activate()]);
+      assert.deepEqual((await h.json('GET','/v1/me/daily-vacation',{token})).body,
+        {days:6,nextAt:at+7*day,until:at+day});
+    }
+    h.clock.advance(day/2);
+    const seek=await h.json('POST','/v1/seeks',{token:white.token,
+      body:{variant:'standard',color:'white',timeControl:daily,rated:false}});
+    const accepted=await h.json('POST',`/v1/seeks/${seek.body.id}/accept`,{token:black.token});
+    const events=(await h.repos.events.load(accepted.body.gameId)).map(row=>row.event);
+    assert.deepEqual(events.slice(-2),[
+      {type:'DailyVacation',by:'w',at:at+day/2,accountUntil:at+day,dueAt:at+2*day},
+      {type:'VacationReserved',by:'b',at:at+day/2,accountUntil:at+day}
+    ]);
+    h.clock.advance(6.5*day);
+    assert.equal((await h.json('POST','/v1/me/daily-vacation?resume=1',{token:white.token,body:{}})).status,409);
+    assert.deepEqual((await h.json('GET','/v1/me/daily-vacation',{token:white.token})).body,
+      {days:7,nextAt:at+14*day,until:0});
+  }finally{await h.close();}
 });

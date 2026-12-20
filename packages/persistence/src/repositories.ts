@@ -313,6 +313,7 @@ export interface GameSummaryRow {
 }
 
 export interface GameStart {
+  readonly inheritVacation?:boolean;
   readonly id: string;
   readonly variant: Variant;
   readonly rated: boolean;

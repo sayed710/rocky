@@ -984,35 +984,58 @@ export function buildRouter(deps: RouteDeps): Router {
     const row=await races.update(raceCode(ctx.params['code']!),r=>submitRace(r,userId,clock.now(),index,move));
     return json(200,raceView(row,userId,clock.now()),raceHeaders);
   });
+  router.get('/v1/me/daily-vacation',doc({
+    summary:'Remaining account vacation days and renewal time',tags:['users'],security:'bearer',
+    responses:{200:['VacationBalance','Vacation balance and timestamps in milliseconds'],409:['Error','Unavailable']},
+  }),AUTHED,async ctx=>{
+    const {userId}=requireAuth(ctx);
+    if(!repos.events.vacation||repos.conditionalRepliesEnabled===false||process.env['ADJUDICATION_ENABLED']==='1'){
+      throw HttpError.conflict('Vacation unavailable');
+    }
+    return json(200,await repos.events.vacation(userId,clock.now()),raceHeaders);
+  });
   router.post('/v1/me/daily-vacation',doc({
-    summary:'Pause eligible active daily games for one shared 24-hour window',tags:['users'],security:'bearer',
+    summary:'Pause current and new eligible daily games for one shared 24-hour window',tags:['users'],security:'bearer',
+    params:[{name:'resume',in:'query',required:false,description:'Use 1 to retry the current window without spending a credit',schema:{type:'string'}}],
     responses:{200:['AccountVacationResult','Number paused now, reserved or skipped'],409:['Error','Unavailable']},
   }),AUTHED,async ctx=>{
     const {userId}=requireAuth(ctx);
     if(repos.conditionalRepliesEnabled===false||process.env['ADJUDICATION_ENABLED']==='1'){
       throw HttpError.conflict('Vacation unavailable');
     }
+    const at=clock.now();
+    const balance=await repos.events.vacation?.(userId,at,ctx.query.get('resume')!=='1');
+    if(!balance?.until)throw HttpError.conflict('No vacation days available');
     const active=await repos.events.findActiveGamesByPlayer(userId);
     let paused=0,reserved=0,skipped=0;
-    const at=clock.now();
     for(const {gameId} of active){
-      const log=await repos.events.load(gameId);
-      const first=log[0]?.event;
-      if(first?.type!=='GameCreated'||first.timeControl.kind!=='daily'||!isHumanGamePlayers(first.players))continue;
-      try{
-        const game=Game.fromEvents(log.map(row=>row.event));
-        const by=game.players.white===userId?'w':game.players.black===userId?'b':null;
-        const state=game.snapshot();
-        if(!by||game.variant!=='standard'||state.source!==null||state.clockPolicy!==null||
-           game.status.over||game.timeoutDue(at)||state.vacationUsed?.[by]||
-           (state.reservedVacation && state.reservedVacation.until>at && (game.turn!==by || state.reservedVacation.by===by))||
-           (game.turn===by && (state.clock.turnStartedAt??Infinity)>at)){skipped++;continue;}
-        const result=game.accountVacation(by,at);
-        await repos.events.append(gameId,log[log.length-1]!.seq,result.events);
-        if(game.turn===by)paused++;else reserved++;
-      }catch(error){
-        if(!(error instanceof ConcurrencyError) && !(error instanceof GameError))throw error;
-        skipped++;
+      // A move can change which side needs a reservation. Reload on conflict.
+      for(let attempt=0;attempt<4;attempt++){
+        const at=Math.max(clock.now(),balance.until-86_400_000);
+        if(at>=balance.until){skipped++;break;}
+        const log=await repos.events.load(gameId);
+        const first=log[0]?.event;
+        if(first?.type!=='GameCreated'||first.timeControl.kind!=='daily'||!isHumanGamePlayers(first.players))break;
+        try{
+          const game=Game.fromEvents(log.map(row=>row.event));
+          const by=game.players.white===userId?'w':game.players.black===userId?'b':null;
+          const state=game.snapshot();
+          if(!by||game.variant!=='standard'||state.source!==null||state.clockPolicy!==null||
+             game.status.over||game.timeoutDue(at)||state.vacationUsed?.[by]||
+             (state.reservedVacation && state.reservedVacation.until>at && (game.turn!==by || state.reservedVacation.by===by))||
+             (game.turn===by && (state.clock.turnStartedAt??Infinity)>at)){skipped++;break;}
+          const result=game.accountVacation(by,at,balance.until);
+          await repos.events.append(gameId,log[log.length-1]!.seq,result.events);
+          if(game.turn===by)paused++;else reserved++;
+        }catch(error){
+          if(error instanceof ConcurrencyError){
+            if(attempt<3)continue;
+            throw HttpError.conflict('Retry vacation for the active window');
+          }
+          if(!(error instanceof GameError))throw error;
+          skipped++;
+        }
+        break;
       }
     }
     return json(200,{paused,reserved,skipped},raceHeaders);
@@ -2068,6 +2091,8 @@ export function buildRouter(deps: RouteDeps): Router {
       });
 
       const updatedSeek = await repos.seekAcceptor.accept(seek.id, gameId, events, {
+        ...(seek.timeControl.kind==='daily' && seek.variant==='standard' &&
+          repos.conditionalRepliesEnabled!==false && process.env['ADJUDICATION_ENABLED']!=='1'?{inheritVacation:true}:{}),
         id: gameId,
         variant: seek.variant,
         rated: seek.rated,
