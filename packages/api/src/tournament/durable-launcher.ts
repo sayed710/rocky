@@ -20,6 +20,7 @@ export class DurableGameLauncher implements GameLauncher {
     private readonly clock: Clock,
     /** The tournament no-show deadline recorded on every game this launches (ADR-0148). */
     private readonly noShowAfterMs: number = DEFAULT_NO_SHOW_DEADLINES.tournamentMs,
+    private readonly inheritVacations=false,
   ) {}
 
   roundAttemptForGame(input: LaunchInput, gameId: string): number | undefined {
@@ -137,7 +138,11 @@ export class DurableGameLauncher implements GameLauncher {
 
     try {
       signal?.throwIfAborted();
-      await this.events.append(gameId, -1, events, signal);
+      if(this.inheritVacations && (input.timeControl as TimeControl).kind==='daily' && this.events.appendDailyPairing){
+        await this.events.appendDailyPairing(gameId,events,signal);
+      }else{
+        await this.events.append(gameId, -1, events, signal);
+      }
     } catch (error) {
       signal?.throwIfAborted();
       // A concurrent replica may have won the deterministic-id race. Only

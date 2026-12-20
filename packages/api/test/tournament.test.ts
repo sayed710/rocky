@@ -1,6 +1,7 @@
 import { describe, it, before, after } from 'node:test';
 import * as assert from 'node:assert/strict';
 import { startHarness, type Harness } from './helpers';
+import { DurableGameLauncher } from '../src/tournament/durable-launcher';
 
 describe('Tournament API', () => {
   let h: Harness;
@@ -370,6 +371,27 @@ describe('Tournament API', () => {
 });
 
 describe('daily competitions',()=>{
+  it('inherits vacation only with explicit pairing support and leaves ordinary append heads intact',async()=>{
+    const h=await startHarness();
+    try{
+      const a=await h.makeUser('weeklywhite');
+      const b=await h.makeUser('weeklyblack');
+      const day=86400000;
+      const start=h.clock.now();
+      await h.repos.events.vacation(a.userId,start,true);
+      await h.repos.events.vacation(b.userId,start,true);
+      h.clock.advance(1000);
+      for(const enabled of [true,false]){
+        const launcher=new DurableGameLauncher(h.repos.events,h.clock,60000,enabled);
+        const {gameId}=await launcher.launch({tournamentId:'weekly',matchId:String(enabled),attempt:0,
+          variant:'standard',white:a.userId,black:b.userId,timeControl:{kind:'daily',initialMs:day,delayMs:0,incrementMs:0}});
+        const rows=await h.repos.events.load(gameId);
+        assert.deepEqual(rows.map(r=>r.event.type),enabled?['GameCreated','DailyVacation','VacationReserved']:['GameCreated']);
+        const pause=rows[1]?.event;
+        if(pause?.type==='DailyVacation')assert.equal(pause.dueAt,start+2*day);
+      }
+    }finally{await h.close();}
+  });
   it('allows daily Swiss and round robin, keeps live arenas out and lists the daily marker',async()=>{
     const h=await startHarness();
     try{

@@ -178,6 +178,14 @@ export class PostgresEventStore implements EventStore {
     return result.rows[0] ?? null;
   }
 
+  async appendDailyPairing(gameId:string,opening:readonly GameEvent[],signal?:AbortSignal){
+    return retryPlayerLockContention(async()=>{
+      const events:GameEvent[]=[];
+      const seq=await this.appendOnce(gameId,-1,opening,signal,undefined,events);
+      return {events,seq};
+    },60_000,signal);
+  }
+
   async append(gameId: string, expectedSeq: number, events: readonly GameEvent[], signal?: AbortSignal,
     guard?: {move?:string;ply:number; owner:string; expected:string; reply:string}) {
     return retryPlayerLockContention(() => this.appendOnce(gameId, expectedSeq, events, signal, guard), 60_000, signal);
@@ -185,7 +193,7 @@ export class PostgresEventStore implements EventStore {
 
   /** Retryable single transaction; a lock-contention retry must restart the whole append. */
   private async appendOnce(gameId: string, expectedSeq: number, events: readonly GameEvent[], signal?: AbortSignal,
-    guard?: {move?:string;ply:number; owner:string; expected:string; reply:string}): Promise<number> {
+    guard?: {move?:string;ply:number; owner:string; expected:string; reply:string},opening?:GameEvent[]): Promise<number> {
     signal?.throwIfAborted();
     if (events.length === 0) return expectedSeq;
     const borrowed = await borrowClient(this.pool, signal);
@@ -197,10 +205,11 @@ export class PostgresEventStore implements EventStore {
         await lockGameCreationPlayers(client, events);
         // Tournament pairings append directly, bypassing seek acceptance.
         const first=events[0];
-        if(first?.type==='GameCreated' && first.timeControl.kind==='daily' && first.variant==='standard' &&
-           events.length===1 && humanGamePlayerIds(events).length===2 && process.env['ADJUDICATION_ENABLED']!=='1'){
+        if(opening && first?.type==='GameCreated' && first.timeControl.kind==='daily' && first.variant==='standard' &&
+           events.length===1 && humanGamePlayerIds(events).length===2){
           events=await inheritDailyWindow(client,events,first.players.white,first.players.black,first.at);
         }
+        opening?.push(...events);
       }
       if (guard || events.some(event=>event.type==='GameEnded')) {
         await client.query(`SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('rocky:daily-reply:' || $1::text, 0::bigint))`, [gameId]);

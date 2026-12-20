@@ -25,7 +25,7 @@ export class AuthorityGameLauncher implements GameLauncher {
         // The same derivation the durable launcher uses, for the same reason: a relaunched pairing
         // must resume the arrangement it started with, not a freshly drawn one.
         ...(variant === 'chess960' ? { chess960StartId: launchChess960StartId(input) } : {}),
-      });
+      }, (input.timeControl as TimeControl).kind==='daily');
     }
 
     this.onLaunched(input.tournamentId, gameId);

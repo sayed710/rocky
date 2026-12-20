@@ -7,6 +7,8 @@ export function mountSeasons(doc:Document,api:GambitClient,i18n:I18n,id:string|n
   const status=doc.getElementById(id?'entry-status':'host-status');
   let revision=0,request=0,ago=0;
   let player:string|null=null;
+  let poll:ReturnType<typeof setTimeout>|undefined;
+  let busy=false;
   const t=i18n.t.bind(i18n);
   function node<K extends keyof HTMLElementTagNameMap>(tag:K,text=''){
     const el=doc.createElement(tag);
@@ -60,6 +62,7 @@ export function mountSeasons(doc:Document,api:GambitClient,i18n:I18n,id:string|n
   }
 
   async function session(user:string|null){
+    clearTimeout(poll);
     player=user;
     const key=++revision;
     if(!controls||!status)return;
@@ -68,16 +71,18 @@ export function mountSeasons(doc:Document,api:GambitClient,i18n:I18n,id:string|n
     if(!user)return;
     async function submit(action:()=>Promise<{id:string}>){
       if(key!==revision||!controls||!status)return;
-      const buttons=controls.querySelectorAll('button');
-      buttons.forEach(b=>b.disabled=true);
+      if(busy)return;
+      busy=true;
+      const buttons=controls.querySelectorAll('button:not(:disabled)');
+      buttons.forEach(b=>(b as HTMLButtonElement).disabled=true);
       status.textContent=t('game.conditional.updating');
       try{
         const updated=await action();
         if(key===revision)doc.defaultView?.location.assign('/tournaments/'+encodeURIComponent(updated.id));
       }catch{
         if(key===revision)status.textContent=t('league.error');
-        buttons.forEach(b=>b.disabled=false);
-      }
+        buttons.forEach(b=>(b as HTMLButtonElement).disabled=false);
+      }finally{busy=false;}
     }
     try{
       const me=await api.users.me();
@@ -127,6 +132,34 @@ export function mountSeasons(doc:Document,api:GambitClient,i18n:I18n,id:string|n
       }
       const detail=await api.tournaments.byId(id);
       if(key!==revision||detail.timeControl.kind!=='daily'||detail.format==='arena')return;
+      // Refresh stale pairings and registration after another player acts.
+      if(detail.state!=='finished'){
+        const check=async()=>{
+          if(key!==revision)return;
+          try{
+            if(!busy && !doc.hidden){
+              const latest=await api.tournaments.byId(id);
+              if(key!==revision||busy||latest.format==='arena')return;
+              if(latest.state!==detail.state || latest.roundsGenerated!==detail.roundsGenerated ||
+                latest.participants.join(',')!==detail.participants.join(',')){
+                doc.defaultView?.location.reload();
+                return;
+              }
+              if(latest.state==='running'){
+                const rounds=await api.tournaments.rounds(id);
+                const mine=rounds.at(-1)?.pairings.find(p=>p.kind==='game' && (p.white===user||p.black===user));
+                const target=mine?.kind==='game' && mine.gameId?'/game/'+encodeURIComponent(mine.gameId):null;
+                if(key===revision&&!busy&&target!==(doc.getElementById('daily-board')?.getAttribute('href')??null)){
+                  doc.defaultView?.location.reload();
+                  return;
+                }
+              }
+            }
+          }catch{ /* Keep the last visible pairing and try again. */ }
+          finally{if(key===revision)poll=setTimeout(check,15000);}
+        };
+        poll=setTimeout(check,15000);
+      }
       if(detail.state==='registration'){
         const joined=detail.participants.includes(user);
         controls.append(button(t(joined?'league.leave':'league.join'),'daily-join',()=>void submit(()=>
@@ -152,5 +185,5 @@ export function mountSeasons(doc:Document,api:GambitClient,i18n:I18n,id:string|n
   }
   if(!id)void season();
   const off=i18n.onLocaleChange(()=>{void session(player);if(!id)void season();});
-  return {session,dispose(){revision++;request++;off();}};
+  return {session,dispose(){clearTimeout(poll);revision++;request++;off();}};
 }
