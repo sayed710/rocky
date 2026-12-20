@@ -139,9 +139,10 @@ test('settings pause both an active and an upcoming daily turn for one account',
     await account.goto('/');
     const second=await startGame(third,account);
     await account.click('#open-settings');
+    await account.route('**/v1/me/daily-vacation',route=>route.abort(),{times:1});
     await account.locator('#account-vacation summary').click();
     const balance=account.locator('#vacation-balance');
-    await expect(balance).toContainText(' 7');
+    await expect(balance).toContainText(' 7',{timeout:12000});
     await account.click('#account-away');
     const status=account.locator('#account-vacation [role=status]');
     await expect(status).toContainText('Paused 1');

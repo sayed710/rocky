@@ -4,4 +4,3 @@ CREATE TABLE daily_vacation_balance (
   next_at bigint NOT NULL,
   until_ms bigint NOT NULL
 );
-

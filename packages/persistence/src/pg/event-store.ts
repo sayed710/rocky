@@ -75,11 +75,15 @@ function toStored(row: EventRow): StoredEvent {
 
 export class PostgresEventStore implements EventStore {
   async vacation(userId:string,at:number,activate=false){
+    return retryPlayerLockContention(()=>this.updateBalance(userId,at,activate),3000);
+  }
+
+  private async updateBalance(userId:string,at:number,activate:boolean){
     const client=await this.pool.connect();
+    let discarded=false;
     try{
       await client.query('BEGIN');
-      if(activate)await client.query(
-        `SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('rocky:active-human-game:' || $1::text, 0::bigint))`,[userId]);
+      if(activate)await lockPlayers(client,[userId]);
       const {rows:[row]}=await client.query<{days:number;next_at:string;until_ms:string}>(
         'SELECT days,next_at,until_ms FROM daily_vacation_balance WHERE user_id=$1',[userId]);
       const value=vacationBalance(row&&{days:row.days,nextAt:Number(row.next_at),until:Number(row.until_ms)},at,activate);
@@ -90,9 +94,9 @@ export class PostgresEventStore implements EventStore {
       await client.query('COMMIT');
       return value;
     }catch(error){
-      await client.query('ROLLBACK');
+      try{await client.query('ROLLBACK');}catch{discarded=true;client.release(true);throw error;}
       throw error;
-    }finally{client.release();}
+    }finally{if(!discarded)client.release();}
   }
 
   private playerLockPool: Pool | null = null;
@@ -394,7 +398,11 @@ export async function lockGameCreationPlayers(
   client: PoolClient,
   events: readonly GameEvent[],
 ): Promise<void> {
-  const players = humanGamePlayerIds(events);
+  await lockPlayers(client,humanGamePlayerIds(events));
+}
+
+async function lockPlayers(client:PoolClient,players:readonly string[]){
+
   if (players.length === 0) return;
   await client.query("SET LOCAL lock_timeout = '500ms'");
   for (const playerId of players) {

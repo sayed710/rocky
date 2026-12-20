@@ -1302,7 +1302,7 @@
         ]
       },
       "post": {
-        "summary": "Pause eligible active daily games for one shared 24-hour window",
+        "summary": "Pause current and new eligible daily games for one shared 24-hour window",
         "tags": [
           "users"
         ],
@@ -1352,6 +1352,17 @@
         "security": [
           {
             "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "resume",
+            "in": "query",
+            "required": false,
+            "description": "Use 1 to retry the current window without spending a credit",
+            "schema": {
+              "type": "string"
+            }
           }
         ]
       }

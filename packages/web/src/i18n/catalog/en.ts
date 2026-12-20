@@ -43,6 +43,7 @@ export const enMessages = {
   "game.vacation.note": "Pause your clock for 24 hours, once per game. Moving ends the pause.",
   "game.vacation.start": "Start vacation",
   "game.vacation.until": "Clock paused until",
+  "game.away.retry": "Retry without spending a day",
   "game.away.title": "Daily vacation",
   "game.away.note": "One day pauses eligible daily games, including new games, until the same time tomorrow. One pause per game. Moving ends your pause. Earn one day a week after first use, up to 14.",
   "game.away.days": "Days left",

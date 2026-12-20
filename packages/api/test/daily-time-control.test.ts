@@ -60,6 +60,12 @@ test('only the waiting player may store a legal conditional reply for the curren
     assert.deepEqual((await post(black.token,{action:'clear',ply:0})).body,{expected:'',reply:''});
     const away=(token:string)=>h.json('POST','/v1/me/daily-vacation',{token,body:{}});
     assert.deepEqual((await away(viewer.token)).body,{paused:0,reserved:0,skipped:0});
+    const append=h.repos.events.append.bind(h.repos.events);
+    let conflict=true;
+    h.repos.events.append=(...args)=>{
+      if(conflict){conflict=false;throw new ConcurrencyError(accepted.body.gameId,0,1);}
+      return append(...args);
+    };
     assert.deepEqual((await away(black.token)).body,{paused:0,reserved:1,skipped:0});
     assert.deepEqual((await away(white.token)).body,{paused:1,reserved:0,skipped:0});
     for(const player of [black,white]){
@@ -128,6 +134,7 @@ test('both players can activate before a seek and inherit only the remaining hou
       {type:'VacationReserved',by:'b',at:at+day/2,accountUntil:at+day}
     ]);
     h.clock.advance(6.5*day);
+    assert.equal((await h.json('POST','/v1/me/daily-vacation?resume=1',{token:white.token,body:{}})).status,409);
     assert.deepEqual((await h.json('GET','/v1/me/daily-vacation',{token:white.token})).body,
       {days:7,nextAt:at+14*day,until:0});
   }finally{await h.close();}

@@ -289,6 +289,8 @@ export function bootstrap(
   const balance=doc.getElementById('vacation-balance');
   let refreshId=0;
   let refreshTimer:ReturnType<typeof setTimeout>|undefined;
+  const retry=doc.getElementById('account-retry') as HTMLButtonElement|null;
+  let retryNeeded=false;
   let activating=false;
   const refreshBalance=async()=>{
     const session=currentAuthSession;
@@ -296,6 +298,7 @@ export function bootstrap(
     const id=++refreshId;
     clearTimeout(refreshTimer);
     activate.disabled=true;
+    if(retry)retry.hidden=true;
     balance.textContent=app.i18n.t('game.conditional.updating');
     try{
       const {days,nextAt,until}=await app.api.users.vacationBalance();
@@ -305,31 +308,39 @@ export function bootstrap(
         until?app.i18n.t('game.away.until')+' '+format(until):'',
         nextAt && days<14?app.i18n.t('game.away.next')+' '+format(nextAt):''].filter(Boolean).join(' · ');
       activate.disabled=!!until||days===0;
+      if(retry)retry.hidden=!until||!retryNeeded;
       const change=Math.min(until||Infinity,days<14 && nextAt?nextAt:Infinity);
       if(Number.isFinite(change))refreshTimer=setTimeout(refreshBalance,Math.max(10000,change-Date.now()+100));
     }catch{
-      if(session===currentAuthSession && id===refreshId)balance.textContent=app.i18n.t('game.away.failed');
+      if(session===currentAuthSession && id===refreshId && away.open){
+        balance.textContent=app.i18n.t('game.away.failed');
+        refreshTimer=setTimeout(refreshBalance,3000);
+      }
     }
   };
   away?.addEventListener('toggle',refreshBalance);
   doc.getElementById('site-settings')?.addEventListener('toggle',refreshBalance);
-  if(activate && report)activate.onclick=async()=>{
+  const submitVacation=async(resume:boolean)=>{
     const session=currentAuthSession;
-    if(!session || activate.disabled)return;
+    if(!session||!activate||!report||activating||(resume?retry?.hidden:activate.disabled))return;
+    if(retry)retry.hidden=true;
     activating=true;
     clearTimeout(refreshTimer);
     activate.disabled=true;
     report.textContent=app.i18n.t('game.conditional.updating');
     try{
-      const counts=await app.api.users.accountVacation();
+      const counts=await app.api.users.accountVacation(resume);
       if(session!==currentAuthSession)return;
+      retryNeeded=false;
       report.textContent=[app.i18n.t('game.away.paused')+' '+counts.paused,
         app.i18n.t('game.away.reserved')+' '+counts.reserved,
         app.i18n.t('game.away.skipped')+' '+counts.skipped].join(' · ');
     }catch{
-      if(session===currentAuthSession)report.textContent=app.i18n.t('game.away.failed');
+      if(session===currentAuthSession){retryNeeded=true;report.textContent=app.i18n.t('game.away.failed');}
     }finally{activating=false;await refreshBalance();}
   };
+  if(activate)activate.onclick=()=>submitVacation(false);
+  if(retry)retry.onclick=()=>submitVacation(true);
   let currentAuthError: AuthErrorInfo | null = null;
   const updateAuthStatus = (): void => {
     if (authStatusEl) {
@@ -386,6 +397,8 @@ export function bootstrap(
           away.hidden=!session;
           if(session?.userId!==currentAuthSession?.userId){
             away.open=false;
+            retryNeeded=false;
+            if(retry)retry.hidden=true;
             clearTimeout(refreshTimer);
             refreshId++;
             if(balance)balance.textContent='';
