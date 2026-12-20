@@ -248,12 +248,14 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
   },
   ConditionalRequest: {
     type:'object',required:['ply','action'],additionalProperties:false,
-    properties:{ply:{type:'integer',minimum:0},action:{type:'string',enum:['read','save','clear']},
+    properties:{ply:{type:'integer',minimum:0},action:{type:'string',enum:['read','save','clear','add','remove'],description:'add upserts one option, remove deletes by expected move, save replaces all, clear deletes all'},
       expected:{type:'string'},reply:{type:'string'}},
   },
   ConditionalResponse: {
     type:'object',required:['expected','reply'],
-    properties:{expected:{type:'string'},reply:{type:'string'}},
+    properties:{expected:{type:'string'},reply:{type:'string'},
+      alternatives:{type:'array',items:{type:'object',required:['expected','reply'],
+        properties:{expected:{type:'string'},reply:{type:'string'}}}}},
   },
   PuzzleRaceMove: {
     type:'object',required:['index','move'],additionalProperties:false,

@@ -9,6 +9,7 @@ import { Pool, type PoolClient } from 'pg';
 import { abortableQuery, borrowClient } from './abortable-client';
 import type { GameEvent } from '@chess-platform/game';
 import {
+  replyOptions, type DailyEdit,
   CURRENT_EVENT_VERSION,
   upcast,
   type EventStore,
@@ -114,47 +115,51 @@ export class PostgresEventStore implements EventStore {
 
   /** Serialize private edits with the daily move that consumes them. */
   async manageReply(gameId: string, head: number, owner: string, ply: number,
-    change?: {expected:string; reply:string} | null) {
+    change?: DailyEdit | null) {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
       await client.query(`SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('rocky:daily-reply:' || $1::text, 0::bigint))`, [gameId]);
       const actual = await this.headSeq(client, gameId);
       if (actual !== head) throw new ConcurrencyError(gameId, head, actual);
-      if (change === null) {
+      if (change === null || (change && !change.mode)) {
         await client.query('DELETE FROM daily_replies WHERE game_id=$1 AND owner_id=$2', [gameId, owner]);
+      }
+      if(change?.mode==='remove') {
+        await client.query('DELETE FROM daily_replies WHERE game_id=$1 AND owner_id=$2 AND ply=$3 AND expected=$4',
+          [gameId,owner,ply,change.expected]);
       } else if (change) {
         await client.query(
           `INSERT INTO daily_replies(game_id, owner_id, ply, expected, reply) VALUES ($1,$2,$3,$4,$5)
-           ON CONFLICT (game_id) DO UPDATE SET owner_id=$2, ply=$3, expected=$4, reply=$5`,
+           ON CONFLICT (game_id,expected) DO UPDATE SET owner_id=$2, ply=$3, reply=$5`,
           [gameId, owner, ply, change.expected, change.reply]);
       }
       const result = await client.query<{expected:string; reply:string}>(
-        'SELECT expected, reply FROM daily_replies WHERE game_id=$1 AND owner_id=$2 AND ply=$3',
+        'SELECT expected, reply FROM daily_replies WHERE game_id=$1 AND owner_id=$2 AND ply=$3 ORDER BY expected COLLATE "C"',
         [gameId, owner, ply]);
       await client.query('COMMIT');
-      return result.rows[0] ?? null;
+      return replyOptions(result.rows);
     } catch (error) {
       await client.query('ROLLBACK');
       throw error;
     } finally { client.release(); }
   }
 
-  async readReply(gameId:string, ply:number, owner:string) {
+  async readReply(gameId:string, ply:number, owner:string, move?:string) {
     const result = await this.pool.query<{expected:string; reply:string}>(
-      'SELECT expected, reply FROM daily_replies WHERE game_id=$1 AND ply=$2 AND owner_id=$3',
-      [gameId, ply, owner]);
+      'SELECT expected, reply FROM daily_replies WHERE game_id=$1 AND ply=$2 AND owner_id=$3 AND ($4::text IS NULL OR expected=$4) ORDER BY expected COLLATE "C" LIMIT 1',
+      [gameId, ply, owner, move??null]);
     return result.rows[0] ?? null;
   }
 
   async append(gameId: string, expectedSeq: number, events: readonly GameEvent[], signal?: AbortSignal,
-    guard?: {ply:number; owner:string; expected:string; reply:string}) {
+    guard?: {move?:string;ply:number; owner:string; expected:string; reply:string}) {
     return retryPlayerLockContention(() => this.appendOnce(gameId, expectedSeq, events, signal, guard), 60_000, signal);
   }
 
   /** Retryable single transaction; a lock-contention retry must restart the whole append. */
   private async appendOnce(gameId: string, expectedSeq: number, events: readonly GameEvent[], signal?: AbortSignal,
-    guard?: {ply:number; owner:string; expected:string; reply:string}): Promise<number> {
+    guard?: {move?:string;ply:number; owner:string; expected:string; reply:string}): Promise<number> {
     signal?.throwIfAborted();
     if (events.length === 0) return expectedSeq;
     const borrowed = await borrowClient(this.pool, signal);
@@ -170,8 +175,8 @@ export class PostgresEventStore implements EventStore {
         // Serialize with edits. A cancellation between lookup and append must
         // never allow an obsolete reply to be played on behalf of its author.
         const row = await client.query<{expected:string;reply:string}>(
-          'SELECT expected,reply FROM daily_replies WHERE game_id=$1 AND ply=$2 AND owner_id=$3',
-          [gameId,guard.ply,guard.owner]);
+          'SELECT expected,reply FROM daily_replies WHERE game_id=$1 AND ply=$2 AND owner_id=$3 AND ($4::text IS NULL OR expected=$4) ORDER BY expected COLLATE "C" LIMIT 1',
+          [gameId,guard.ply,guard.owner,guard.move??null]);
         if ((row.rows[0]?.expected ?? '') !== guard.expected || (row.rows[0]?.reply ?? '') !== guard.reply) {
           throw new ConcurrencyError(gameId,expectedSeq);
         }

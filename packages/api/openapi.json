@@ -15132,8 +15132,11 @@
             "enum": [
               "read",
               "save",
-              "clear"
-            ]
+              "clear",
+              "add",
+              "remove"
+            ],
+            "description": "add upserts one option, remove deletes by expected move, save replaces all, clear deletes all"
           },
           "expected": {
             "type": "string"
@@ -15155,6 +15158,24 @@
           },
           "reply": {
             "type": "string"
+          },
+          "alternatives": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "expected",
+                "reply"
+              ],
+              "properties": {
+                "expected": {
+                  "type": "string"
+                },
+                "reply": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       },

@@ -95,8 +95,14 @@ test('daily replies are private, expire on a different move and fence a concurre
     const game=Game.fromEvents((await store.load(id)).map(e=>e.event));
     const first=game.playMove(line.expected,T0+1);
     const second=first.game.playMove(line.reply,T0+1);
-    await store.manageReply(id,0,owner,0,null);
-    await assert.rejects(store.append(id,0,[...first.events,...second.events],undefined,{...line,owner,ply:0}),
+    const otherLine={expected:'d2d4',reply:'d7d5'};
+    await store.manageReply(id,0,owner,0,{...otherLine,mode:'add'});
+    assert.deepEqual(await store.readReply(id,0,owner,'e2e4'),line);
+    assert.deepEqual(await store.readReply(id,0,owner,'d2d4'),otherLine);
+    assert.equal(await store.readReply(id,0,other,'d2d4'),null);
+    await store.manageReply(id,0,owner,0,{...line,mode:'remove'});
+    assert.deepEqual(await store.readReply(id,0,owner),otherLine);
+    await assert.rejects(store.append(id,0,[...first.events,...second.events],undefined,{...line,owner,ply:0,move:'e2e4'}),
       {name:'ConcurrencyError',appendRejected:true});
     assert.equal((await store.load(id)).length,1);
     await store.manageReply(id,0,owner,0,line);

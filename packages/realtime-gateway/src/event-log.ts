@@ -53,9 +53,9 @@ export interface EventLog {
    * Append `events` after `expectedSeq` (the caller's last known head; `-1` for a
    * brand-new game). Returns the new head seq. Rejects if the head has moved.
    */
-  readReply?(gameId:string, ply:number, owner:string): Promise<{expected:string;reply:string} | null>;
+  readReply?(gameId:string, ply:number, owner:string, move?:string): Promise<{expected:string;reply:string} | null>;
   append(gameId: string, expectedSeq: number, events: readonly GameEvent[], signal?: AbortSignal,
-    guard?: {ply:number; owner:string; expected:string; reply:string}): Promise<number>;
+    guard?: {move?:string;ply:number; owner:string; expected:string; reply:string}): Promise<number>;
   /** Full ordered log for a game (feed straight into `Game.fromEvents`). */
   load(gameId: string, signal?: AbortSignal): Promise<readonly LoggedEvent[]>;
   /** Whether any events exist for a game. */
