@@ -182,6 +182,7 @@ export class RealtimeGateway {
   private readonly loadedGames = new Set<string>();
   private readonly joinBuffers = new Map<string, Set<JoinBufferEntry>>();
   private readonly observedRevision = new Map<string, number>();
+  private readonly dailyRooms=new Set<string>();
   private readonly observedAdjudications = new Set<string>();
   private readonly stateRefreshes = new Map<string, { again: boolean }>();
   private readonly unconfirmedSubscriptionsSet = new Set<string>();
@@ -319,6 +320,10 @@ export class RealtimeGateway {
     return this.observedRevision.get(gameId);
   }
 
+  watchedDailyGames(): string[] {
+    return [...this.dailyRooms].filter(id => this.isLocalGame(id));
+  }
+
   /**
    * Games with active local rooms observed in proving or stopped adjudication states.
    * Ephemeral hint for recovery passes; cleared when room closes or adjudication releases.
@@ -427,6 +432,7 @@ export class RealtimeGateway {
         if (currentSet.size === 0) {
           this.joinBuffers.delete(gameId);
           if (!this.rooms.has(gameId)) {
+            this.dailyRooms.delete(gameId);
             this.observedRevision.delete(gameId);
             this.observedAdjudications.delete(gameId);
             this.unconfirmedSubscriptionsSet.delete(gameId);
@@ -792,6 +798,7 @@ export class RealtimeGateway {
         this.onGameUnloaded?.(gameId);
         const buffers = this.joinBuffers.get(gameId);
         if (!buffers || buffers.size === 0) {
+          this.dailyRooms.delete(gameId);
           this.observedRevision.delete(gameId);
           this.observedAdjudications.delete(gameId);
           this.unconfirmedSubscriptionsSet.delete(gameId);
@@ -863,6 +870,11 @@ export class RealtimeGateway {
       if (current === undefined || rev >= current) {
         if (current === undefined || rev > current) {
           this.observedRevision.set(gameId, rev);
+        }
+        if(msg.t==='state' && msg.state.vacationUsed && !msg.state.status.over){
+          this.dailyRooms.add(gameId);
+        }else if(msg.t==='ended'||msg.t==='state'){
+          this.dailyRooms.delete(gameId);
         }
         this.updateObservedAdjudication(gameId, msg);
       }

@@ -380,3 +380,23 @@ test('clearStaleAdjudicatingResident enforces local lease, remote divergence, an
   );
   assert.equal(replica3.has('g2'), false);
 });
+
+test('read-only recovery repairs missed vacation clock state exactly until its revision is observed',async()=>{
+  const log=new InMemoryEventLog();
+  const gameId='missed-vacation';
+  const created=Game.create({gameId,players:{white:'alice',black:'bob'},rated:false,at:1000,
+    timeControl:{kind:'daily',initialMs:86400000,incrementMs:0,delayMs:0}});
+  await log.append(gameId,-1,created.events);
+  const authority=new GameAuthority(new InMemoryPubSub(),()=>2000,log);
+  // Direct append simulates owner loss after durable commit, before fanout.
+  const game=Game.fromEvents(created.events);
+  await log.append(gameId,0,game.startVacation('w',1500).events);
+  for(const observed of [0,undefined]){
+    const plan=await authority.inspectWatchedResync(gameId,observed);
+    assert.ok(plan.kind==='deliverState');
+    assert.equal(plan.state.turnStartedAt,86401500);
+    assert.equal(plan.state.vacationUsed?.w,true);
+    assert.equal(plan.state.stateRevision,1);
+  }
+  assert.deepEqual(await authority.inspectWatchedResync(gameId,1),{kind:'none'});
+});

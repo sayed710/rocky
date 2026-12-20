@@ -84,8 +84,9 @@ export interface StateView {
         readonly termination: Termination;
         readonly winner: Color | null;
       };
-  /** The side with an open draw offer, if any. */
+  /** Present for eligible daily games. A true entry means this side used its pause. */
   readonly vacationUsed?: Readonly<Partial<Record<Color,true>>>;
+  /** The side with an open draw offer, if any. */
   readonly drawOffer: Color | null;
   /**
    * Present only for an adjudicated game that is not running normally (Issue #124): `proving` while a

@@ -964,7 +964,7 @@ export class GameAuthority {
    * Distinguishes:
    * - `'route'`: durable history after `observedRevision` contains adjudication lifecycle events
    *   or current state is actively `proving` / `stopped` (non-terminal), requiring owner routing.
-   * - `'deliverState'`: durable history shows the game ended (`GameEnded` / `status.over`) beyond
+   * - `'deliverState'`: durable history shows a vacation or game ending beyond
    *   what the room observed, repairable read-only via `sendStateToRoom` without claiming a lease.
    * - `'none'`: no repair needed.
    */
@@ -978,6 +978,7 @@ export class GameAuthority {
       let preceding: GameEvent | undefined;
       let hasAdjudicationSuffix = false;
       let hasEndedSuffix = false;
+      let missedVacation = false;
       for (const entry of logged) {
         if (entry.seq === observedRevision - 1) {
           preceding = entry.event;
@@ -990,14 +991,16 @@ export class GameAuthority {
             entry.event.type === 'AdjudicationClocksStarted'
           ) {
             hasAdjudicationSuffix = true;
+          } else if (entry.event.type === 'DailyVacation') {
+            missedVacation = true;
           } else if (entry.event.type === 'GameEnded') {
             hasEndedSuffix = true;
           }
         }
       }
-      if (hasEndedSuffix) {
+      if (hasEndedSuffix || missedVacation) {
         const { state } = await this.readRecovery(gameId, 0);
-        if (state.status.over) {
+        if (state.status.over || (missedVacation && state.stateRevision>observedRevision && !hasAdjudicationSuffix)) {
           return { kind: 'deliverState', state };
         }
       }
@@ -1017,6 +1020,9 @@ export class GameAuthority {
     const { state } = await this.readRecovery(gameId, 0);
     if (state.adjudication === 'proving' || state.adjudication === 'stopped') {
       return { kind: 'route' };
+    }
+    if (observedRevision===undefined && (state.vacationUsed?.w || state.vacationUsed?.b)) {
+      return {kind:'deliverState',state};
     }
     if (state.status.over && (observedRevision === undefined || state.stateRevision > observedRevision)) {
       return { kind: 'deliverState', state };
