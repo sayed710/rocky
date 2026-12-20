@@ -800,16 +800,16 @@ export class Game {
     return { game: this.withEvent(ending), events: [ending] };
   }
 
-  accountVacation(by:Color, at:number): {game:Game;events:GameEvent[]} {
-    if(this.turn===by)return this.startVacation(by,at);
-    const event:GameEvent={type:'VacationReserved',by,at};
+  accountVacation(by:Color, at:number, accountUntil?:number): {game:Game;events:GameEvent[]} {
+    if(this.turn===by)return this.startVacation(by,at,accountUntil);
+    const event:GameEvent={type:'VacationReserved',by,at,...(accountUntil===undefined?{}:{accountUntil})};
     return {game:this.withEvent(event),events:[event]};
   }
 
-  startVacation(by:Color, at:number): {game:Game;events:GameEvent[]} {
+  startVacation(by:Color, at:number, accountUntil?:number): {game:Game;events:GameEvent[]} {
     const reserved=this.state.reservedVacation;
-    const duration=reserved?.by===by && reserved.until>at ? reserved.until-at : 86_400_000;
-    const event:GameEvent={type:'DailyVacation',by,at,dueAt:(this.flagDeadline??0)+duration};
+    const duration=reserved?.by===by && reserved.until>at ? reserved.until-at : (accountUntil??(at+86_400_000))-at;
+    const event:GameEvent={type:'DailyVacation',by,at,...(accountUntil===undefined?{}:{accountUntil}),dueAt:(this.flagDeadline??0)+duration};
     return {game:this.withEvent(event),events:[event]};
   }
 
@@ -1100,6 +1100,8 @@ export class Game {
       case 'MovePlayed':
         return reduceMovePlayed(state as GameState, event);
       case 'VacationReserved': {
+        const until=event.accountUntil??event.at+86_400_000;
+        if(!Number.isSafeInteger(until)||until<=event.at||until>event.at+86_400_000)throw new GameError('Invalid vacation window');
         if(!state || state.timeControl.kind!=='daily'||state.variant!=='standard'||state.source!==null||
            state.phase!=='idle'||state.clockPolicy!==null||state.position.turn===event.by||
            state.vacationUsed?.[event.by]||(state.reservedVacation && state.reservedVacation.until>event.at)||!Number.isSafeInteger(event.at)||
@@ -1108,7 +1110,7 @@ export class Game {
           throw new GameError('Cannot reserve vacation');
         }
         return {...state,eventSequence:state.eventSequence+1,
-          reservedVacation:Object.freeze({by:event.by,until:event.at+86_400_000})};
+          reservedVacation:Object.freeze({by:event.by,until})};
       }
       case 'DailyVacation': {
         if(!state || state.timeControl.kind!=='daily' || state.source!==null ||
@@ -1116,11 +1118,11 @@ export class Game {
            state.position.turn!==event.by || state.vacationUsed?.[event.by]){
           throw new GameError('Vacation unavailable for this turn');
         }
-        const until=state.reservedVacation?.by===event.by && state.reservedVacation.until>event.at ? state.reservedVacation.until : event.at+86_400_000;
+        const until=state.reservedVacation?.by===event.by && state.reservedVacation.until>event.at ? state.reservedVacation.until : event.accountUntil??event.at+86_400_000;
         const start=state.clock.turnStartedAt;
         const deadline=flagDeadline(state.clock,event.by,state.timeControl);
         if(start===null || deadline===null || !Number.isSafeInteger(event.at) || event.at<start ||
-           event.at>=deadline || until<=event.at || event.dueAt!==deadline+(until-event.at)){
+           event.at>=deadline || !Number.isSafeInteger(until) || until>event.at+86_400_000 || until<=event.at || event.dueAt!==deadline+(until-event.at)){
           throw new GameError('Invalid vacation time');
         }
         // Future anchor keeps the remaining balance frozen. A move consumes

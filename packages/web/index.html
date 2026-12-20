@@ -53,8 +53,9 @@
         <button type="button" class="button" id="settings-theme"></button>
         <details id="account-vacation" hidden>
           <summary data-i18n="game.away.title">Daily vacation</summary>
-          <p data-i18n="game.away.note">Uses each eligible active game’s one pause. Your clock pauses for up to 24 hours, including turns that start within this window. Moving ends the pause in that game.</p>
-          <button type="button" class="button" id="account-away" data-i18n="game.away.start">Pause eligible games</button>
+          <p data-i18n="game.away.note">One day pauses eligible daily games, including new games, until the same time tomorrow. One pause per game. Moving ends your pause. Earn one day a week after first use, up to 14.</p>
+          <p id="vacation-balance"></p>
+          <button disabled type="button" class="button" id="account-away" data-i18n="game.away.start">Pause eligible games</button>
           <p role="status"></p>
         </details>
       </div>

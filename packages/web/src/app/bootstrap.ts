@@ -286,9 +286,38 @@ export function bootstrap(
   const away=doc.getElementById('account-vacation') as HTMLDetailsElement|null;
   const activate=doc.getElementById('account-away') as HTMLButtonElement|null;
   const report=away?.querySelector('p[role=status]');
+  const balance=doc.getElementById('vacation-balance');
+  let refreshId=0;
+  let refreshTimer:ReturnType<typeof setTimeout>|undefined;
+  let activating=false;
+  const refreshBalance=async()=>{
+    const session=currentAuthSession;
+    if(!balance||!session||!activate||!away?.open||activating)return;
+    const id=++refreshId;
+    clearTimeout(refreshTimer);
+    activate.disabled=true;
+    balance.textContent=app.i18n.t('game.conditional.updating');
+    try{
+      const {days,nextAt,until}=await app.api.users.vacationBalance();
+      if(session!==currentAuthSession||id!==refreshId)return;
+      const format=(at:number)=>new Date(at).toLocaleString(doc.documentElement.lang||'en');
+      balance.textContent=[app.i18n.t('game.away.days')+' '+days,
+        until?app.i18n.t('game.away.until')+' '+format(until):'',
+        nextAt && days<14?app.i18n.t('game.away.next')+' '+format(nextAt):''].filter(Boolean).join(' · ');
+      activate.disabled=!!until||days===0;
+      const change=Math.min(until||Infinity,days<14 && nextAt?nextAt:Infinity);
+      if(Number.isFinite(change))refreshTimer=setTimeout(refreshBalance,Math.max(10000,change-Date.now()+100));
+    }catch{
+      if(session===currentAuthSession && id===refreshId)balance.textContent=app.i18n.t('game.away.failed');
+    }
+  };
+  away?.addEventListener('toggle',refreshBalance);
+  doc.getElementById('site-settings')?.addEventListener('toggle',refreshBalance);
   if(activate && report)activate.onclick=async()=>{
     const session=currentAuthSession;
     if(!session || activate.disabled)return;
+    activating=true;
+    clearTimeout(refreshTimer);
     activate.disabled=true;
     report.textContent=app.i18n.t('game.conditional.updating');
     try{
@@ -299,7 +328,7 @@ export function bootstrap(
         app.i18n.t('game.away.skipped')+' '+counts.skipped].join(' · ');
     }catch{
       if(session===currentAuthSession)report.textContent=app.i18n.t('game.away.failed');
-    }finally{activate.disabled=false;}
+    }finally{activating=false;await refreshBalance();}
   };
   let currentAuthError: AuthErrorInfo | null = null;
   const updateAuthStatus = (): void => {
@@ -357,6 +386,9 @@ export function bootstrap(
           away.hidden=!session;
           if(session?.userId!==currentAuthSession?.userId){
             away.open=false;
+            clearTimeout(refreshTimer);
+            refreshId++;
+            if(balance)balance.textContent='';
             if(report)report.textContent='';
           }
         }

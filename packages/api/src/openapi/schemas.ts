@@ -246,6 +246,8 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
         properties:{day:{type:'integer'},onTime:{type:'boolean'}}}},
     },
   },
+  VacationBalance:{type:'object',required:['days','nextAt','until'],
+    properties:{days:{type:'integer'},nextAt:{type:'integer'},until:{type:'integer'}}},
   AccountVacationResult:{type:'object',required:['paused','reserved','skipped'],
     properties:{paused:{type:'integer'},reserved:{type:'integer'},skipped:{type:'integer'}}},
   ConditionalRequest: {

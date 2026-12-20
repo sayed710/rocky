@@ -1,3 +1,4 @@
+import { openingVacations } from '../vacation.js';
 import { lockPlayerPair } from './pair-lock';
 /**
  * @packageDocumentation
@@ -918,6 +919,12 @@ export class PgSeekAcceptor implements SeekAcceptor {
       }
 
       await lockGameCreationPlayers(client, events);
+      if(gameStart.inheritVacation){
+        const {rows}=await client.query<{user_id:string;until_ms:string}>(
+          'SELECT user_id,until_ms FROM daily_vacation_balance WHERE user_id IN ($1,$2) AND until_ms>$3',
+          [gameStart.whiteId,gameStart.blackId,gameStart.startedAt.getTime()]);
+        events=openingVacations(events,new Map(rows.map(row=>[row.user_id,Number(row.until_ms)])));
+      }
       // Only a creation that carries an adjudication takes the adjudication fence; the legacy path
       // keeps its exact statements, errors and return values.
       const { preEvents, started } = partitionCreationEvents(events);

@@ -1,3 +1,4 @@
+import { openingVacations } from '@chess-platform/persistence';
 /**
  * @packageDocumentation
  * In-memory implementations of every repository the API consumes. They exist so
@@ -682,7 +683,7 @@ export class InMemorySeekAcceptor implements SeekAcceptor {
     let eventsAppended = false;
     let gameStarted = false;
     try {
-      await this.events.append(gameId, -1, events);
+      await this.events.append(gameId, -1, gameStart.inheritVacation?openingVacations(events,this.events.currentWindows()):events);
       eventsAppended = true;
       await this.games.start(gameStart);
       gameStarted = true;

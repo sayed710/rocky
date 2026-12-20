@@ -140,10 +140,14 @@ test('settings pause both an active and an upcoming daily turn for one account',
     const second=await startGame(third,account);
     await account.click('#open-settings');
     await account.locator('#account-vacation summary').click();
+    const balance=account.locator('#vacation-balance');
+    await expect(balance).toContainText(' 7');
     await account.click('#account-away');
     const status=account.locator('#account-vacation [role=status]');
     await expect(status).toContainText('Paused 1');
     await expect(status).toContainText('Reserved 1');
+    await expect(balance).toContainText(' 6 ·');
+    await expect(account.locator('#account-away')).toBeDisabled();
     await account.keyboard.press('Escape');
     await expect(other.locator('#vacation-status')).toBeVisible({timeout:15000});
     await account.goto(first);
@@ -156,6 +160,23 @@ test('settings pause both an active and an upcoming daily turn for one account',
     await expect(account.locator('#daily-vacation')).toBeHidden();
     await account.reload();
     await expect(account.locator('#vacation-status')).toBeVisible();
+    await Promise.all([account.goto('/'),other.goto('/')]);
+    await expect(account.locator('#auth-logout')).toBeVisible();
+    await startGame(account,other);
+    await expect(account.locator('#vacation-status')).toBeVisible();
+    await expect(other.locator('#vacation-status')).toBeVisible();
+    await Promise.all([account.goto('/'),third.goto('/')]);
+    await expect(third.locator('#auth-logout')).toBeVisible();
+    await startGame(third,account);
+    await expect(account.locator('#vacation-status')).toBeHidden();
+    await third.locator('#board [data-square=d2]').click();
+    await third.locator('#board [data-square=d4]').click();
+    await expect(account.locator('#vacation-status')).toBeVisible();
+    await account.reload();
+    await account.click('#open-settings');
+    await account.locator('#account-vacation summary').click();
+    await expect(balance).toContainText(' 6 ·');
+    await expect(account.locator('#account-away')).toBeDisabled();
   }finally{
     await Promise.all([account.close(),other.close(),third.close()]);
   }

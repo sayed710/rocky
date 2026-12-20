@@ -984,6 +984,16 @@ export function buildRouter(deps: RouteDeps): Router {
     const row=await races.update(raceCode(ctx.params['code']!),r=>submitRace(r,userId,clock.now(),index,move));
     return json(200,raceView(row,userId,clock.now()),raceHeaders);
   });
+  router.get('/v1/me/daily-vacation',doc({
+    summary:'Remaining account vacation days and renewal time',tags:['users'],security:'bearer',
+    responses:{200:['VacationBalance','Vacation balance and timestamps in milliseconds'],409:['Error','Unavailable']},
+  }),AUTHED,async ctx=>{
+    const {userId}=requireAuth(ctx);
+    if(!repos.events.vacation||repos.conditionalRepliesEnabled===false||process.env['ADJUDICATION_ENABLED']==='1'){
+      throw HttpError.conflict('Vacation unavailable');
+    }
+    return json(200,await repos.events.vacation(userId,clock.now()),raceHeaders);
+  });
   router.post('/v1/me/daily-vacation',doc({
     summary:'Pause eligible active daily games for one shared 24-hour window',tags:['users'],security:'bearer',
     responses:{200:['AccountVacationResult','Number paused now, reserved or skipped'],409:['Error','Unavailable']},
@@ -992,9 +1002,11 @@ export function buildRouter(deps: RouteDeps): Router {
     if(repos.conditionalRepliesEnabled===false||process.env['ADJUDICATION_ENABLED']==='1'){
       throw HttpError.conflict('Vacation unavailable');
     }
+    const at=clock.now();
+    const balance=await repos.events.vacation?.(userId,at,true);
+    if(!balance?.until)throw HttpError.conflict('No vacation days available');
     const active=await repos.events.findActiveGamesByPlayer(userId);
     let paused=0,reserved=0,skipped=0;
-    const at=clock.now();
     for(const {gameId} of active){
       const log=await repos.events.load(gameId);
       const first=log[0]?.event;
@@ -1007,7 +1019,7 @@ export function buildRouter(deps: RouteDeps): Router {
            game.status.over||game.timeoutDue(at)||state.vacationUsed?.[by]||
            (state.reservedVacation && state.reservedVacation.until>at && (game.turn!==by || state.reservedVacation.by===by))||
            (game.turn===by && (state.clock.turnStartedAt??Infinity)>at)){skipped++;continue;}
-        const result=game.accountVacation(by,at);
+        const result=game.accountVacation(by,Math.max(at,balance.until-86_400_000),balance.until);
         await repos.events.append(gameId,log[log.length-1]!.seq,result.events);
         if(game.turn===by)paused++;else reserved++;
       }catch(error){
@@ -2068,6 +2080,8 @@ export function buildRouter(deps: RouteDeps): Router {
       });
 
       const updatedSeek = await repos.seekAcceptor.accept(seek.id, gameId, events, {
+        ...(seek.timeControl.kind==='daily' && seek.variant==='standard' &&
+          repos.conditionalRepliesEnabled!==false && process.env['ADJUDICATION_ENABLED']!=='1'?{inheritVacation:true}:{}),
         id: gameId,
         variant: seek.variant,
         rated: seek.rated,
