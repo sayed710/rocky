@@ -39,6 +39,12 @@ test('only the waiting player may store a legal conditional reply for the curren
       assert.equal((await post(black.token,{...save,continuation})).status,422);
     }
     const continuation='g1f3 b8c6 f1c4 g8f6';
+    const tree=continuation+'|g1f3 b8c6 f1b5 a7a6|d2d4 e5d4';
+    assert.deepEqual((await post(black.token,{...save,continuation:tree})).body,{...line,continuation:tree});
+    for(const branch of ['g1f3 g8f6','g1f3 b8c6',continuation,'d2d4','']){
+      assert.equal((await post(black.token,{...save,continuation:continuation+'|'+branch})).status,422);
+    }
+    assert.equal((await post(black.token,{action:'read',ply:0})).body.continuation,tree);
     assert.deepEqual((await post(black.token,{...save,continuation})).body,{...line,continuation});
     assert.deepEqual((await post(black.token,save)).body,line);
     const option={expected:'d2d4',reply:'d7d5'};
@@ -52,6 +58,13 @@ test('only the waiting player may store a legal conditional reply for the curren
     await post(black.token,add);
     assert.deepEqual((await post(black.token,save)).body,line);
     assert.deepEqual((await post(black.token,{action:'clear',ply:0})).body,{expected:'',reply:''});
+    const away=(token:string)=>h.json('POST','/v1/me/daily-vacation',{token,body:{}});
+    assert.deepEqual((await away(viewer.token)).body,{paused:0,reserved:0,skipped:0});
+    assert.deepEqual((await away(black.token)).body,{paused:0,reserved:1,skipped:0});
+    assert.deepEqual((await away(white.token)).body,{paused:1,reserved:0,skipped:0});
+    for(const player of [black,white]){
+      assert.deepEqual((await away(player.token)).body,{paused:0,reserved:0,skipped:1});
+    }
     Object.assign(h.repos.events,{manageReply:async()=>{throw new ConcurrencyError(accepted.body.gameId,0,1);}});
     assert.equal((await post(black.token,save)).status,409);
     Object.assign(h.repos,{conditionalRepliesEnabled:false});

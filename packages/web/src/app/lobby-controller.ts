@@ -114,10 +114,10 @@ export class LobbyController {
         }
       }
 
+      // Returning to the lobby must not reopen a previous daily match.
+      const matched = seeks.find(s => s.gameId !== null &&
+        (s.timeControl.kind !== 'daily' || this.seeks.some(old=>old.id===s.id && old.gameId===null)));
       this.seeks = seeks;
-
-      // Look for a matched seek (our backend only returns them if we are the creator)
-      const matched = this.seeks.find((s) => s.gameId !== null);
       if (matched && this.callbacks.onGameMatched) {
         this.callbacks.onGameMatched(matched.gameId!);
       }

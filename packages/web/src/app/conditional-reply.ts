@@ -23,7 +23,7 @@ export function renderConditionalReply(root:HTMLElement, api:GambitClient, gameI
   const tail=field('continuation',i18n.t('game.conditional.tail'),'g1f3 b8c6 f1c4 g8f6');
   tail.required=false;
   tail.removeAttribute('pattern');
-  tail.maxLength=191;
+  tail.maxLength=1535;
   tail.parentElement!.style.gridColumn='1 / -1';
   // A different trigger creates a new line. Don't inherit the previous tail.
   expected.oninput=()=>{tail.value='';};
@@ -63,7 +63,9 @@ export function renderConditionalReply(root:HTMLElement, api:GambitClient, gameI
         const remove=doc.createElement('button');
         edit.type=remove.type='button';
         edit.dir='ltr';
-        edit.textContent=[line.expected,line.reply,...(line.continuation?.split(' ')??[])].join(' → ');
+        edit.textContent=(line.continuation?.split('|')??['']).map(path=>
+          [line.expected,line.reply,...(path?path.split(' '):[])].join(' → ')).join('\n');
+        edit.style.whiteSpace='pre-wrap';
         edit.title=i18n.t('game.conditional.edit');
         edit.onclick=()=>{
           expected.value=line.expected;

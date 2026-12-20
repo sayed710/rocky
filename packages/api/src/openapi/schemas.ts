@@ -246,16 +246,18 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
         properties:{day:{type:'integer'},onTime:{type:'boolean'}}}},
     },
   },
+  AccountVacationResult:{type:'object',required:['paused','reserved','skipped'],
+    properties:{paused:{type:'integer'},reserved:{type:'integer'},skipped:{type:'integer'}}},
   ConditionalRequest: {
     type:'object',required:['ply','action'],additionalProperties:false,
     properties:{ply:{type:'integer',minimum:0},action:{type:'string',enum:['read','save','clear','add','remove'],description:'add upserts one option, remove deletes by expected move, save replaces all, clear deletes all'},
-      expected:{type:'string'},reply:{type:'string'},continuation:{type:'string',maxLength:191,description:'Additional UCI pairs separated by spaces. Up to 16 pairs total.'}},
+      expected:{type:'string'},reply:{type:'string'},continuation:{type:'string',maxLength:1535,description:'Up to 8 paths separated by |, each up to 16 UCI pairs including the first.'}},
   },
   ConditionalResponse: {
     type:'object',required:['expected','reply'],
-    properties:{expected:{type:'string'},reply:{type:'string'},continuation:{type:'string',maxLength:191,description:'Additional UCI pairs separated by spaces. Up to 16 pairs total.'},
+    properties:{expected:{type:'string'},reply:{type:'string'},continuation:{type:'string',maxLength:1535,description:'Up to 8 paths separated by |, each up to 16 UCI pairs including the first.'},
       alternatives:{type:'array',items:{type:'object',required:['expected','reply'],
-        properties:{expected:{type:'string'},reply:{type:'string'},continuation:{type:'string',maxLength:191,description:'Additional UCI pairs separated by spaces. Up to 16 pairs total.'}}}}},
+        properties:{expected:{type:'string'},reply:{type:'string'},continuation:{type:'string',maxLength:1535,description:'Up to 8 paths separated by |, each up to 16 UCI pairs including the first.'}}}}},
   },
   PuzzleRaceMove: {
     type:'object',required:['index','move'],additionalProperties:false,

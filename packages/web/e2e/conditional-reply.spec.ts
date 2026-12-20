@@ -23,6 +23,7 @@ test('daily vacation and a private multi-turn line survive reload and offline pl
     await white.click('.cg-submit');
     const id=await white.locator('.seek-row-own').getAttribute('data-seek-id');
     await black.reload();
+    await expect(black.locator('#auth-logout')).toBeVisible();
     await black.locator(`.seek-row[data-seek-id="${id}"] .seek-accept`).click();
     await black.waitForURL(/\/game\/.+/);
     await white.goto(black.url());
@@ -68,7 +69,10 @@ test('daily vacation and a private multi-turn line survive reload and offline pl
     await tail.fill('g1f3');
     await panel.locator('[type=submit]').click();
     await expect(panel.getByRole('status')).toContainText('legal');
-    await tail.fill('g1f3 b8c6 f1c4 g8f6');
+    await tail.fill('g1f3 b8c6 f1c4 g8f6 | g1f3 b8c6 f1c4 f8c5');
+    await panel.locator('[type=submit]').click();
+    await expect(panel.getByRole('status')).toContainText('legal');
+    await tail.fill('g1f3 b8c6 f1c4 g8f6 | g1f3 b8c6 f1b5 a7a6 | d2d4 e5d4');
     await panel.locator('[type=submit]').click();
     await expect(panel.getByText('e2e4 → e7e5 → g1f3 → b8c6 → f1c4 → g8f6')).toBeVisible();
     await expect(black.locator('#daily-vacation')).toBeHidden();
@@ -85,7 +89,7 @@ test('daily vacation and a private multi-turn line survive reload and offline pl
     await expect(white.locator('#status')).toHaveText(/your move/i);
     await expect(white.locator('#vacation-status')).toBeHidden();
     await expect(white.locator('#daily-vacation')).toBeHidden();
-    for(const [from,to,response] of [['g1','f3','c6'],['f1','c4','f6']] as const){
+    for(const [from,to,response] of [['g1','f3','c6'],['f1','b5','a6']] as const){
       await white.locator('#board [data-square='+from+']').click();
       await white.locator('#board [data-square='+to+']').click();
       await expect(white.locator('#board [data-square='+response+'] .cb-piece')).toBeVisible();
@@ -96,5 +100,63 @@ test('daily vacation and a private multi-turn line survive reload and offline pl
   } finally {
     await white.close();
     await black.close();
+  }
+});
+
+test('settings pause both an active and an upcoming daily turn for one account',async({browser})=>{
+  const account=await browser.newPage();
+  const other=await browser.newPage();
+  const third=await browser.newPage();
+  try{
+    for(const page of [account,other,third]){
+      const handle='reply'+randomUUID().slice(0,8);
+      const response=await page.request.post('/v1/auth/register',{data:{
+        handle,email:handle+'@example.test',password:'test-password-123',
+      }});
+      expect(response.ok()).toBe(true);
+      const userId=(await response.json()).user.id;
+      await page.addInitScript(session=>localStorage.setItem('gambit-session',JSON.stringify(session)),{handle,userId});
+      await page.goto('/');
+      await expect(page.locator('#auth-logout')).toBeVisible();
+    }
+
+    const startGame=async(white:typeof account,black:typeof account)=>{
+    await white.click('#create-seek');
+    await white.locator('label:has(input[name=cg-time][value=daily])').click();
+    await white.locator('label:has(input[name=cg-color][value=white])').click();
+    await white.click('.cg-submit');
+    const id=await white.locator('.seek-row-own').getAttribute('data-seek-id');
+    await black.reload();
+    await expect(black.locator('#auth-logout')).toBeVisible();
+    await black.locator(`.seek-row[data-seek-id="${id}"] .seek-accept`).click();
+    await black.waitForURL(/\/game\/.+/);
+    await white.goto(black.url());
+    await expect(white.locator('#status')).toHaveText(/your move/i);
+
+      return white.url();
+    };
+    const first=await startGame(account,other);
+    await account.goto('/');
+    const second=await startGame(third,account);
+    await account.click('#open-settings');
+    await account.locator('#account-vacation summary').click();
+    await account.click('#account-away');
+    const status=account.locator('#account-vacation [role=status]');
+    await expect(status).toContainText('Paused 1');
+    await expect(status).toContainText('Reserved 1');
+    await account.keyboard.press('Escape');
+    await expect(other.locator('#vacation-status')).toBeVisible({timeout:15000});
+    await account.goto(first);
+    await expect(account.locator('#vacation-status')).toBeVisible({timeout:15000});
+    await account.goto(second);
+    await expect(account.locator('#vacation-status')).toBeHidden();
+    await third.locator('#board [data-square=e2]').click();
+    await third.locator('#board [data-square=e4]').click();
+    await expect(account.locator('#vacation-status')).toBeVisible({timeout:15000});
+    await expect(account.locator('#daily-vacation')).toBeHidden();
+    await account.reload();
+    await expect(account.locator('#vacation-status')).toBeVisible();
+  }finally{
+    await Promise.all([account.close(),other.close(),third.close()]);
   }
 });

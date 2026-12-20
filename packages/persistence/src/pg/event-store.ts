@@ -171,14 +171,14 @@ export class PostgresEventStore implements EventStore {
       if (guard || events.some(event=>event.type==='GameEnded')) {
         await client.query(`SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('rocky:daily-reply:' || $1::text, 0::bigint))`, [gameId]);
       }
-      let next:DailyReply|null=null;
+      let options:DailyReply[]=[];
       if (guard) {
         // Serialize with edits. A cancellation between lookup and append must
         // never allow an obsolete reply to be played on behalf of its author.
         const row = await client.query<Required<DailyReply>>(
           'SELECT expected,reply,continuation FROM daily_replies WHERE game_id=$1 AND ply=$2 AND owner_id=$3 AND ($4::text IS NULL OR expected=$4) ORDER BY expected COLLATE "C" LIMIT 1',
           [gameId,guard.ply,guard.owner,guard.move??null]);
-        next=nextReply(events,row.rows[0]?.continuation);
+        options=nextReply(events,row.rows[0]?.continuation);
         if ((row.rows[0]?.expected ?? '') !== guard.expected || (row.rows[0]?.reply ?? '') !== guard.reply) {
           throw new ConcurrencyError(gameId,expectedSeq);
         }
@@ -200,7 +200,7 @@ export class PostgresEventStore implements EventStore {
       }
       // The move trigger removed the previous position's options. Install only
       // the matching continuation inside the same transaction.
-      if(guard && next){
+      if(guard)for(const next of options){
         await client.query(
           'INSERT INTO daily_replies(game_id,owner_id,ply,expected,reply,continuation) VALUES ($1,$2,$3,$4,$5,$6)',
           [gameId,guard.owner,guard.ply+2,next.expected,next.reply,next.continuation??'']);

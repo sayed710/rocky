@@ -283,6 +283,24 @@ export function bootstrap(
   const authSectionEl = doc.getElementById('auth');
 
   let currentAuthSession: AuthSession | null = null;
+  const away=doc.getElementById('account-vacation') as HTMLDetailsElement|null;
+  const activate=doc.getElementById('account-away') as HTMLButtonElement|null;
+  const report=away?.querySelector('p[role=status]');
+  if(activate && report)activate.onclick=async()=>{
+    const session=currentAuthSession;
+    if(!session || activate.disabled)return;
+    activate.disabled=true;
+    report.textContent=app.i18n.t('game.conditional.updating');
+    try{
+      const counts=await app.api.users.accountVacation();
+      if(session!==currentAuthSession)return;
+      report.textContent=[app.i18n.t('game.away.paused')+' '+counts.paused,
+        app.i18n.t('game.away.reserved')+' '+counts.reserved,
+        app.i18n.t('game.away.skipped')+' '+counts.skipped].join(' · ');
+    }catch{
+      if(session===currentAuthSession)report.textContent=app.i18n.t('game.away.failed');
+    }finally{activate.disabled=false;}
+  };
   let currentAuthError: AuthErrorInfo | null = null;
   const updateAuthStatus = (): void => {
     if (authStatusEl) {
@@ -335,6 +353,13 @@ export function bootstrap(
     callbacks: {
       onLogoutRequested: () => gameLogoutHandler?.(),
       onSessionChange: (session) => {
+        if(away){
+          away.hidden=!session;
+          if(session?.userId!==currentAuthSession?.userId){
+            away.open=false;
+            if(report)report.textContent='';
+          }
+        }
         currentAuthSession = session;
         tools.session(session?.userId);
         training.session(session);

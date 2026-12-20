@@ -28,7 +28,7 @@ import { seekViews } from './seek-views';
 import type { RequestMeta } from './auth/service';
 import { EMAIL_ADDRESS_PATTERN } from './email/address.js';
 import type { Repositories } from './deps';
-import { Game, classifySpeed, isHumanGamePlayers } from '@chess-platform/game';
+import { Game, GameError, classifySpeed, isHumanGamePlayers } from '@chess-platform/game';
 import { parseRole, parseSeekColor, parseSpeed, parseTimeControl, parseUuid, parseVariant, parseCreatableVariant, CREATABLE_VARIANTS, HANDLE_PATTERN, UUID_PATTERN } from './domain';
 import { BOT_ACCOUNTS, botAccountByLevel } from './bot/catalogue';
 import { LiveGameAssistanceGuard } from './fair-play/live-game-assistance-guard';
@@ -984,6 +984,39 @@ export function buildRouter(deps: RouteDeps): Router {
     const row=await races.update(raceCode(ctx.params['code']!),r=>submitRace(r,userId,clock.now(),index,move));
     return json(200,raceView(row,userId,clock.now()),raceHeaders);
   });
+  router.post('/v1/me/daily-vacation',doc({
+    summary:'Pause eligible active daily games for one shared 24-hour window',tags:['users'],security:'bearer',
+    responses:{200:['AccountVacationResult','Number paused now, reserved or skipped'],409:['Error','Unavailable']},
+  }),AUTHED,async ctx=>{
+    const {userId}=requireAuth(ctx);
+    if(repos.conditionalRepliesEnabled===false||process.env['ADJUDICATION_ENABLED']==='1'){
+      throw HttpError.conflict('Vacation unavailable');
+    }
+    const active=await repos.events.findActiveGamesByPlayer(userId);
+    let paused=0,reserved=0,skipped=0;
+    const at=clock.now();
+    for(const {gameId} of active){
+      const log=await repos.events.load(gameId);
+      const first=log[0]?.event;
+      if(first?.type!=='GameCreated'||first.timeControl.kind!=='daily'||!isHumanGamePlayers(first.players))continue;
+      try{
+        const game=Game.fromEvents(log.map(row=>row.event));
+        const by=game.players.white===userId?'w':game.players.black===userId?'b':null;
+        const state=game.snapshot();
+        if(!by||game.variant!=='standard'||state.source!==null||state.clockPolicy!==null||
+           game.status.over||game.timeoutDue(at)||state.vacationUsed?.[by]||
+           (state.reservedVacation && state.reservedVacation.until>at && (game.turn!==by || state.reservedVacation.by===by))||
+           (game.turn===by && (state.clock.turnStartedAt??Infinity)>at)){skipped++;continue;}
+        const result=game.accountVacation(by,at);
+        await repos.events.append(gameId,log[log.length-1]!.seq,result.events);
+        if(game.turn===by)paused++;else reserved++;
+      }catch(error){
+        if(!(error instanceof ConcurrencyError) && !(error instanceof GameError))throw error;
+        skipped++;
+      }
+    }
+    return json(200,{paused,reserved,skipped},raceHeaders);
+  });
   router.post('/v1/games/:gameId/conditional-reply',doc({
     summary:'Manage your private reply for the current daily turn',tags:['games'],security:'bearer',
     params:[pathParam('gameId','Game ID')],requestSchema:'ConditionalRequest',
@@ -1022,21 +1055,35 @@ export function buildRouter(deps: RouteDeps): Router {
       const expected=reqString(body,'expected'),reply=reqString(body,'reply');
       if(!uci.test(expected)||!uci.test(reply))throw HttpError.validation('Use coordinate moves');
       const tail=body['continuation']??'';
-      if(typeof tail!=='string'||tail.length>191)throw HttpError.validation('Invalid continuation');
-      const moves=[expected,reply,...(tail.trim()?tail.trim().split(/\s+/):[])];
-      if(moves.length>32 || moves.length%2 || !moves.every(m=>uci.test(m))){
-        throw HttpError.validation('Expected up to sixteen move pairs');
-      }
-      try{
-        let position=game;
-        for(const move of moves){
-          if(position.status.over)throw new Error();
-          const after=position.playMove(move,at).game;
-          if(after.ply!==position.ply+1)throw new Error();
-          position=after;
+      if(typeof tail!=='string'||tail.length>1535)throw HttpError.validation('Invalid continuation');
+      const paths=tail.trim()?tail.split('|').map(path=>path.trim().split(/\s+/)):[[]];
+      if(paths.length>8)throw HttpError.validation('Too many branches');
+      const responses=new Map<string,string>();
+      for(const path of paths){
+        const moves=[expected,reply,...path];
+        if(moves.length>32 || moves.length%2 || !moves.every(m=>uci.test(m))){
+          throw HttpError.validation('Expected up to sixteen move pairs');
         }
-      }catch{throw HttpError.validation('Illegal conditional line');}
-      change={expected,reply,continuation:moves.slice(2).join(' ')};
+        try{
+          let position=game;
+          for(const [i,move] of moves.entries()){
+            if(position.status.over)throw new Error();
+            if(i%2){
+              const key=moves.slice(0,i).join(' ');
+              if(responses.has(key)&&responses.get(key)!==move)throw new Error();
+              responses.set(key,move);
+            }
+            const after=position.playMove(move,at).game;
+            if(after.ply!==position.ply+1)throw new Error();
+            position=after;
+          }
+        }catch{throw HttpError.validation('Illegal or conflicting conditional line');}
+      }
+      const lines=paths.map(path=>path.join(' '));
+      if(lines.some((line,i)=>lines.some((other,j)=>i!==j && (line===other || other.startsWith(line+' '))))){
+        throw HttpError.validation('Duplicate or redundant line');
+      }
+      change={expected,reply,continuation:lines.join('|')};
       if(action==='add')change.mode='add';
     }
     try{

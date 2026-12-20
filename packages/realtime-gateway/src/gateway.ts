@@ -871,7 +871,7 @@ export class RealtimeGateway {
         if (current === undefined || rev > current) {
           this.observedRevision.set(gameId, rev);
         }
-        if(msg.t==='state' && msg.state.vacationUsed && !msg.state.status.over){
+        if(msg.t==='state' && msg.state.timeControl.kind==='daily' && !msg.state.status.over){
           this.dailyRooms.add(gameId);
         }else if(msg.t==='ended'||msg.t==='state'){
           this.dailyRooms.delete(gameId);

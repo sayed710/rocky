@@ -991,7 +991,7 @@ export class GameAuthority {
             entry.event.type === 'AdjudicationClocksStarted'
           ) {
             hasAdjudicationSuffix = true;
-          } else if (entry.event.type === 'DailyVacation') {
+          } else if ((entry.event.type === 'DailyVacation' || entry.event.type === 'VacationReserved')) {
             missedVacation = true;
           } else if (entry.event.type === 'GameEnded') {
             hasEndedSuffix = true;
@@ -1253,6 +1253,11 @@ export class GameAuthority {
   }
 
   private async applyNow(gameId: string, rec: GameRecord, userId: string, cmd: Command, ctx?: CommitContext): Promise<ApplyResult> {
+    if(!this.adjudication && rec.game.timeControl.kind==='daily' && cmd.kind!=='adjudicationChanged'){
+      // Account-wide reservations are appended by the API across active games.
+      await this.absorbDurable(gameId,rec);
+      ctx?.recheckAdmission?.();
+    }
     const at = this.now();
     if (cmd.kind === 'adjudicationChanged') {
       if (userId !== ADJUDICATION_ACTOR) throw new AuthorityError('not_a_player', 'only the server may report an adjudication');
@@ -1303,16 +1308,22 @@ export class GameAuthority {
         } catch (err) {
           throw new AuthorityError('illegal_move', (err as Error).message);
         }
-        if (this.store.readReply && rec.game.timeControl.kind === 'daily' && rec.game.variant === 'standard'
+        if (rec.game.timeControl.kind === 'daily' && rec.game.variant === 'standard'
             && isHumanGamePlayers(rec.game.players)) {
           const owner = color === 'w' ? rec.game.players.black : rec.game.players.white;
           const ply = rec.game.ply;
           const played = result.events.find(event => event.type === 'MovePlayed');
-          const pair = await this.withDeadline('daily reply', this.durableReadTimeoutMs,
-            () => this.store.readReply!(gameId, ply, owner, played?.uci));
+          const pair = this.store.readReply ? await this.withDeadline('daily reply', this.durableReadTimeoutMs,
+            () => this.store.readReply!(gameId, ply, owner, played?.uci)) : null;
           if (pair && played?.type === 'MovePlayed' && played.uci === pair.expected && !result.game.status.over) {
             const response = result.game.playMove(pair.reply, at);
             result = {game: response.game, events: [...result.events, ...response.events]};
+          }
+          const reserved=result.game.snapshot().reservedVacation;
+          if(reserved && result.game.turn===reserved.by && !result.game.status.over &&
+             reserved.until>at && !result.game.snapshot().vacationUsed?.[reserved.by]){
+            const pause=result.game.startVacation(reserved.by,at);
+            result={game:pause.game,events:[...result.events,...pause.events]};
           }
           return this.commit(gameId, rec, result, ctx, {
             owner, ply, ...(played ? {move:played.uci} : {}), expected: pair?.expected ?? '', reply: pair?.reply ?? '',
@@ -1579,6 +1590,8 @@ export class GameAuthority {
       cancelTimer?.();
     }
 
+    const consumedReservation=rec.game.timeControl.kind==='daily' &&
+      !!rec.game.snapshot().reservedVacation && !result.game.snapshot().reservedVacation;
     // Commit to the hot record only after the durable append succeeded.
     rec.game = result.game;
     rec.events.push(...result.events);
@@ -1595,7 +1608,7 @@ export class GameAuthority {
     }
 
     const state = this.viewOf(rec.game, rec.persistedSeq);
-    if (result.events.some((ev) => ev.type === 'DailyVacation' || ev.type === 'DrawOffered' || ev.type === 'DrawDeclined')) {
+    if (consumedReservation || result.events.some((ev) => ev.type === 'DailyVacation' || ev.type === 'DrawOffered' || ev.type === 'DrawDeclined')) {
       this.pubsub.publish(gameChannel(gameId), { t: 'state', gameId, state });
     }
 

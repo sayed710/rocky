@@ -605,6 +605,11 @@ export class UsersApi {
       method:solution?'POST':'GET',path:'/v1/me/daily-puzzles',auth:true,...(solution?{body:solution}:{}),
     });
   }
+  accountVacation(){
+    return this.execute<{paused:number;reserved:number;skipped:number}>({
+      method:'POST',path:'/v1/me/daily-vacation',auth:true,body:{},
+    });
+  }
   conditionalReply(id:string, body:{ply:number;action:'read'|'save'|'clear'|'add'|'remove';expected?:string;reply?:string;continuation?:string}){
     return this.execute<{expected:string;reply:string;continuation?:string;alternatives?:Array<{expected:string;reply:string;continuation?:string}>}>({method:'POST',path:'/v1/games/'+encodeURIComponent(id)+'/conditional-reply',auth:true,body});
   }

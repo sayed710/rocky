@@ -1246,6 +1246,62 @@
         }
       }
     },
+    "/v1/me/daily-vacation": {
+      "post": {
+        "summary": "Pause eligible active daily games for one shared 24-hour window",
+        "tags": [
+          "users"
+        ],
+        "operationId": "post_v1_me_daily_vacation",
+        "responses": {
+          "200": {
+            "description": "Number paused now, reserved or skipped",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountVacationResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/v1/games/{gameId}/conditional-reply": {
       "post": {
         "summary": "Manage your private reply for the current daily turn",
@@ -15115,6 +15171,25 @@
           }
         }
       },
+      "AccountVacationResult": {
+        "type": "object",
+        "required": [
+          "paused",
+          "reserved",
+          "skipped"
+        ],
+        "properties": {
+          "paused": {
+            "type": "integer"
+          },
+          "reserved": {
+            "type": "integer"
+          },
+          "skipped": {
+            "type": "integer"
+          }
+        }
+      },
       "ConditionalRequest": {
         "type": "object",
         "required": [
@@ -15146,8 +15221,8 @@
           },
           "continuation": {
             "type": "string",
-            "maxLength": 191,
-            "description": "Additional UCI pairs separated by spaces. Up to 16 pairs total."
+            "maxLength": 1535,
+            "description": "Up to 8 paths separated by |, each up to 16 UCI pairs including the first."
           }
         }
       },
@@ -15166,8 +15241,8 @@
           },
           "continuation": {
             "type": "string",
-            "maxLength": 191,
-            "description": "Additional UCI pairs separated by spaces. Up to 16 pairs total."
+            "maxLength": 1535,
+            "description": "Up to 8 paths separated by |, each up to 16 UCI pairs including the first."
           },
           "alternatives": {
             "type": "array",
@@ -15186,8 +15261,8 @@
                 },
                 "continuation": {
                   "type": "string",
-                  "maxLength": 191,
-                  "description": "Additional UCI pairs separated by spaces. Up to 16 pairs total."
+                  "maxLength": 1535,
+                  "description": "Up to 8 paths separated by |, each up to 16 UCI pairs including the first."
                 }
               }
             }
