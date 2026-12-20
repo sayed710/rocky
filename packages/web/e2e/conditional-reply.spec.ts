@@ -145,6 +145,7 @@ test('settings pause both an active and an upcoming daily turn for one account',
     await expect(status).toContainText('Paused 1');
     await expect(status).toContainText('Reserved 1');
     await account.keyboard.press('Escape');
+    await expect(other.locator('#vacation-status')).toBeVisible({timeout:15000});
     await account.goto(first);
     await expect(account.locator('#vacation-status')).toBeVisible({timeout:15000});
     await account.goto(second);

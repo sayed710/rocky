@@ -339,3 +339,22 @@ test('replay rebuilds the same deadline, because the stored move carries the cha
   const move = r2.events[0] as Extract<GameEvent, { type: 'MovePlayed' }>;
   assert.equal(replayed.flagDeadline, move.at + move.remaining.w, 'the stored remaining time is what the queue reads');
 });
+
+test('an expired reservation cannot pause a later turn or prevent the other player from moving',()=>{
+  const day=86_400_000;
+  const {events}=Game.create({gameId:'away',rated:false,at:T0,players:{white:'alice',black:'bob'},
+    timeControl:{kind:'daily',initialMs:day,incrementMs:0,delayMs:0}});
+  const start=Game.fromEvents(events);
+  const waiting=start.accountVacation('b',T0+100);
+  const current=waiting.game.accountVacation('w',T0+200);
+  const at=T0+day+100;
+  const moved=current.game.playMove('e2e4',at);
+  const replay=Game.fromEvents([...events,...waiting.events,...current.events,...moved.events]);
+  assert.equal(replay.flagDeadline,at+day);
+  assert.equal(replay.snapshot().reservedVacation,null);
+  assert.equal(replay.snapshot().vacationUsed?.b,undefined);
+  const manual=replay.startVacation('b',at+1);
+  assert.equal(manual.game.flagDeadline,at+2*day);
+  assert.equal(Game.fromEvents([...events,...waiting.events,...current.events,...moved.events,...manual.events]).flagDeadline,at+2*day);
+  assert.equal(replay.playMove('e7e5',at+1).game.turn,'w');
+});

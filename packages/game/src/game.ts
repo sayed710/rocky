@@ -808,7 +808,7 @@ export class Game {
 
   startVacation(by:Color, at:number): {game:Game;events:GameEvent[]} {
     const reserved=this.state.reservedVacation;
-    const duration=reserved?.by===by ? reserved.until-at : 86_400_000;
+    const duration=reserved?.by===by && reserved.until>at ? reserved.until-at : 86_400_000;
     const event:GameEvent={type:'DailyVacation',by,at,dueAt:(this.flagDeadline??0)+duration};
     return {game:this.withEvent(event),events:[event]};
   }
@@ -1016,9 +1016,9 @@ export class Game {
       ...state,
       position,
       clock: moveClock,
-      ...(state.reservedVacation?.by===event.by ? {
+      ...(state.reservedVacation && (state.reservedVacation.by===event.by || state.reservedVacation.until<=event.at) ? {
         reservedVacation:null,
-        vacationUsed:Object.freeze({...state.vacationUsed,[event.by]:true as const}),
+        ...(state.reservedVacation.until>event.at ? {vacationUsed:Object.freeze({...state.vacationUsed,[event.by]:true as const})} : {}),
       } : {}),
       ply: event.ply,
       moves: [...state.moves, cloneMovePlayedEvent(event)],
@@ -1102,7 +1102,7 @@ export class Game {
       case 'VacationReserved': {
         if(!state || state.timeControl.kind!=='daily'||state.variant!=='standard'||state.source!==null||
            state.phase!=='idle'||state.clockPolicy!==null||state.position.turn===event.by||
-           state.vacationUsed?.[event.by]||state.reservedVacation||!Number.isSafeInteger(event.at)||
+           state.vacationUsed?.[event.by]||(state.reservedVacation && state.reservedVacation.until>event.at)||!Number.isSafeInteger(event.at)||
            state.clock.turnStartedAt===null||event.at<state.createdAt||
            hasFlagged(state.clock,state.position.turn,event.at,state.timeControl)){
           throw new GameError('Cannot reserve vacation');
@@ -1116,7 +1116,7 @@ export class Game {
            state.position.turn!==event.by || state.vacationUsed?.[event.by]){
           throw new GameError('Vacation unavailable for this turn');
         }
-        const until=state.reservedVacation?.by===event.by ? state.reservedVacation.until : event.at+86_400_000;
+        const until=state.reservedVacation?.by===event.by && state.reservedVacation.until>event.at ? state.reservedVacation.until : event.at+86_400_000;
         const start=state.clock.turnStartedAt;
         const deadline=flagDeadline(state.clock,event.by,state.timeControl);
         if(start===null || deadline===null || !Number.isSafeInteger(event.at) || event.at<start ||

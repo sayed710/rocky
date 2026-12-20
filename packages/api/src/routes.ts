@@ -28,7 +28,7 @@ import { seekViews } from './seek-views';
 import type { RequestMeta } from './auth/service';
 import { EMAIL_ADDRESS_PATTERN } from './email/address.js';
 import type { Repositories } from './deps';
-import { Game, classifySpeed, isHumanGamePlayers } from '@chess-platform/game';
+import { Game, GameError, classifySpeed, isHumanGamePlayers } from '@chess-platform/game';
 import { parseRole, parseSeekColor, parseSpeed, parseTimeControl, parseUuid, parseVariant, parseCreatableVariant, CREATABLE_VARIANTS, HANDLE_PATTERN, UUID_PATTERN } from './domain';
 import { BOT_ACCOUNTS, botAccountByLevel } from './bot/catalogue';
 import { LiveGameAssistanceGuard } from './fair-play/live-game-assistance-guard';
@@ -999,18 +999,19 @@ export function buildRouter(deps: RouteDeps): Router {
       const log=await repos.events.load(gameId);
       const first=log[0]?.event;
       if(first?.type!=='GameCreated'||first.timeControl.kind!=='daily'||!isHumanGamePlayers(first.players))continue;
-      const game=Game.fromEvents(log.map(row=>row.event));
-      const by=game.players.white===userId?'w':game.players.black===userId?'b':null;
-      const state=game.snapshot();
-      if(!by||game.variant!=='standard'||state.source!==null||state.clockPolicy!==null||
-         game.status.over||game.timeoutDue(at)||state.vacationUsed?.[by]||state.reservedVacation?.by===by||
-         (game.turn===by && (state.clock.turnStartedAt??Infinity)>at)){skipped++;continue;}
-      const result=game.accountVacation(by,at);
       try{
+        const game=Game.fromEvents(log.map(row=>row.event));
+        const by=game.players.white===userId?'w':game.players.black===userId?'b':null;
+        const state=game.snapshot();
+        if(!by||game.variant!=='standard'||state.source!==null||state.clockPolicy!==null||
+           game.status.over||game.timeoutDue(at)||state.vacationUsed?.[by]||
+           (state.reservedVacation && state.reservedVacation.until>at && (game.turn!==by || state.reservedVacation.by===by))||
+           (game.turn===by && (state.clock.turnStartedAt??Infinity)>at)){skipped++;continue;}
+        const result=game.accountVacation(by,at);
         await repos.events.append(gameId,log[log.length-1]!.seq,result.events);
         if(game.turn===by)paused++;else reserved++;
       }catch(error){
-        if(!(error instanceof ConcurrencyError))throw error;
+        if(!(error instanceof ConcurrencyError) && !(error instanceof GameError))throw error;
         skipped++;
       }
     }

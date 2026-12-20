@@ -265,6 +265,15 @@ export function createHarness(options: HarnessOptions = {}): Promise<Harness> {
   const gateway = new RealtimeGateway(authority, pubsub, tokenVerifier, () => Date.now());
 
   // --- Bot ---
+  // Exercise the same durable room repair as the PostgreSQL service.
+  const repair=setInterval(()=>{
+    for(const id of gateway.watchedDailyGames()){
+      void authority.inspectWatchedResync(id,gateway.observedRevisionFor(id)).then(plan=>{
+        if(plan.kind==='deliverState')gateway.sendStateToRoom(id,plan.state);
+      }).catch(error=>console.error('Daily room repair failed',error));
+    }
+  },1000);
+  repair.unref();
   const bot = new BotPlayer(authority, pubsub);
 
   // --- HTTP server with bridge route ---
@@ -740,6 +749,7 @@ export function createHarness(options: HarnessOptions = {}): Promise<Harness> {
         wsPort: boundWsPort,
         deps,
         close: async () => {
+          clearInterval(repair);
           bot.stop();
           stopArchive();
           reporter.stop();
