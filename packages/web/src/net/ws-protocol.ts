@@ -104,6 +104,7 @@ export interface StateView {
   /** Server timestamp (ms since epoch) when current turn began, or null if unlimited/not started. */
   readonly turnStartedAt: number | null;
   readonly status: GameStatus;
+  readonly vacationUsed?: Readonly<Partial<Record<WsColor,true>>>;
   readonly drawOffer: WsColor | null;
   readonly moves: readonly MoveView[];
   /** Legal destinations for the side to move (authoritative; empty once over). */
@@ -156,7 +157,7 @@ export interface MoveMessage {
 
 export type SimpleCommand =
   | 'resign'
-  | 'offerDraw'
+  | 'vacation' | 'offerDraw'
   | 'acceptDraw'
   | 'declineDraw'
   | 'claimFlag'

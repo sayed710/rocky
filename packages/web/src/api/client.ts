@@ -605,8 +605,8 @@ export class UsersApi {
       method:solution?'POST':'GET',path:'/v1/me/daily-puzzles',auth:true,...(solution?{body:solution}:{}),
     });
   }
-  conditionalReply(id:string, body:{ply:number;action:'read'|'save'|'clear'|'add'|'remove';expected?:string;reply?:string}){
-    return this.execute<{expected:string;reply:string;alternatives?:Array<{expected:string;reply:string}>}>({method:'POST',path:'/v1/games/'+encodeURIComponent(id)+'/conditional-reply',auth:true,body});
+  conditionalReply(id:string, body:{ply:number;action:'read'|'save'|'clear'|'add'|'remove';expected?:string;reply?:string;continuation?:string}){
+    return this.execute<{expected:string;reply:string;continuation?:string;alternatives?:Array<{expected:string;reply:string;continuation?:string}>}>({method:'POST',path:'/v1/games/'+encodeURIComponent(id)+'/conditional-reply',auth:true,body});
   }
   createRace(){return this.execute<RaceState>({method:'POST',path:'/v1/puzzle-races',auth:true});}
   readRace(code:string){return this.execute<RaceState>({method:'GET',path:'/v1/puzzle-races/'+encodeURIComponent(code),auth:true});}

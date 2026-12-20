@@ -46,6 +46,7 @@ import { gameChannel, gamesEndedChannel, type PubSub } from './pubsub';
 export type Command =
   | { readonly kind: 'move'; readonly uci: string }
   | { readonly kind: 'resign' }
+  | { readonly kind: 'vacation' }
   | { readonly kind: 'offerDraw' }
   | { readonly kind: 'acceptDraw' }
   | { readonly kind: 'declineDraw' }
@@ -963,7 +964,7 @@ export class GameAuthority {
    * Distinguishes:
    * - `'route'`: durable history after `observedRevision` contains adjudication lifecycle events
    *   or current state is actively `proving` / `stopped` (non-terminal), requiring owner routing.
-   * - `'deliverState'`: durable history shows the game ended (`GameEnded` / `status.over`) beyond
+   * - `'deliverState'`: durable history shows a vacation or game ending beyond
    *   what the room observed, repairable read-only via `sendStateToRoom` without claiming a lease.
    * - `'none'`: no repair needed.
    */
@@ -977,6 +978,7 @@ export class GameAuthority {
       let preceding: GameEvent | undefined;
       let hasAdjudicationSuffix = false;
       let hasEndedSuffix = false;
+      let missedVacation = false;
       for (const entry of logged) {
         if (entry.seq === observedRevision - 1) {
           preceding = entry.event;
@@ -989,14 +991,16 @@ export class GameAuthority {
             entry.event.type === 'AdjudicationClocksStarted'
           ) {
             hasAdjudicationSuffix = true;
+          } else if (entry.event.type === 'DailyVacation') {
+            missedVacation = true;
           } else if (entry.event.type === 'GameEnded') {
             hasEndedSuffix = true;
           }
         }
       }
-      if (hasEndedSuffix) {
+      if (hasEndedSuffix || missedVacation) {
         const { state } = await this.readRecovery(gameId, 0);
-        if (state.status.over) {
+        if (state.status.over || (missedVacation && state.stateRevision>observedRevision && !hasAdjudicationSuffix)) {
           return { kind: 'deliverState', state };
         }
       }
@@ -1016,6 +1020,9 @@ export class GameAuthority {
     const { state } = await this.readRecovery(gameId, 0);
     if (state.adjudication === 'proving' || state.adjudication === 'stopped') {
       return { kind: 'route' };
+    }
+    if (observedRevision===undefined && (state.vacationUsed?.w || state.vacationUsed?.b)) {
+      return {kind:'deliverState',state};
     }
     if (state.status.over && (observedRevision === undefined || state.stateRevision > observedRevision)) {
       return { kind: 'deliverState', state };
@@ -1316,6 +1323,10 @@ export class GameAuthority {
       case 'resign':
         result = this.guard(() => rec.game.resign(color, at));
         break;
+      case 'vacation':
+        if(!isHumanGamePlayers(rec.game.players))throw new AuthorityError('invalid_command','Human games only');
+        result=this.guard(()=>rec.game.startVacation(color,at));
+        break;
       case 'offerDraw':
         result = this.guard(() => rec.game.offerDraw(color, at));
         break;
@@ -1414,6 +1425,7 @@ export class GameAuthority {
       if (!rec.game.timeoutDue(meta.at)) throw new AuthorityError('invalid_command', 'Flag claim refused: not due');
       return { gameId, prepared: prepareFlagExpiry(rec.game, { ...meta, flagged: rec.game.turn }) };
     }
+    if(cmd.kind==='vacation')throw new AuthorityError('invalid_command','Vacation unavailable in managed games');
     if (cmd.kind === 'adjudicationChanged') throw new AuthorityError('invalid_command', 'not a player command');
     // A due no-show or flag is recorded instead of the command, exactly as without adjudication.
     const due = rec.game.noShowVerdict(meta.at).kind === 'expire' || rec.game.timeoutDue(meta.at);
@@ -1583,7 +1595,7 @@ export class GameAuthority {
     }
 
     const state = this.viewOf(rec.game, rec.persistedSeq);
-    if (result.events.some((ev) => ev.type === 'DrawOffered' || ev.type === 'DrawDeclined')) {
+    if (result.events.some((ev) => ev.type === 'DailyVacation' || ev.type === 'DrawOffered' || ev.type === 'DrawDeclined')) {
       this.pubsub.publish(gameChannel(gameId), { t: 'state', gameId, state });
     }
 
@@ -1659,6 +1671,9 @@ export class GameAuthority {
       turnStartedAt: snap.clock.turnStartedAt,
       status: snap.status,
       drawOffer: snap.drawOffer,
+      ...(snap.timeControl.kind==='daily' && !this.adjudication && snap.source===null &&
+          snap.variant==='standard' && isHumanGamePlayers(snap.players)
+        ? {vacationUsed:snap.vacationUsed??{}} : {}),
       moves: snap.moves.map((m) => ({ ply: m.ply, uci: m.uci, san: m.san, by: m.by })),
       legalMoves: snap.status.over || game.isBlocked ? {} : legalMovesOf(snap.position),
       chess960StartId: snap.chess960StartId,

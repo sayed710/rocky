@@ -84,6 +84,8 @@ export interface StateView {
         readonly termination: Termination;
         readonly winner: Color | null;
       };
+  /** Present for eligible daily games. A true entry means this side used its pause. */
+  readonly vacationUsed?: Readonly<Partial<Record<Color,true>>>;
   /** The side with an open draw offer, if any. */
   readonly drawOffer: Color | null;
   /**
@@ -167,7 +169,7 @@ export interface MoveMessage {
 
 /** Commands that do not carry extra data beyond the game id. */
 export interface SimpleCommandMessage {
-  readonly t: 'resign' | 'offerDraw' | 'acceptDraw' | 'declineDraw' | 'claimFlag' | 'abort';
+  readonly t: 'resign' | 'vacation' | 'offerDraw' | 'acceptDraw' | 'declineDraw' | 'claimFlag' | 'abort';
   readonly gameId: string;
 }
 
@@ -409,6 +411,7 @@ export function decode(frame: string): ClientMessage | null {
         clientSeq: parsed['clientSeq'],
       };
     case 'resign':
+    case 'vacation':
     case 'offerDraw':
     case 'acceptDraw':
     case 'declineDraw':

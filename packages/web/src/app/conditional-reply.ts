@@ -20,6 +20,13 @@ export function renderConditionalReply(root:HTMLElement, api:GambitClient, gameI
   };
   const expected=field('expected',i18n.t('game.conditional.expected'),'e2e4');
   const reply=field('reply',i18n.t('game.conditional.reply'),'e7e5');
+  const tail=field('continuation',i18n.t('game.conditional.tail'),'g1f3 b8c6 f1c4 g8f6');
+  tail.required=false;
+  tail.removeAttribute('pattern');
+  tail.maxLength=191;
+  tail.parentElement!.style.gridColumn='1 / -1';
+  // A different trigger creates a new line. Don't inherit the previous tail.
+  expected.oninput=()=>{tail.value='';};
   const submit=doc.createElement('button'),clear=doc.createElement('button');
   submit.type='submit';clear.type='button';
   submit.textContent=i18n.t('game.conditional.save');clear.textContent=i18n.t('game.conditional.cancel');
@@ -30,7 +37,7 @@ export function renderConditionalReply(root:HTMLElement, api:GambitClient, gameI
   let busy=false;
   function disableInputs(disabled:boolean){
     options.querySelectorAll('button').forEach(button=>{button.disabled=disabled;});
-    expected.disabled=reply.disabled=submit.disabled=clear.disabled=disabled;
+    expected.disabled=reply.disabled=tail.disabled=submit.disabled=clear.disabled=disabled;
   }
   // The toggle event is queued. Lock before the browser exposes the form.
   disableInputs(true);
@@ -42,12 +49,13 @@ export function renderConditionalReply(root:HTMLElement, api:GambitClient, gameI
     status.textContent=i18n.t('game.conditional.updating');
     try{
       const result=await api.users.conditionalReply(gameId,{ply,action,...(action==='add'
-        ?{expected:expected.value.toLowerCase(),reply:reply.value.toLowerCase()}: move ? {expected:move} : {})});
+        ?{expected:expected.value.toLowerCase(),reply:reply.value.toLowerCase(),continuation:tail.value.trim().toLowerCase()}: move ? {expected:move} : {})});
       if(!details.isConnected)return;
       const lines=result.expected?[result,...(result.alternatives??[])]:[];
       const selected=action==='add'?lines.find(line=>line.expected===expected.value.toLowerCase()):undefined;
       expected.value=selected?.expected??result.expected;
       reply.value=selected?.reply??result.reply;
+      tail.value=(selected??result).continuation??'';
       options.replaceChildren();
       for(const line of lines){
         const row=doc.createElement('li');
@@ -55,11 +63,12 @@ export function renderConditionalReply(root:HTMLElement, api:GambitClient, gameI
         const remove=doc.createElement('button');
         edit.type=remove.type='button';
         edit.dir='ltr';
-        edit.textContent=line.expected+' → '+line.reply;
+        edit.textContent=[line.expected,line.reply,...(line.continuation?.split(' ')??[])].join(' → ');
         edit.title=i18n.t('game.conditional.edit');
         edit.onclick=()=>{
           expected.value=line.expected;
           reply.value=line.reply;
+          tail.value=line.continuation??'';
           reply.focus();
           reply.select();
         };

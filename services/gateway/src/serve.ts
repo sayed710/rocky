@@ -746,6 +746,23 @@ async function main(): Promise<void> {
     resync.start();
     adjudicationResync = resync;
     logger.info('Adjudication worker is enabled');
+  } else if (pgPool) {
+    // Vacation is a state-only change. Recover missed notifications even
+    // without the adjudication worker, scanning only watched daily rooms.
+    const { AdjudicationResync } = await import('./adjudication-resync.js');
+    const dailyResync = new AdjudicationResync({
+      authority, router:commandRouter,
+      watched:{
+        localGameIds:()=>gateway.watchedDailyGames(),
+        observedRevisionFor:id=>gateway.observedRevisionFor(id),
+        sendStateToRoom:(id,state)=>gateway.sendStateToRoom(id,state),
+      },
+      intervalMs:5000,
+      logger,
+      failuresCounter:metrics.counter('gateway_daily_resync_failures_total'),
+    });
+    dailyResync.start();
+    adjudicationResync=dailyResync;
   }
 
   // --- HTTP health server ---

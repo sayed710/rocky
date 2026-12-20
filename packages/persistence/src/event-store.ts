@@ -79,7 +79,14 @@ export interface ActiveGameRecord {
  *  - require the very first stored event of a game to be `GameCreated`;
  *  - return events in ascending `seq` order from {@link load}/{@link loadSince}.
  */
-export type DailyReply = {expected:string;reply:string};
+export type DailyReply = {expected:string;reply:string;continuation?:string};
+
+/** Advance only the matched branch after both moves commit, never after an ending. */
+export function nextReply(events:readonly GameEvent[], continuation?:string):DailyReply|null {
+  if(!continuation || events.length!==2 || !events.every(e=>e.type==='MovePlayed'))return null;
+  const [expected,reply,...tail]=continuation.split(' ');
+  return expected && reply ? {expected,reply,...(tail.length?{continuation:tail.join(' ')}:{})} : null;
+}
 export type DailyEdit = DailyReply & {mode?:'add'|'remove'};
 
 export function replyOptions(rows:DailyReply[]) {
@@ -156,7 +163,7 @@ export function upcast(type: string, version: number, payload: unknown): GameEve
 
 /** Deterministic, process-local {@link EventStore} for tests and local dev. */
 export class InMemoryEventStore implements EventStore {
-  private readonly replies=new Map<string,{owner:string;ply:number;lines:Map<string,string>}>();
+  private readonly replies=new Map<string,{owner:string;ply:number;lines:Map<string,DailyReply>}>();
 
   private lookup(gameId:string, ply:number, owner:string, move?:string) {
     const row=this.replies.get(gameId);
@@ -164,7 +171,7 @@ export class InMemoryEventStore implements EventStore {
     const expected=move??[...row.lines.keys()].sort()[0];
     if(!expected)return null;
     const reply=row.lines.get(expected);
-    return reply ? {expected,reply} : null;
+    return reply ? {...reply} : null;
   }
 
   async readReply(gameId:string, ply:number, owner:string, move?:string) {
@@ -175,13 +182,14 @@ export class InMemoryEventStore implements EventStore {
     const actual=(this.logs.get(gameId)?.length??0)-1;
     if(head!==actual)throw new ConcurrencyError(gameId,head,actual);
     const row=this.replies.get(gameId);
-    const lines=row?.owner===owner && row.ply===ply ? row.lines : new Map<string,string>();
+    const lines=row?.owner===owner && row.ply===ply ? row.lines : new Map<string,DailyReply>();
     if(change===null || (change && !change.mode))lines.clear();
     if(change?.mode==='remove')lines.delete(change.expected);
-    else if(change)lines.set(change.expected,change.reply);
+    else if(change)lines.set(change.expected,{expected:change.expected,reply:change.reply,
+      ...(change.continuation?{continuation:change.continuation}:{})});
     if(lines.size)this.replies.set(gameId,{owner,ply,lines});
     else if(row?.owner===owner)this.replies.delete(gameId);
-    return replyOptions([...lines.keys()].sort().map(expected=>({expected,reply:lines.get(expected)!})));
+    return replyOptions([...lines.keys()].sort().map(expected=>({...lines.get(expected)!})));
   }
   private readonly logs = new Map<string, StoredEvent[]>();
   private readonly playerLocks = new Map<string, PlayerMutex>();
@@ -201,8 +209,10 @@ export class InMemoryEventStore implements EventStore {
       }
       const log = this.logs.get(gameId) ?? [];
       const head = log.length - 1;
+      let next:DailyReply|null=null;
       if(guard){
         const pair=this.lookup(gameId,guard.ply,guard.owner,guard.move);
+        next=nextReply(events,pair?.continuation);
         if((pair?.expected??'')!==guard.expected || (pair?.reply??'')!==guard.reply){
           throw new ConcurrencyError(gameId,expectedSeq);
         }
@@ -224,6 +234,7 @@ export class InMemoryEventStore implements EventStore {
       }
       this.logs.set(gameId, log);
       if(events.some(e=>e.type==='MovePlayed'||e.type==='GameEnded'))this.replies.delete(gameId);
+      if(guard && next)this.replies.set(gameId,{owner:guard.owner,ply:guard.ply+2,lines:new Map([[next.expected,next]])});
       return log.length - 1;
     } finally {
       for (const release of releases.reverse()) await release();

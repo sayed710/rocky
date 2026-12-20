@@ -287,6 +287,8 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   let selectedReviewFen: string | null = null;
   let authoritativeGameFen: string | null = null;
   let authoritativeGameTurn = false;
+  const vacation=doc.getElementById('daily-vacation') as HTMLDetailsElement|null;
+  const vacationStatus=doc.getElementById('vacation-status');
   const replyPanel=doc.getElementById('daily-reply');
   let replyKey='';
   let conditionalPly:number|null=null;
@@ -1568,6 +1570,17 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         refreshOpeningControls();
         coachStateChanged();
       },
+      onVacation:(available,until)=>{
+        if(vacation){
+          vacation.hidden=!available;
+          if(!available)vacation.open=false;
+        }
+        if(vacationStatus){
+          vacationStatus.hidden=until===null;
+          const label=until===null?'':i18n.t('game.vacation.until')+' '+new Date(until).toLocaleString(i18n.locale);
+          if(vacationStatus.textContent!==label)vacationStatus.textContent=label;
+        }
+      },
       onConditionalTurn: ply=>{conditionalPly=ply;syncReply();},
       onTurn: (myTurn: boolean) => {
         authoritativeGameTurn = myTurn;
@@ -1847,6 +1860,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
     void coachController.coach();
   });
 
+  bindClick(doc.getElementById('start-vacation'),()=>controller.vacation());
   bindClick(btnOfferDraw, () => controller.offerDraw());
   bindClick(btnClaimFlag, () => controller.claimFlag());
   bindClick(btnAcceptDraw, () => {
@@ -2093,6 +2107,8 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
     onLogoutRequested: () => {
       if (analysisDisposed) return;
       logoutPending = true;
+      if(vacation){vacation.hidden=true;vacation.open=false;}
+      if(vacationStatus)vacationStatus.hidden=true;
       conditionalPly=null;
       syncReply();
       gameSync.logoutRequested();

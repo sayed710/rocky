@@ -992,7 +992,7 @@ export function buildRouter(deps: RouteDeps): Router {
   }),AUTHED,async ctx=>{
     const {userId}=requireAuth(ctx);
     const id=parseUuid(ctx.params['gameId']!,'gameId');
-    const body=strictObject(ctx.body,['ply','action','expected','reply']);
+    const body=strictObject(ctx.body,['ply','action','expected','reply','continuation']);
     const action=oneOf(reqString(body,'action'),['read','save','clear','add','remove'],'action');
     const ply=optInt(body,'ply',{min:0,max:2147483646});
     if(ply===undefined)throw HttpError.badRequest('Missing ply');
@@ -1010,7 +1010,7 @@ export function buildRouter(deps: RouteDeps): Router {
        game.timeoutDue(at)||game.ply!==ply||(game.turn==='w'?game.players.white:game.players.black)===userId){
       throw HttpError.conflict('Position unavailable');
     }
-    let change: {expected:string;reply:string;mode?:'add'|'remove'}|null|undefined;
+    let change: {expected:string;reply:string;continuation?:string;mode?:'add'|'remove'}|null|undefined;
     if(action==='clear') change=null;
     const uci=/^[a-h][1-8][a-h][1-8][qrbn]?$/;
     if(action==='remove'){
@@ -1021,11 +1021,23 @@ export function buildRouter(deps: RouteDeps): Router {
     if(action==='save'||action==='add'){
       const expected=reqString(body,'expected'),reply=reqString(body,'reply');
       if(!uci.test(expected)||!uci.test(reply))throw HttpError.validation('Use coordinate moves');
+      const tail=body['continuation']??'';
+      if(typeof tail!=='string'||tail.length>191)throw HttpError.validation('Invalid continuation');
+      const moves=[expected,reply,...(tail.trim()?tail.trim().split(/\s+/):[])];
+      if(moves.length>32 || moves.length%2 || !moves.every(m=>uci.test(m))){
+        throw HttpError.validation('Expected up to sixteen move pairs');
+      }
       try{
-        const after=game.playMove(expected,at).game;
-        if(after.status.over || after.playMove(reply,at).game.ply!==game.ply+2) throw new Error();
+        let position=game;
+        for(const move of moves){
+          if(position.status.over)throw new Error();
+          const after=position.playMove(move,at).game;
+          if(after.ply!==position.ply+1)throw new Error();
+          position=after;
+        }
       }catch{throw HttpError.validation('Illegal conditional line');}
-      change=action==='add'?{expected,reply,mode:'add'}:{expected,reply};
+      change={expected,reply,continuation:moves.slice(2).join(' ')};
+      if(action==='add')change.mode='add';
     }
     try{
       const saved=await repos.events.manageReply(id,log[log.length-1]!.seq,userId,game.ply,change);

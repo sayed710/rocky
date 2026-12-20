@@ -8,6 +8,33 @@ import type { Broadcast } from '../src/protocol';
 
 const TC: TimeControl = { initialMs: 300_000, incrementMs: 3_000, delayMs: 0, kind: 'increment' };
 
+test('vacation is per player, cannot renew, cannot start after flag or on a live clock',async()=>{
+  const day=86400000;
+  let now=1000;
+  const authority=new GameAuthority(new InMemoryPubSub(),()=>now,new InMemoryEventLog());
+  for(const gameId of ['daily','late','live']){
+    await authority.createGame({gameId,players:{white:'alice',black:'bob'},rated:false,
+      timeControl:gameId==='live'?TC:{kind:'daily',initialMs:day,incrementMs:0,delayMs:0}});
+  }
+  const pause=(gameId:string,user='alice')=>authority.apply(gameId,user,{kind:'vacation'});
+  await assert.rejects(pause('live'));
+  await assert.rejects(pause('daily','bob'));
+  now+=1000;
+  const paused=await pause('daily');
+  assert.equal(paused.state.turnStartedAt,now+day);
+  await assert.rejects(pause('daily'));
+  now+=day;
+  const late=await pause('late');
+  assert.equal(late.events.length,1);
+  const ending=late.events[0];
+  assert.ok(ending?.type==='GameEnded');
+  assert.equal(ending.termination,'timeout');
+  await authority.apply('daily','alice',{kind:'move',uci:'e2e4'});
+  await pause('daily','bob');
+  await authority.apply('daily','bob',{kind:'move',uci:'e7e5'});
+  await assert.rejects(pause('daily'));
+});
+
 test('daily conditional reply is committed with its trigger, never with a different move', async () => {
   for(const move of ['e2e4','d2d4']){
     const store = Object.assign(new InMemoryEventLog(), {
