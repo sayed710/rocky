@@ -214,3 +214,7 @@ body:has(#blindfold-game[aria-pressed=true]) #board :is(.cb-legal,.cb-capture)::
 #daily-reply li button:first-child{min-width:0;overflow-wrap:anywhere;white-space:normal}
 #daily-vacation,#vacation-status{padding:12px;background:var(--panel-strong);border-radius:10px}
 #daily-vacation summary{cursor:pointer;font-weight:700}
+
+#account-vacation{max-width:min(17rem,70vw);white-space:normal}
+#account-vacation summary{cursor:pointer;font-weight:700}
+#account-vacation p{margin-block:.6rem;line-height:1.5}

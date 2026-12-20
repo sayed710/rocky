@@ -1253,6 +1253,11 @@ export class GameAuthority {
   }
 
   private async applyNow(gameId: string, rec: GameRecord, userId: string, cmd: Command, ctx?: CommitContext): Promise<ApplyResult> {
+    if(!this.adjudication && rec.game.timeControl.kind==='daily' && cmd.kind!=='adjudicationChanged'){
+      // Account-wide reservations are appended by the API across active games.
+      await this.absorbDurable(gameId,rec);
+      ctx?.recheckAdmission?.();
+    }
     const at = this.now();
     if (cmd.kind === 'adjudicationChanged') {
       if (userId !== ADJUDICATION_ACTOR) throw new AuthorityError('not_a_player', 'only the server may report an adjudication');
@@ -1313,6 +1318,12 @@ export class GameAuthority {
           if (pair && played?.type === 'MovePlayed' && played.uci === pair.expected && !result.game.status.over) {
             const response = result.game.playMove(pair.reply, at);
             result = {game: response.game, events: [...result.events, ...response.events]};
+          }
+          const reserved=result.game.snapshot().reservedVacation;
+          if(reserved && result.game.turn===reserved.by && !result.game.status.over &&
+             reserved.until>at && !result.game.snapshot().vacationUsed?.[reserved.by]){
+            const pause=result.game.startVacation(reserved.by,at);
+            result={game:pause.game,events:[...result.events,...pause.events]};
           }
           return this.commit(gameId, rec, result, ctx, {
             owner, ply, ...(played ? {move:played.uci} : {}), expected: pair?.expected ?? '', reply: pair?.reply ?? '',

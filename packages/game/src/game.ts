@@ -152,6 +152,7 @@ export interface GameState {
   readonly moves: readonly MovePlayedEvent[];
   readonly status: GameStatus;
   readonly drawOffer: Color | null;
+  readonly reservedVacation?: {readonly by:Color;readonly until:number}|null;
   readonly vacationUsed?: Readonly<Partial<Record<Color,true>>>;
   readonly repetition: RepetitionHistory;
   readonly chess960StartId: number | null;
@@ -799,8 +800,16 @@ export class Game {
     return { game: this.withEvent(ending), events: [ending] };
   }
 
+  accountVacation(by:Color, at:number): {game:Game;events:GameEvent[]} {
+    if(this.turn===by)return this.startVacation(by,at);
+    const event:GameEvent={type:'VacationReserved',by,at};
+    return {game:this.withEvent(event),events:[event]};
+  }
+
   startVacation(by:Color, at:number): {game:Game;events:GameEvent[]} {
-    const event:GameEvent={type:'DailyVacation',by,at,dueAt:(this.flagDeadline??0)+86_400_000};
+    const reserved=this.state.reservedVacation;
+    const duration=reserved?.by===by ? reserved.until-at : 86_400_000;
+    const event:GameEvent={type:'DailyVacation',by,at,dueAt:(this.flagDeadline??0)+duration};
     return {game:this.withEvent(event),events:[event]};
   }
 
@@ -1007,6 +1016,10 @@ export class Game {
       ...state,
       position,
       clock: moveClock,
+      ...(state.reservedVacation?.by===event.by ? {
+        reservedVacation:null,
+        vacationUsed:Object.freeze({...state.vacationUsed,[event.by]:true as const}),
+      } : {}),
       ply: event.ply,
       moves: [...state.moves, cloneMovePlayedEvent(event)],
       drawOffer: null,
@@ -1086,23 +1099,36 @@ export class Game {
         return reducePlayerReady(state as GameState, event);
       case 'MovePlayed':
         return reduceMovePlayed(state as GameState, event);
+      case 'VacationReserved': {
+        if(!state || state.timeControl.kind!=='daily'||state.variant!=='standard'||state.source!==null||
+           state.phase!=='idle'||state.clockPolicy!==null||state.position.turn===event.by||
+           state.vacationUsed?.[event.by]||state.reservedVacation||!Number.isSafeInteger(event.at)||
+           state.clock.turnStartedAt===null||event.at<state.createdAt||
+           hasFlagged(state.clock,state.position.turn,event.at,state.timeControl)){
+          throw new GameError('Cannot reserve vacation');
+        }
+        return {...state,eventSequence:state.eventSequence+1,
+          reservedVacation:Object.freeze({by:event.by,until:event.at+86_400_000})};
+      }
       case 'DailyVacation': {
         if(!state || state.timeControl.kind!=='daily' || state.source!==null ||
            state.variant!=='standard' || state.phase!=='idle' || state.clockPolicy!==null ||
            state.position.turn!==event.by || state.vacationUsed?.[event.by]){
           throw new GameError('Vacation unavailable for this turn');
         }
+        const until=state.reservedVacation?.by===event.by ? state.reservedVacation.until : event.at+86_400_000;
         const start=state.clock.turnStartedAt;
         const deadline=flagDeadline(state.clock,event.by,state.timeControl);
         if(start===null || deadline===null || !Number.isSafeInteger(event.at) || event.at<start ||
-           event.at>=deadline || event.dueAt!==deadline+86_400_000){
+           event.at>=deadline || until<=event.at || event.dueAt!==deadline+(until-event.at)){
           throw new GameError('Invalid vacation time');
         }
         // Future anchor keeps the remaining balance frozen. A move consumes
         // the vacation immediately and starts the next ordinary daily turn.
         return {...state,eventSequence:state.eventSequence+1,
           vacationUsed:Object.freeze({...state.vacationUsed,[event.by]:true as const}),
-          clock:{turnStartedAt:event.at+86_400_000,
+          ...(state.reservedVacation?.by===event.by?{reservedVacation:null}:{}),
+          clock:{turnStartedAt:until,
             remaining:{...state.clock.remaining,[event.by]:deadline-event.at}}};
       }
       case 'DrawOffered':

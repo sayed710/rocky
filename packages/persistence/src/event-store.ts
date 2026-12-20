@@ -82,10 +82,18 @@ export interface ActiveGameRecord {
 export type DailyReply = {expected:string;reply:string;continuation?:string};
 
 /** Advance only the matched branch after both moves commit, never after an ending. */
-export function nextReply(events:readonly GameEvent[], continuation?:string):DailyReply|null {
-  if(!continuation || events.length!==2 || !events.every(e=>e.type==='MovePlayed'))return null;
-  const [expected,reply,...tail]=continuation.split(' ');
-  return expected && reply ? {expected,reply,...(tail.length?{continuation:tail.join(' ')}:{})} : null;
+export function nextReply(events:readonly GameEvent[], continuation?:string):DailyReply[] {
+  if(!continuation || events.length!==2 || !events.every(e=>e.type==='MovePlayed'))return [];
+  const options=new Map<string,DailyReply>();
+  for(const branch of continuation.split('|')){
+    const [expected,reply,...tail]=branch.split(' ');
+    if(!expected || !reply)throw new Error('Incomplete stored line');
+    const line=options.get(expected)??{expected,reply};
+    if(line.reply!==reply)throw new Error('Conflicting stored line');
+    if(tail.length)line.continuation=[line.continuation,tail.join(' ')].filter(Boolean).join('|');
+    options.set(expected,line);
+  }
+  return [...options.values()];
 }
 export type DailyEdit = DailyReply & {mode?:'add'|'remove'};
 
@@ -209,7 +217,7 @@ export class InMemoryEventStore implements EventStore {
       }
       const log = this.logs.get(gameId) ?? [];
       const head = log.length - 1;
-      let next:DailyReply|null=null;
+      let next:DailyReply[]=[];
       if(guard){
         const pair=this.lookup(gameId,guard.ply,guard.owner,guard.move);
         next=nextReply(events,pair?.continuation);
@@ -234,7 +242,7 @@ export class InMemoryEventStore implements EventStore {
       }
       this.logs.set(gameId, log);
       if(events.some(e=>e.type==='MovePlayed'||e.type==='GameEnded'))this.replies.delete(gameId);
-      if(guard && next)this.replies.set(gameId,{owner:guard.owner,ply:guard.ply+2,lines:new Map([[next.expected,next]])});
+      if(guard && next.length)this.replies.set(gameId,{owner:guard.owner,ply:guard.ply+2,lines:new Map(next.map(line=>[line.expected,line]))});
       return log.length - 1;
     } finally {
       for (const release of releases.reverse()) await release();
