@@ -128,9 +128,10 @@ export class DurableGameLauncher implements GameLauncher {
       players: { white: input.white, black: input.black },
       rated: true,
       at: this.clock.now(),
-      // Readiness, first-move clock start and the tournament no-show deadline (ADR-0148).
-      source: 'tournament',
-      noShowAfterMs: this.noShowAfterMs,
+      // Daily players need never be online together. Start White's day at pairing.
+      ...((input.timeControl as TimeControl).kind==='daily'?{}:{
+        source:'tournament' as const,noShowAfterMs:this.noShowAfterMs
+      }),
       ...(variant === 'chess960' ? { chess960StartId: launchChess960StartId(input) } : {}),
     });
 

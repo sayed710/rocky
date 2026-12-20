@@ -218,3 +218,14 @@ body:has(#blindfold-game[aria-pressed=true]) #board :is(.cb-legal,.cb-capture)::
 #account-vacation{max-width:min(17rem,70vw);white-space:normal}
 #account-vacation summary{cursor:pointer;font-weight:700}
 #account-vacation p{margin-block:.6rem;line-height:1.5}
+
+#league-season,#daily-host details{margin-block:1.5rem;padding:1rem;border:1px solid currentColor;border-radius:14px;overflow:auto}
+#daily-host summary{cursor:pointer;font-weight:bold}
+#daily-host form{display:flex;align-items:end;flex-wrap:wrap;gap:1rem;margin-block-start:1rem}
+#daily-host input,#daily-host select{display:block;max-width:100%;margin-block-start:.4rem;padding:.55rem;border-radius:8px}
+#daily-entry,#league-season,#daily-host{overflow-wrap:anywhere}
+#daily-entry .button,#league-season .button{margin-inline-end:.45rem;margin-block:.35rem}
+#league-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+#league-table th,#league-table td{padding:.55rem .25rem;text-align:start;border-bottom:1px solid color-mix(in srgb,currentColor 18%,transparent)}
+#league-table tbody tr:first-child{font-weight:bold;background:var(--panel-strong)}
+@media(max-width:540px){#league-table{font-size:.78rem}#league-season{padding:.6rem}}

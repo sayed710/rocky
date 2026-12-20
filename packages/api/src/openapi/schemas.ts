@@ -246,6 +246,10 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
         properties:{day:{type:'integer'},onTime:{type:'boolean'}}}},
     },
   },
+  LeagueSeason:{type:'object',required:['start','end','standings'],properties:{
+    start:{type:'integer'},end:{type:'integer'},standings:{type:'array',items:{type:'object',
+      required:['rank','handle','wins','draws','games','points'],properties:{rank:{type:'integer'},handle:{type:'string'},
+      wins:{type:'integer'},draws:{type:'integer'},games:{type:'integer'},points:{type:'integer'}}}}}},
   VacationBalance:{type:'object',required:['days','nextAt','until'],
     properties:{days:{type:'integer'},nextAt:{type:'integer'},until:{type:'integer'}}},
   AccountVacationResult:{type:'object',required:['paused','reserved','skipped'],
@@ -408,6 +412,7 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
     type: 'object',
     required: ['id', 'name', 'format', 'variant', 'timeControl', 'state', 'participants', 'roundsGenerated'],
     properties: {
+      players:{type:'array',items:{type:'object',required:['id','handle'],properties:{id:{type:'string'},handle:{type:'string'}}}},
       id: { type: 'string', format: 'uuid' },
       name: { type: 'string' },
       format: { type: 'string', enum: ['round_robin', 'swiss'] },
@@ -445,6 +450,7 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
       name: { type: 'string' },
       format: { type: 'string', enum: ['round_robin', 'swiss', 'arena'] },
       state: { type: 'string', enum: ['registration', 'running', 'finished'] },
+      daily: {type:'boolean'},
       participantCount: { type: 'integer' },
     },
   },

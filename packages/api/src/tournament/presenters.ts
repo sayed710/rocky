@@ -8,6 +8,7 @@ export function summaryView(row: TournamentSummaryRow) {
     name: row.name,
     format: row.format,
     state: row.state,
+    ...(row.daily?{daily:true}:{}),
     participantCount: row.participantCount,
   };
 }

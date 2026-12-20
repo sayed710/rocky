@@ -742,6 +742,26 @@ export class SeeksApi {
 }
 
 export class TournamentsApi {
+  league(ago:number){
+    return this.execute<{start:number;end:number;standings:Array<{rank:number;handle:string;wins:number;draws:number;games:number;points:number}>}>({
+      method:'GET',path:'/v1/league',query:{ago},auth:'optional'
+    });
+  }
+  createDaily(name:string,format:'round_robin'|'swiss',rounds:number){
+    return this.execute<TournamentDetail>({method:'POST',path:'/v1/tournaments',auth:true,
+      body:{name,format,variant:'standard',...(format==='swiss'?{rounds}:{}),
+        timeControl:{kind:'daily',initialMs:86400000,incrementMs:0,delayMs:0}}});
+  }
+  enter(id:string){
+    return this.execute<TournamentDetail>({method:'POST',path:`/v1/tournaments/${encodeURIComponent(id)}/participants`,auth:true,body:{}});
+  }
+  leave(id:string,player:string){
+    return this.execute<TournamentDetail>({method:'DELETE',path:`/v1/tournaments/${encodeURIComponent(id)}/participants/${encodeURIComponent(player)}`,auth:true});
+  }
+  startDaily(id:string){
+    return this.execute<TournamentDetail>({method:'POST',path:`/v1/tournaments/${encodeURIComponent(id)}/start`,auth:true,body:{}});
+  }
+
   private readonly execute: Execute;
   constructor(execute: Execute) {
     this.execute = execute;

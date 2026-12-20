@@ -50,6 +50,7 @@ export class TournamentController {
   private readonly _clearInterval: (id: ReturnType<typeof setInterval>) => void;
   private requestGeneration = 0;
   private timerId: ReturnType<typeof setInterval> | null = null;
+  private participants:ReadonlyMap<string,SocialPlayer>|undefined;
   private liveId: string | null = null;
   private pollInFlight = false;
   private disposed = false;
@@ -92,6 +93,8 @@ export class TournamentController {
     try {
       const detail = await this.client.tournaments.byId(id);
       if (!this.isCurrent(generation)) return;
+      this.participants=detail.format!=='arena'&&detail.players
+        ?new Map(detail.players.map(player=>[player.id,player])):undefined;
       this.callbacks.onDetail(detail);
 
       if (detail.state === 'running') {
@@ -103,7 +106,7 @@ export class TournamentController {
           ...liveData.standings.map((s) => s.playerId),
           ...liveData.games.flatMap((g) => [g.white, g.black]),
         ];
-        const names = await this.client.graphql.resolvePlayers(playerIds);
+        const names = this.participants??await this.client.graphql.resolvePlayers(playerIds);
         if (!this.isCurrent(generation)) return;
         this.callbacks.onStandings(liveData.standings, names);
         this.callbacks.onLiveGames(liveData.games, names);
@@ -111,7 +114,7 @@ export class TournamentController {
         const standings = await this.client.tournaments.standings(id);
         if (!this.isCurrent(generation)) return;
         const playerIds = standings.map((s) => s.playerId);
-        const names = await this.client.graphql.resolvePlayers(playerIds);
+        const names = this.participants??await this.client.graphql.resolvePlayers(playerIds);
         if (!this.isCurrent(generation)) return;
         this.callbacks.onStandings(standings, names);
         this.callbacks.onLiveGames([], names);
@@ -148,7 +151,7 @@ export class TournamentController {
           ...liveData.standings.map((s) => s.playerId),
           ...liveData.games.flatMap((g) => [g.white, g.black]),
         ];
-        const names = await this.client.graphql.resolvePlayers(playerIds);
+        const names = this.participants??await this.client.graphql.resolvePlayers(playerIds);
         if (this.disposed || this.liveId !== id) return;
         this.callbacks.onStandings(liveData.standings, names);
         this.callbacks.onLiveGames(liveData.games, names);

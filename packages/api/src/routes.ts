@@ -2910,6 +2910,29 @@ export function buildRouter(deps: RouteDeps): Router {
   const tournamentService = new TournamentService(deps.tournamentRepo, deps.gameLauncher);
   const arenaService = new ArenaService(deps.tournamentRepo, deps.gameLauncher, () => deps.clock.now(), deps.logger);
 
+  router.get('/v1/league',doc({
+    summary:'Weekly rated human game standings, Monday UTC, top 50',tags:['tournaments'],
+    params:[{name:'ago',in:'query',required:false,description:'Weeks before current season',schema:{type:'integer',minimum:0,maximum:12}}],
+    responses:{200:['LeagueSeason','Weekly standings'],422:['Error','Invalid week']},
+  }),PUBLIC,async ctx=>{
+    const ago=ctx.query.get('ago')??'0';
+    if(!/^(?:[0-9]|1[0-2])$/.test(ago))throw HttpError.validation('Invalid league week');
+    const now=clock.now();
+    const week=7*86400000;
+    const start=Math.floor(now/86400000)*86400000-((new Date(now).getUTCDay()+6)%7)*86400000-Number(ago)*week;
+    const end=start+week;
+    if(!repos.games.league)throw HttpError.conflict('League unavailable');
+    const rows=await repos.games.league(new Date(start),new Date(Math.min(end,now+1)));
+    const names=new Map((rows.length?await repos.users.findByIds(rows.map(row=>row.player)):[]).map(u=>[u.id,u.handle]));
+    let rank=0;
+    const standings=rows.map(({player,wins,draws,games},i)=>{
+      const prev=rows[i-1];
+      if(!prev||prev.wins!==wins||prev.draws!==draws)rank=i+1;
+      return {rank,handle:names.get(player)??'—',wins,draws,games,points:wins*3+draws};
+    });
+    return json(200,{start,end,standings},raceHeaders);
+  });
+
   router.post(
     '/v1/tournaments',
     doc({
@@ -2929,8 +2952,8 @@ export function buildRouter(deps: RouteDeps): Router {
       const format = oneOf(reqString(body, 'format'), ['round_robin', 'swiss', 'arena'], 'format');
       const variant = parseCreatableVariant(reqString(body, 'variant'));
       const timeControl = parseTimeControl(body['timeControl']);
-      if (timeControl.kind === 'daily') {
-        throw HttpError.validation('Daily time controls are not available for live tournaments');
+      if (timeControl.kind === 'daily' && (format==='arena'||variant!=='standard')) {
+        throw HttpError.validation('Daily tournaments require standard Swiss or round robin');
       }
 
       if (format === 'arena') {
@@ -3004,7 +3027,12 @@ export function buildRouter(deps: RouteDeps): Router {
         return json(200, arenaTournamentView(t));
       }
       const t = await tournamentService.load(ctx.params['id']!);
-      return json(200, tournamentView(t));
+      const detail=tournamentView(t);
+      if(detail.timeControl.kind==='daily'){
+        const players=detail.participants.length?await repos.users.findByIds(detail.participants):[];
+        return json(200,{...detail,players:players.map(({id,handle})=>({id,handle}))});
+      }
+      return json(200, detail);
     },
   );
 
