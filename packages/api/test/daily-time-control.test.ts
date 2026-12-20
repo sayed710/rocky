@@ -35,6 +35,16 @@ test('only the waiting player may store a legal conditional reply for the curren
     assert.equal((await post(viewer.token,{action:'read',ply:0})).status,404);
     assert.equal((await post(white.token,{action:'read',ply:0})).status,409);
     assert.deepEqual((await post(black.token,{action:'read',ply:0})).body,line);
+    const option={expected:'d2d4',reply:'d7d5'};
+    const add={action:'add',ply:0,...option};
+    assert.deepEqual((await post(black.token,add)).body,{...option,alternatives:[line]});
+    assert.equal((await post(black.token,{...add,reply:'d7d1'})).status,422);
+    assert.equal((await post(white.token,{...add,action:'remove'})).status,409);
+    assert.deepEqual((await post(black.token,{...add,reply:'g8f6'})).body,
+      {...option,reply:'g8f6',alternatives:[line]});
+    assert.deepEqual((await post(black.token,{...add,action:'remove'})).body,line);
+    await post(black.token,add);
+    assert.deepEqual((await post(black.token,save)).body,line);
     assert.deepEqual((await post(black.token,{action:'clear',ply:0})).body,{expected:'',reply:''});
     Object.assign(h.repos.events,{manageReply:async()=>{throw new ConcurrencyError(accepted.body.gameId,0,1);}});
     assert.equal((await post(black.token,save)).status,409);

@@ -1300,15 +1300,15 @@ export class GameAuthority {
             && isHumanGamePlayers(rec.game.players)) {
           const owner = color === 'w' ? rec.game.players.black : rec.game.players.white;
           const ply = rec.game.ply;
-          const pair = await this.withDeadline('daily reply', this.durableReadTimeoutMs,
-            () => this.store.readReply!(gameId, ply, owner));
           const played = result.events.find(event => event.type === 'MovePlayed');
+          const pair = await this.withDeadline('daily reply', this.durableReadTimeoutMs,
+            () => this.store.readReply!(gameId, ply, owner, played?.uci));
           if (pair && played?.type === 'MovePlayed' && played.uci === pair.expected && !result.game.status.over) {
             const response = result.game.playMove(pair.reply, at);
             result = {game: response.game, events: [...result.events, ...response.events]};
           }
           return this.commit(gameId, rec, result, ctx, {
-            owner, ply, expected: pair?.expected ?? '', reply: pair?.reply ?? '',
+            owner, ply, ...(played ? {move:played.uci} : {}), expected: pair?.expected ?? '', reply: pair?.reply ?? '',
           });
         }
         break;
@@ -1480,7 +1480,7 @@ export class GameAuthority {
     rec: GameRecord,
     result: { game: Game; events: GameEvent[] },
     ctx?: CommitContext,
-    guard?: {ply:number; owner:string; expected:string; reply:string},
+    guard?: {move?:string;ply:number; owner:string; expected:string; reply:string},
   ): Promise<ApplyResult> {
     // A no-op (a repeated readiness) changes nothing, so it neither touches the log nor broadcasts.
     if (result.events.length === 0) return { events: [], broadcasts: [], state: this.viewOf(rec.game, rec.persistedSeq) };

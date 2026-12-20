@@ -79,9 +79,18 @@ export interface ActiveGameRecord {
  *  - require the very first stored event of a game to be `GameCreated`;
  *  - return events in ascending `seq` order from {@link load}/{@link loadSince}.
  */
+export type DailyReply = {expected:string;reply:string};
+export type DailyEdit = DailyReply & {mode?:'add'|'remove'};
+
+export function replyOptions(rows:DailyReply[]) {
+  const first=rows[0];
+  if(!first)return null;
+  return rows.length===1 ? first : {...first, alternatives:rows.slice(1)};
+}
+
 export interface EventStore {
   manageReply?(gameId: string, head: number, owner: string, ply: number,
-    change?: {expected:string; reply:string} | null): Promise<{expected:string; reply:string} | null>;
+    change?: DailyEdit | null): Promise<(DailyReply & {alternatives?:DailyReply[]}) | null>;
   /**
    * Append `events` after `expectedSeq` (the caller's last known head; `-1` for a
    * brand-new game). Atomic. Returns the new head seq. Throws {@link ConcurrencyError}
@@ -147,23 +156,32 @@ export function upcast(type: string, version: number, payload: unknown): GameEve
 
 /** Deterministic, process-local {@link EventStore} for tests and local dev. */
 export class InMemoryEventStore implements EventStore {
-  private readonly replies=new Map<string,{owner:string;ply:number;expected:string;reply:string}>();
+  private readonly replies=new Map<string,{owner:string;ply:number;lines:Map<string,string>}>();
 
-  private lookup(gameId:string, ply:number, owner:string) {
+  private lookup(gameId:string, ply:number, owner:string, move?:string) {
     const row=this.replies.get(gameId);
-    return row?.ply===ply && row.owner===owner ? {expected:row.expected,reply:row.reply} : null;
+    if(!row || row.ply!==ply || row.owner!==owner)return null;
+    const expected=move??[...row.lines.keys()].sort()[0];
+    if(!expected)return null;
+    const reply=row.lines.get(expected);
+    return reply ? {expected,reply} : null;
   }
 
-  async readReply(gameId:string, ply:number, owner:string) {
-    return this.lookup(gameId,ply,owner);
+  async readReply(gameId:string, ply:number, owner:string, move?:string) {
+    return this.lookup(gameId,ply,owner,move);
   }
 
-  async manageReply(gameId:string, head:number, owner:string, ply:number, change?:{expected:string;reply:string}|null) {
+  async manageReply(gameId:string, head:number, owner:string, ply:number, change?:DailyEdit|null) {
     const actual=(this.logs.get(gameId)?.length??0)-1;
     if(head!==actual)throw new ConcurrencyError(gameId,head,actual);
-    if(change===null && this.replies.get(gameId)?.owner===owner)this.replies.delete(gameId);
-    if(change)this.replies.set(gameId,{...change,ply,owner});
-    return this.lookup(gameId,ply,owner);
+    const row=this.replies.get(gameId);
+    const lines=row?.owner===owner && row.ply===ply ? row.lines : new Map<string,string>();
+    if(change===null || (change && !change.mode))lines.clear();
+    if(change?.mode==='remove')lines.delete(change.expected);
+    else if(change)lines.set(change.expected,change.reply);
+    if(lines.size)this.replies.set(gameId,{owner,ply,lines});
+    else if(row?.owner===owner)this.replies.delete(gameId);
+    return replyOptions([...lines.keys()].sort().map(expected=>({expected,reply:lines.get(expected)!})));
   }
   private readonly logs = new Map<string, StoredEvent[]>();
   private readonly playerLocks = new Map<string, PlayerMutex>();
@@ -173,7 +191,7 @@ export class InMemoryEventStore implements EventStore {
 
   /** Serialize human game creation with assistance delivery in the process-local implementation. */
   async append(gameId: string, expectedSeq: number, events: readonly GameEvent[], _signal?:AbortSignal,
-    guard?:{ply:number;owner:string;expected:string;reply:string}): Promise<number> {
+    guard?:{move?:string;ply:number;owner:string;expected:string;reply:string}): Promise<number> {
     const releases: Array<() => Promise<void>> = [];
     try {
       if (expectedSeq === -1) {
@@ -184,7 +202,7 @@ export class InMemoryEventStore implements EventStore {
       const log = this.logs.get(gameId) ?? [];
       const head = log.length - 1;
       if(guard){
-        const pair=this.lookup(gameId,guard.ply,guard.owner);
+        const pair=this.lookup(gameId,guard.ply,guard.owner,guard.move);
         if((pair?.expected??'')!==guard.expected || (pair?.reply??'')!==guard.reply){
           throw new ConcurrencyError(gameId,expectedSeq);
         }

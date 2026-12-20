@@ -993,7 +993,7 @@ export function buildRouter(deps: RouteDeps): Router {
     const {userId}=requireAuth(ctx);
     const id=parseUuid(ctx.params['gameId']!,'gameId');
     const body=strictObject(ctx.body,['ply','action','expected','reply']);
-    const action=oneOf(reqString(body,'action'),['read','save','clear'],'action');
+    const action=oneOf(reqString(body,'action'),['read','save','clear','add','remove'],'action');
     const ply=optInt(body,'ply',{min:0,max:2147483646});
     if(ply===undefined)throw HttpError.badRequest('Missing ply');
     if(!repos.events.manageReply || repos.conditionalRepliesEnabled===false || process.env['ADJUDICATION_ENABLED']==='1') {
@@ -1010,17 +1010,22 @@ export function buildRouter(deps: RouteDeps): Router {
        game.timeoutDue(at)||game.ply!==ply||(game.turn==='w'?game.players.white:game.players.black)===userId){
       throw HttpError.conflict('Position unavailable');
     }
-    let change: {expected:string;reply:string}|null|undefined;
+    let change: {expected:string;reply:string;mode?:'add'|'remove'}|null|undefined;
     if(action==='clear') change=null;
-    if(action==='save'){
+    const uci=/^[a-h][1-8][a-h][1-8][qrbn]?$/;
+    if(action==='remove'){
+      const expected=reqString(body,'expected');
+      if(!uci.test(expected))throw HttpError.validation('Use coordinate moves');
+      change={expected,reply:'',mode:'remove'};
+    }
+    if(action==='save'||action==='add'){
       const expected=reqString(body,'expected'),reply=reqString(body,'reply');
-      const uci=/^[a-h][1-8][a-h][1-8][qrbn]?$/;
       if(!uci.test(expected)||!uci.test(reply))throw HttpError.validation('Use coordinate moves');
       try{
         const after=game.playMove(expected,at).game;
         if(after.status.over || after.playMove(reply,at).game.ply!==game.ply+2) throw new Error();
       }catch{throw HttpError.validation('Illegal conditional line');}
-      change={expected,reply};
+      change=action==='add'?{expected,reply,mode:'add'}:{expected,reply};
     }
     try{
       const saved=await repos.events.manageReply(id,log[log.length-1]!.seq,userId,game.ply,change);

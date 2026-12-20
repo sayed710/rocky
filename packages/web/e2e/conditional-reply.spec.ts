@@ -34,7 +34,7 @@ test('a private daily reply survives reload and plays with its author offline', 
     await panel.locator('[name=reply]').fill('e7e5');
     await panel.locator('[type=submit]').click();
     await expect(panel.getByRole('status')).toHaveText('Reply saved');
-    await panel.locator('[type=button]').click();
+    await panel.getByRole('button',{name:'Clear all'}).click();
     await expect(panel.getByRole('status')).toHaveText('No saved reply');
     await panel.locator('summary').click();
     await panel.locator('summary').click();
@@ -45,6 +45,24 @@ test('a private daily reply survives reload and plays with its author offline', 
     await black.reload();
     await panel.locator('summary').click();
     await expect(panel.locator('[name=reply]')).toHaveValue('e7e5');
+    const saveOption=async(move:string,reply:string)=>{
+      await panel.locator('[name=expected]').fill(move);
+      await panel.locator('[name=reply]').fill(reply);
+      await panel.locator('[type=submit]').click();
+      await expect(panel.getByText(move+' → '+reply,{exact:true})).toBeVisible();
+    };
+    await saveOption('d2d4','d7d5');
+    await panel.getByText('d2d4 → d7d5').click();
+    await expect(panel.locator('[name=expected]')).toHaveValue('d2d4');
+    await saveOption('d2d4','g8f6');
+    await expect(panel.locator('li')).toHaveCount(2);
+    await panel.getByRole('button',{name:'Remove d2d4'}).click();
+    await expect(panel.locator('li')).toHaveCount(1);
+    await saveOption('d2d4','d7d5');
+    await black.reload();
+    await panel.locator('summary').click();
+    await expect(panel.locator('li')).toHaveCount(2);
+    await expect(panel.locator('li').last()).toContainText('e2e4 → e7e5');
     await black.goto('/');
     await white.locator('#board [data-square=e2]').click();
     await white.locator('#board [data-square=e4]').click();
