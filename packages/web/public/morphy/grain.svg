@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <filter id="grain" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+    <feTurbulence type="fractalNoise" baseFrequency=".17 .013" numOctaves="3" stitchTiles="stitch" seed="29" result="fibers"/>
+    <feTurbulence type="fractalNoise" baseFrequency=".012 .009" numOctaves="2" stitchTiles="stitch" seed="3"/>
+    <feDisplacementMap in="fibers" scale="22" xChannelSelector="R" yChannelSelector="G"/>
+    <feColorMatrix values="1 0 0 0 0  0.65 0 0 0 0  0.36 0 0 0 0  0 0 0 0 1"/>
+    <feComponentTransfer>
+      <feFuncR type="linear" slope="2" intercept="-.35"/>
+      <feFuncG type="linear" slope="3" intercept="-.5"/>
+      <feFuncB type="linear" slope="5" intercept="-.6"/>
+      <feFuncA type="linear" slope="0" intercept=".29"/>
+    </feComponentTransfer>
+  </filter>
+  <path d="M0 0h240v240H0z" filter="url(#grain)"/>
+</svg>

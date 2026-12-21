@@ -1,5 +1,6 @@
 import { mountSeasons } from './seasons.js';
 import { mountPlayerTools } from './player-tools.js';
+import { boardStudio } from './board-studio.js';
 import { mountTraining } from './training.js';
 /**
  * DOM entry for the composition root: build the application graph, mount the
@@ -253,6 +254,7 @@ export function bootstrap(
   }
   const offBoard = boardPreference('board', 'walnut');
   const offPieces = boardPreference('pieces', 'classic');
+  const offStudio = boardStudio(doc);
   const themeButtonEl = doc.getElementById('settings-theme') ?? doc.getElementById('theme-toggle');
   const theme = new ThemeToggle({
     callbacks: {
@@ -342,7 +344,15 @@ export function bootstrap(
     }
   };
   away?.addEventListener('toggle',refreshBalance);
-  doc.getElementById('site-settings')?.addEventListener('toggle',refreshBalance);
+  const settingsPanel=doc.getElementById('site-settings');
+  settingsPanel?.addEventListener('toggle',refreshBalance);
+  // Auto popovers already light-dismiss on outside clicks. Also uncover a
+  // keyboard target when focus returns to the application behind the panel.
+  const content=doc.getElementById('app-main');
+  const dismissSettings=()=>{
+    if(settingsPanel?.matches(':popover-open'))settingsPanel.hidePopover();
+  };
+  content?.addEventListener('focusin',dismissSettings);
   const submitVacation=async(resume:boolean)=>{
     const session=currentAuthSession;
     if(!session||!activate||!report||activating||(resume?retry?.hidden:activate.disabled))return;
@@ -397,6 +407,9 @@ export function bootstrap(
       training.dispose();
       seasons?.dispose();
       unsubThemeLocale();
+      content?.removeEventListener('focusin',dismissSettings);
+      settingsPanel?.removeEventListener('toggle',refreshBalance);
+      offStudio();
       offBoard();
       offPieces();
       themeButtonEl?.removeEventListener('click', changeTheme);

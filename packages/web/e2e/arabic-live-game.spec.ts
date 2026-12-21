@@ -59,6 +59,7 @@ test('EN/AR live game, lobby/create game and profile remain contained at all rel
       await page.locator('#locale-select').focus();
       await page.locator('#locale-select').selectOption('ar');
       await expect(page.locator('#locale-select')).toBeFocused();
+      await page.locator('#site-settings .settings-title button').click();
       await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
       const after = await geometry(page);
       after.forEach((cell, i) => {
@@ -80,6 +81,7 @@ test('EN/AR live game, lobby/create game and profile remain contained at all rel
       await opponentPage.locator('#locale-select').focus();
       await opponentPage.locator('#locale-select').selectOption('ar');
       await expect(opponentPage.locator('#locale-select')).toBeFocused();
+      await opponentPage.locator('#site-settings .settings-title button').click();
       const blackAfter = await geometry(opponentPage);
       blackAfter.forEach((cell, i) => {
         expect(cell.square).toBe(blackBefore[i]!.square);
@@ -126,6 +128,7 @@ test('EN/AR live game, lobby/create game and profile remain contained at all rel
         for (const locale of ['en', 'ar']) {
           await openSettings(page);
           await page.locator('#locale-select').selectOption(locale);
+          await page.locator('#site-settings .settings-title button').click();
           await page.screenshot({ path: `../../docs/audits/arabic-rtl-evidence/live-game-${locale}-${width}.png`, fullPage: true });
         }
       }
@@ -138,6 +141,7 @@ test('EN/AR live game, lobby/create game and profile remain contained at all rel
         for (const locale of ['en', 'ar']) {
           await openSettings(page);
           await page.locator('#locale-select').selectOption(locale);
+          await page.locator('#site-settings .settings-title button').click();
           await expect(page.locator('#create-game-form')).toBeVisible();
           await page.screenshot({ path: `../../docs/audits/arabic-rtl-evidence/lobby-${locale}-${width}.png`, fullPage: true });
         }
@@ -158,6 +162,7 @@ test('EN/AR live game, lobby/create game and profile remain contained at all rel
         for (const locale of ['en', 'ar']) {
           await openSettings(page);
           await page.locator('#locale-select').selectOption(locale);
+          await page.locator('#site-settings .settings-title button').click();
           await page.screenshot({ path: `../../docs/audits/arabic-rtl-evidence/profile-${locale}-${width}.png`, fullPage: true });
         }
       }
