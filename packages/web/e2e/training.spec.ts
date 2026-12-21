@@ -223,11 +223,25 @@ test('wood and piece swatches update the full board and persist on puzzles',asyn
   for (const name of ['cairo','bubble','pixel','spire','regal']) {
     await panel.locator('[data-sample='+name+']').click();
     await expect(panel.locator('.cb-p-wn').first()).toHaveCSS('background-image',new RegExp('/'+name+'/wN.svg'));
-    for (const side of ['w','b']) {
-      const svg = await page.request.get('/piece/'+name+'/'+side+'N.svg');
-      expect(svg.ok()).toBeTruthy();
-      expect(await svg.text()).not.toMatch(/(?:fill|stroke)="[0-9a-f]{6}"/i);
-    }
+    // These sets use standalone presentation attributes. Check each asset
+    // with the browser's parser, including pieces absent from the swatches.
+    await panel.locator('.settings-piece').evaluateAll(async pieces=>{
+      const urls=new Set(pieces.map(piece=>getComputedStyle(piece).backgroundImage.slice(5,-2)));
+      if(urls.size!==12) throw Error('Expected twelve distinct piece images');
+      await Promise.all([...urls].map(async url=>{
+        const response=await fetch(url);
+        const svg=new DOMParser().parseFromString(await response.text(),'image/svg+xml');
+        if(!response.ok || svg.documentElement.localName!=='svg' || svg.querySelector('style,[style]')){
+          throw Error('Expected an SVG with presentation attributes only: '+url);
+        }
+        for(const node of svg.querySelectorAll('[fill],[stroke]')){
+          for(const key of ['fill','stroke']){
+            const paint=node.getAttribute(key);
+            if(paint!==null && !CSS.supports(key,paint)) throw Error(url+' invalid '+key+' '+paint);
+          }
+        }
+      }));
+    });
   }
   await panel.locator('[data-sample=ebony]').click();
   await expect(panel.locator('.settings-square.dark').first()).toHaveCSS('background-color','rgb(81, 57, 54)');
