@@ -344,7 +344,15 @@ export function bootstrap(
     }
   };
   away?.addEventListener('toggle',refreshBalance);
-  doc.getElementById('site-settings')?.addEventListener('toggle',refreshBalance);
+  const settingsPanel=doc.getElementById('site-settings');
+  settingsPanel?.addEventListener('toggle',refreshBalance);
+  // Auto popovers already light-dismiss on outside clicks. Also uncover a
+  // keyboard target when focus returns to the application behind the panel.
+  const content=doc.getElementById('app-main');
+  const dismissSettings=()=>{
+    if(settingsPanel?.matches(':popover-open'))settingsPanel.hidePopover();
+  };
+  content?.addEventListener('focusin',dismissSettings);
   const submitVacation=async(resume:boolean)=>{
     const session=currentAuthSession;
     if(!session||!activate||!report||activating||(resume?retry?.hidden:activate.disabled))return;
@@ -399,6 +407,8 @@ export function bootstrap(
       training.dispose();
       seasons?.dispose();
       unsubThemeLocale();
+      content?.removeEventListener('focusin',dismissSettings);
+      settingsPanel?.removeEventListener('toggle',refreshBalance);
       offStudio();
       offBoard();
       offPieces();

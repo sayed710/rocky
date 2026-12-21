@@ -232,9 +232,8 @@ for (const locale of ['en', 'ar'] as const) {
       await expect(status).toHaveText('جارٍ مراجعة e4. أفضل نقلة: e2e4.');
       await expect(page.locator('[data-square="e2"] .cb-piece')).toHaveCount(1);
       await expect(page.locator('#locale-select')).toBeFocused();
-      await page.keyboard.press('Escape');
-
       await returnFinal.focus();
+      await expect(page.locator('#site-settings')).toBeHidden();
       await expect(returnFinal).toBeFocused();
       await page.keyboard.press('Space');
 
@@ -252,7 +251,6 @@ for (const locale of ['en', 'ar'] as const) {
       await expect(status).toHaveText('Checkmate — White wins (1-0)');
       await expect(returnFinal).toBeHidden();
       await expect(page.locator('#locale-select')).toBeFocused();
-      await page.keyboard.press('Escape');
     } else {
       await returnFinal.focus();
       await expect(returnFinal).toBeFocused();
@@ -265,6 +263,7 @@ for (const locale of ['en', 'ar'] as const) {
     }
 
     await rows.first().focus();
+    await expect(page.locator('#site-settings')).toBeHidden();
     await page.keyboard.press('Enter');
     // A real SPA route change disposes the private selection before another game mounts.
     await audio.click();
