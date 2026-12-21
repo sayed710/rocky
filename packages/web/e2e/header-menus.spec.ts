@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test';
 
+test.skip(!process.env['GAMBIT_E2E_BACKEND'], 'requires live route capabilities and leaderboard');
+
 test('hover shortcuts open a puzzle and keyboard navigation switches leaderboard pool',async({page})=>{
   await page.goto('/');
   await expect(page.locator('.home-seeks + #training-hub')).toBeVisible();
