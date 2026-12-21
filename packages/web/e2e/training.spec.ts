@@ -299,6 +299,34 @@ test('library filter, hint, solution, retry and unaided completion survive reloa
   await expect(panel).toContainText('Solved unaided · 1 / 20000 · To review 0');
 });
 
+test('restart keeps the lesson and new puzzle attempts count even without storage',async({page})=>{
+  await page.addInitScript(()=>{
+    Object.defineProperty(window,'localStorage',{get(){throw new DOMException('Blocked','SecurityError');}});
+  });
+  await page.goto('/');
+  await page.click('nav [data-route=courses]');
+  const panel=page.locator('#training-panel');
+  await page.locator('#training-catalog button').last().click();
+  const choice=panel.getByLabel('Choose lesson');
+  await expect(choice).toHaveValue(/^35 /);
+  await panel.getByText('Restart',{exact:true}).click();
+  await expect(choice).toHaveValue(/^35 /);
+  await page.keyboard.press('Escape');
+  await page.locator('#training-catalog button').first().click();
+  await panel.getByLabel('Theme').selectOption('mateIn1');
+  await panel.getByText('Start practice').click();
+  const id=(await panel.innerText()).match(/#([a-zA-Z0-9]{5})/)![1];
+  await panel.getByText('Hint',{exact:true}).click();
+  await panel.getByText('Restart',{exact:true}).click();
+  const data=await (await page.request.get('/training-v1.json')).json() as [string,string,string[]][];
+  const move=data.find(row=>row[0]===id)![2][0]!;
+  if(move.length===5)await panel.getByLabel('Promotion').selectOption(move.slice(4));
+  for(const sq of [move.slice(0,2),move.slice(2,4)])await panel.locator('[data-square='+sq+']').click();
+  await panel.getByText('Change filters').click();
+  await expect(panel).toContainText('Device storage unavailable');
+  await expect(panel).toContainText('Solved unaided · 1 / 20000 · To review 0');
+});
+
 test('save a line mid-game, restore the cursor and continuation, then delete it',async({page})=>{
   await page.goto('/');
   const panel=page.locator('#training-panel');

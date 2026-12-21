@@ -44,5 +44,5 @@ export const lessons = [
 
 // Keep the original eight progress keys. Later lessons may share a move in different positions.
 export function lessonId(lesson: typeof lessons[number]){
-  return lesson[6] ?? lesson[5];
+  return lesson.length === 7 ? lesson[6] : lesson[5];
 }
