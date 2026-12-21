@@ -623,8 +623,8 @@ export const enMessages = {
 
   // Learning & Courses & Steps
   'learning.serviceUnavailable': 'Learning service unavailable.',
-  'learning.emptyCoursesTitle': 'No courses available',
-  'learning.emptyCoursesBody': 'Check back later for new learning content.',
+  'learning.emptyCoursesTitle': 'No additional courses yet',
+  'learning.emptyCoursesBody': 'Practice with the interactive lessons above.',
   'learning.emptyLessonsTitle': 'No lessons in this course',
   'learning.emptyLessonsBody': 'This course has no lessons yet.',
   'learning.emptyStepsTitle': 'No steps in this lesson',

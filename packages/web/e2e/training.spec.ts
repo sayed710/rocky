@@ -241,6 +241,7 @@ test('appearance is changed from settings and survives reload',async({page})=>{
 });
 
 test('guided lessons retain keyboard focus and completed exercises',async({page})=>{
+  test.setTimeout(90000);
   await page.goto('/');
   const open=()=>page.locator('[data-practice=lessons]').click();
   const panel=page.locator('#training-panel');
@@ -259,7 +260,71 @@ test('guided lessons retain keyboard focus and completed exercises',async({page}
   }
   await page.reload();
   await open();
-  await expect(panel).toContainText('Lessons completed 8 of 8');
+  await expect(panel).toContainText('Lessons completed 40 of 40');
+});
+
+test('library filter, hint, solution, retry and unaided completion survive reload',async({page})=>{
+  await page.goto('/');
+  const panel=page.locator('#training-panel');
+  const library=page.locator('[data-practice=bank]');
+  await library.click();
+  await expect(panel).toContainText('Puzzles in set · 20000');
+  await panel.getByLabel('Level').selectOption('2');
+  await expect(panel).toContainText('Puzzles in set · 5000');
+  await panel.getByLabel('Theme').selectOption('mateIn2');
+  await panel.getByText('Start practice').click();
+  const id=(await panel.innerText()).match(/#([a-zA-Z0-9]{5})/)![1];
+  await panel.getByText('Hint',{exact:true}).click();
+  await panel.getByText('Show solution').click();
+  await expect(panel).toContainText('Puzzle complete');
+  await expect(panel.locator('.bank-note')).not.toBeEmpty();
+  await expect(panel.getByText('Previous move',{exact:true})).toBeDisabled();
+  await panel.getByText('Next move',{exact:true}).click();
+  await panel.getByText('Previous move',{exact:true}).click();
+  await page.reload();
+  await library.click();
+  await panel.getByLabel('Practice my mistakes').check();
+  await expect(panel).toContainText('Puzzles in set · 1');
+  await panel.getByText('Start practice').click();
+  await expect(panel).toContainText('#'+id);
+  const data=await (await page.request.get('/training-v1.json')).json() as [string,string,string[]][];
+  const moves=data.find(row=>row[0]===id)![2];
+  for(let i=0;i<moves.length;i+=2){
+    const uci=moves[i]!;
+    if(uci.length===5)await panel.getByLabel('Promotion').selectOption(uci.slice(4));
+    for(const sq of [uci.slice(0,2),uci.slice(2,4)])await panel.locator('[data-square='+sq+']').click();
+  }
+  await expect(panel).toContainText('Checkmate');
+  await panel.getByText('Change filters').click();
+  await expect(panel).toContainText('Solved unaided · 1 / 20000 · To review 0');
+});
+
+test('restart keeps the lesson and new puzzle attempts count even without storage',async({page})=>{
+  await page.addInitScript(()=>{
+    Object.defineProperty(window,'localStorage',{get(){throw new DOMException('Blocked','SecurityError');}});
+  });
+  await page.goto('/');
+  await page.click('nav [data-route=courses]');
+  const panel=page.locator('#training-panel');
+  await page.locator('#training-catalog button').last().click();
+  const choice=panel.getByLabel('Choose lesson');
+  await expect(choice).toHaveValue(/^35 /);
+  await panel.getByText('Restart',{exact:true}).click();
+  await expect(choice).toHaveValue(/^35 /);
+  await page.keyboard.press('Escape');
+  await page.locator('#training-catalog button').first().click();
+  await panel.getByLabel('Theme').selectOption('mateIn1');
+  await panel.getByText('Start practice').click();
+  const id=(await panel.innerText()).match(/#([a-zA-Z0-9]{5})/)![1];
+  await panel.getByText('Hint',{exact:true}).click();
+  await panel.getByText('Restart',{exact:true}).click();
+  const data=await (await page.request.get('/training-v1.json')).json() as [string,string,string[]][];
+  const move=data.find(row=>row[0]===id)![2][0]!;
+  if(move.length===5)await panel.getByLabel('Promotion').selectOption(move.slice(4));
+  for(const sq of [move.slice(0,2),move.slice(2,4)])await panel.locator('[data-square='+sq+']').click();
+  await panel.getByText('Change filters').click();
+  await expect(panel).toContainText('Device storage unavailable');
+  await expect(panel).toContainText('Solved unaided · 1 / 20000 · To review 0');
 });
 
 test('save a line mid-game, restore the cursor and continuation, then delete it',async({page})=>{

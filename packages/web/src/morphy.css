@@ -21,6 +21,18 @@ body{font-family:Manrope,MorphyArabic,sans-serif}
 #training-panel::backdrop{background:rgba(6,24,21,.65)}
 .practice-top{display:flex;gap:.6rem;align-items:center;justify-content:space-between;padding-block:.6rem}
 .practice-top h2{margin:0;font-size:1.3rem}
+.bank-filters,#training-catalog{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:14px;margin-block:18px}
+.bank-note{line-height:1.65;border-inline-start:3px solid var(--accent);padding-inline:12px}
+.practice-controls[hidden]{display:none}
+.bank-filters label{display:grid;gap:8px;align-content:center}
+.bank-filters label:last-child{display:flex;align-items:center}
+#training-panel .bank-filters input{width:20px;height:20px}
+#training-panel .bank-filters select,.practice-side select{width:100%;min-width:0}
+#training-panel a{color:var(--brand)}
+#training-catalog .button{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:64px;background:var(--panel);border-color:var(--line);padding:14px}
+#training-catalog .button:first-child{background:var(--fg);color:var(--bg);font-weight:700}
+#training-catalog small{direction:ltr}
+.practice-menu [data-practice=bank]{color:var(--brand);font-weight:750}
 .practice-top a{color:inherit;overflow-wrap:anywhere}
 #training-panel form.practice-top{flex-wrap:wrap}
 #training-panel form.practice-top input{flex:1 1 13rem;min-width:0}
