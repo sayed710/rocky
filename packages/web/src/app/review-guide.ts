@@ -170,10 +170,14 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
   const sound=button('♫',t('Move sounds','صوت النقلات'),()=>{
     const enabled=sound.getAttribute('aria-pressed')!=='true';
     sound.setAttribute('aria-pressed',String(enabled));
+    try{win?.localStorage.setItem('morphy.reviewSound',String(enabled));}catch{/* session only */}
     sound.textContent=enabled?'♫':'♫ ×';
     if(!enabled)sounds.close();
   });
-  sound.setAttribute('aria-pressed','true');
+  let audible=false;
+  try{audible=win?.localStorage.getItem('morphy.reviewSound')==='true';}catch{/* silent by default */}
+  sound.setAttribute('aria-pressed',String(audible));
+  sound.textContent=audible?'♫':'♫ ×';
   tools.append(compare,sound);
   const start=button(t('Start review','ابدأ المراجعة'),t('Start review','ابدأ المراجعة'),()=>{played=review.variant==='standard';jump(0);});
   start.classList.add('primary');

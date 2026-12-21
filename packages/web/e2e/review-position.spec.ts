@@ -108,9 +108,13 @@ for (const locale of ['en', 'ar'] as const) {
     await guide.getByRole('button',{name:locale==='ar'?'ابدأ المراجعة':'Start review'}).click();
     await expect(page.locator('[data-square=e4] .review-badge')).toHaveText('★');
     await expect(page.locator('[data-square=e4] .cb-piece')).toHaveCount(1);
-    await guide.locator('.rg-tools button').last().click();
+    const soundToggle=guide.locator('.rg-tools button').last();
+    await expect(soundToggle).toHaveAttribute('aria-pressed','false');
+    await soundToggle.click();
+    await expect(soundToggle).toHaveAttribute('aria-pressed','true');
     await guide.locator('.rg-nav button').last().click();
     await expect(page.locator('[data-square=a6] .review-badge')).toHaveText('?');
+    await expect(page.locator('.review-suggestion')).toHaveCount(0);
     await page.locator('#flip').click();
     await expect(page.locator('[data-square=a6] .review-badge')).toBeVisible();
     await page.locator('#flip').click();
