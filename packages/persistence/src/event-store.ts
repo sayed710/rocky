@@ -1,4 +1,4 @@
-import { vacationBalance, type VacationBalance } from './vacation.js';
+import { openingVacations, vacationBalance, type VacationBalance } from './vacation.js';
 /**
  * @packageDocumentation
  * The durable event store: an append-only log of {@link GameEvent}s ordered by a
@@ -105,6 +105,8 @@ export function replyOptions(rows:DailyReply[]) {
 }
 
 export interface EventStore {
+  /** Explicit opt-in. Returns the actual committed opening including any pauses. */
+  appendDailyPairing?(gameId:string,opening:readonly GameEvent[],signal?:AbortSignal):Promise<{events:GameEvent[];seq:number}>;
   vacation?(userId:string,at:number,activate?:boolean):Promise<VacationBalance>;
   manageReply?(gameId: string, head: number, owner: string, ply: number,
     change?: DailyEdit | null): Promise<(DailyReply & {alternatives?:DailyReply[]}) | null>;
@@ -217,13 +219,23 @@ export class InMemoryEventStore implements EventStore {
   constructor(private readonly now: () => number = () => Date.now()) {}
 
   /** Serialize human game creation with assistance delivery in the process-local implementation. */
+  async appendDailyPairing(gameId:string,opening:readonly GameEvent[],signal?:AbortSignal){
+    const events:GameEvent[]=[];
+    const seq=await this.append(gameId,-1,opening,signal,undefined,events);
+    return {events,seq};
+  }
+
   async append(gameId: string, expectedSeq: number, events: readonly GameEvent[], _signal?:AbortSignal,
-    guard?:{move?:string;ply:number;owner:string;expected:string;reply:string}): Promise<number> {
+    guard?:{move?:string;ply:number;owner:string;expected:string;reply:string},opening?:GameEvent[]): Promise<number> {
     const releases: Array<() => Promise<void>> = [];
     try {
       if (expectedSeq === -1) {
         for (const playerId of humanGamePlayerIds(events)) {
           releases.push(await this.acquirePlayerLock(playerId));
+        }
+        if(opening){
+          events=openingVacations(events,this.currentWindows());
+          opening.push(...events);
         }
       }
       const log = this.logs.get(gameId) ?? [];

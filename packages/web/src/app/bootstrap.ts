@@ -1,3 +1,4 @@
+import { mountSeasons } from './seasons.js';
 import { mountPlayerTools } from './player-tools.js';
 import { mountTraining } from './training.js';
 /**
@@ -279,6 +280,8 @@ export function bootstrap(
   const authLogoutEl = doc.getElementById('auth-logout');
   const tools = mountPlayerTools(doc, app.api, () => app.i18n.locale);
   const training = mountTraining(doc, app.api, app.i18n);
+  const seasons=route.name==='tournament'||route.name==='tournaments'
+    ?mountSeasons(doc,app.api,app.i18n,route.name==='tournament'?route.id:null):null;
   const authStatusEl = doc.getElementById('auth-status');
   const authSectionEl = doc.getElementById('auth');
 
@@ -372,6 +375,7 @@ export function bootstrap(
       unsubAuthLocale();
       tools.dispose();
       training.dispose();
+      seasons?.dispose();
       unsubThemeLocale();
       themeButtonEl?.removeEventListener('click', changeTheme);
       shellLocalizationHandle.dispose();
@@ -406,6 +410,7 @@ export function bootstrap(
           }
         }
         currentAuthSession = session;
+        void seasons?.session(session?.userId??null);
         tools.session(session?.userId);
         training.session(session);
         if (session !== null) {

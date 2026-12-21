@@ -336,6 +336,7 @@ export interface GameFinish {
  * ({@link SeekAcceptor}, {@link GameStarter}) and the event-log projector (ADR-0147).
  */
 export interface GamesRepository {
+  league?(start:Date,end:Date):Promise<Array<{player:string;wins:number;draws:number;games:number}>>;
   findById(id: string): Promise<GameSummaryRow | null>;
   recentForUser(userId: string, limit: number, before?: string, opponentId?: string): Promise<GameSummaryRow[]>;
   recordForUser(userId: string, opponentId?: string): Promise<{wins:number; draws:number; losses:number}>;
@@ -446,6 +447,7 @@ export interface TournamentSummaryRow {
   readonly name: string;
   readonly format: 'round_robin' | 'swiss' | 'arena';
   readonly state: 'registration' | 'running' | 'finished';
+  readonly daily?:boolean;
   readonly participantCount: number;
 }
 

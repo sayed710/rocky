@@ -1,6 +1,7 @@
 import { describe, it, before, after } from 'node:test';
 import * as assert from 'node:assert/strict';
 import { startHarness, type Harness } from './helpers';
+import { DurableGameLauncher } from '../src/tournament/durable-launcher';
 
 describe('Tournament API', () => {
   let h: Harness;
@@ -366,5 +367,69 @@ describe('Tournament API', () => {
     assert.ok(Array.isArray(liveRes.body.games));
     assert.equal(liveRes.body.standings.length, 1);
     assert.equal(liveRes.body.standings[0].playerId, erin.userId);
+  });
+});
+
+describe('daily competitions',()=>{
+  it('inherits vacation only with explicit pairing support and leaves ordinary append heads intact',async()=>{
+    const h=await startHarness();
+    try{
+      const a=await h.makeUser('weeklywhite');
+      const b=await h.makeUser('weeklyblack');
+      const day=86400000;
+      const start=h.clock.now();
+      await h.repos.events.vacation(a.userId,start,true);
+      await h.repos.events.vacation(b.userId,start,true);
+      h.clock.advance(1000);
+      for(const enabled of [true,false]){
+        const launcher=new DurableGameLauncher(h.repos.events,h.clock,60000,enabled);
+        const {gameId}=await launcher.launch({tournamentId:'weekly',matchId:String(enabled),attempt:0,
+          variant:'standard',white:a.userId,black:b.userId,timeControl:{kind:'daily',initialMs:day,delayMs:0,incrementMs:0}});
+        const rows=await h.repos.events.load(gameId);
+        assert.deepEqual(rows.map(r=>r.event.type),enabled?['GameCreated','DailyVacation','VacationReserved']:['GameCreated']);
+        const pause=rows[1]?.event;
+        if(pause?.type==='DailyVacation')assert.equal(pause.dueAt,start+2*day);
+      }
+    }finally{await h.close();}
+  });
+  it('allows daily Swiss and round robin, keeps live arenas out and lists the daily marker',async()=>{
+    const h=await startHarness();
+    try{
+      const {token}=await h.makeUser('tdaily',['user','tournament_director']);
+      const timeControl={kind:'daily',initialMs:86400000,incrementMs:0,delayMs:0};
+      for(const format of ['swiss','round_robin','arena']){
+        const result=await h.json('POST','/v1/tournaments',{token,body:{name:'Daily '+format,format,variant:'standard',timeControl,
+          ...(format==='swiss'?{rounds:2}:{}),...(format==='arena'?{durationMs:3600000}:{})}});
+        assert.equal(result.status,format==='arena'?422:201);
+      }
+      const list=await h.json('GET','/v1/tournaments');
+      assert.deepEqual(list.body.map((t:{daily:boolean})=>t.daily),[true,true]);
+    }finally{await h.close();}
+  });
+
+  it('scores completed rated games by Monday UTC boundary and preserves the previous season',async()=>{
+    const h=await startHarness();
+    try{
+      const a=await h.makeUser('leagueone');
+      const b=await h.makeUser('leaguetwo');
+      const start=Date.UTC(2026,11,14);
+      h.clock.set(start+100);
+      for(const [i,offset] of [-1,0,10,20].entries()){
+        const id='league-'+i;
+        await h.repos.games.start({id,variant:'standard',rated:i!==3,speed:'correspondence',
+          whiteId:a.userId,blackId:b.userId,startedAt:new Date(start-200)});
+        await h.repos.games.finish(id,{result:i===2?'1/2-1/2':'1-0',termination:'resignation',plyCount:8,lastSeq:9,endedAt:new Date(start+offset)});
+      }
+      const current=await h.json('GET','/v1/league');
+      assert.equal(current.body.start,start);
+      assert.deepEqual(current.body.standings.map((r:{points:number})=>r.points),[4,1]);
+      const previous=await h.json('GET','/v1/league?ago=1');
+      assert.equal(previous.body.end,start);
+      assert.equal(previous.body.standings[0].points,3);
+      assert.equal((await h.json('GET','/v1/league?ago=13')).status,422);
+      h.clock.advance(604800000);
+      assert.deepEqual((await h.json('GET','/v1/league')).body.standings,[]);
+      assert.deepEqual((await h.json('GET','/v1/league?ago=1')).body,current.body);
+    }finally{await h.close();}
   });
 });

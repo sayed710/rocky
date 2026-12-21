@@ -1,4 +1,3 @@
-import { openingVacations } from '../vacation.js';
 import { lockPlayerPair } from './pair-lock';
 /**
  * @packageDocumentation
@@ -54,7 +53,7 @@ import type {
 } from '../repositories';
 import { SEEK_TTL_MS, SPEEDS } from '../repositories';
 import { CURRENT_EVENT_VERSION } from '../event-store.js';
-import { lockGameCreationPlayers, retryPlayerLockContention } from './event-store.js';
+import { inheritDailyWindow, lockGameCreationPlayers, retryPlayerLockContention } from './event-store.js';
 import { AdjudicationConflictError, ArenaFormatMismatchError, DuplicateUserError, VersionConflictError } from '../errors';
 
 const SEEK_TTL_INTERVAL = `${Math.floor(SEEK_TTL_MS / 1000)} seconds`;
@@ -134,6 +133,7 @@ interface TournamentDbRow {
   name: string;
   format: 'round_robin' | 'swiss' | 'arena';
   state: 'registration' | 'running' | 'finished';
+  daily?:boolean;
   participant_count: number;
   snapshot: TournamentAnySnapshot;
   version: number;
@@ -661,6 +661,19 @@ export class PgGamesRepository implements GamesRepository {
     return res.rows[0] ? toGame(res.rows[0]) : null;
   }
 
+  async league(start:Date,end:Date){
+    const {rows}=await this.pool.query<{player:string;wins:number;draws:number;games:number}>(
+      `SELECT side.player, count(*) FILTER (WHERE result=side.win)::int AS wins,
+              count(*) FILTER (WHERE result='1/2-1/2')::int AS draws,count(*)::int AS games
+       FROM games CROSS JOIN LATERAL (VALUES (white_id,'1-0'),(black_id,'0-1')) AS side(player,win)
+       WHERE rated AND white_id<>black_id AND result IN ('1-0','0-1','1/2-1/2')
+         AND ended_at >= $1 AND ended_at < $2
+       GROUP BY side.player
+       ORDER BY sum(CASE WHEN result=side.win THEN 3 WHEN result='1/2-1/2' THEN 1 ELSE 0 END) DESC,
+                wins DESC,side.player LIMIT 50`,[start,end]);
+    return rows;
+  }
+
   async recordForUser(userId: string, opponentId?: string) {
     const res = await this.pool.query<{wins:string;draws:string;losses:string}>(
       `SELECT
@@ -920,10 +933,7 @@ export class PgSeekAcceptor implements SeekAcceptor {
 
       await lockGameCreationPlayers(client, events);
       if(gameStart.inheritVacation){
-        const {rows}=await client.query<{user_id:string;until_ms:string}>(
-          'SELECT user_id,until_ms FROM daily_vacation_balance WHERE user_id IN ($1,$2) AND until_ms>$3',
-          [gameStart.whiteId,gameStart.blackId,gameStart.startedAt.getTime()]);
-        events=openingVacations(events,new Map(rows.map(row=>[row.user_id,Number(row.until_ms)])));
+        events=await inheritDailyWindow(client,events,gameStart.whiteId!,gameStart.blackId!,gameStart.startedAt.getTime());
       }
       // Only a creation that carries an adjudication takes the adjudication fence; the legacy path
       // keeps its exact statements, errors and return values.
@@ -1168,7 +1178,7 @@ export class PgTournamentsRepository implements TournamentsRepository {
 
   async list(limit: number): Promise<TournamentSummaryRow[]> {
     const res = await this.pool.query<TournamentDbRow>(
-      `SELECT id, name, format, state, participant_count
+      `SELECT id, name, format, state, participant_count, snapshot->'config'->'timeControl'->>'kind'='daily' AS daily
        FROM tournaments ORDER BY created_at DESC LIMIT $1`,
       [limit]
     );
@@ -1177,6 +1187,7 @@ export class PgTournamentsRepository implements TournamentsRepository {
       name: r.name,
       format: r.format,
       state: r.state,
+      ...(r.daily?{daily:true}:{}),
       participantCount: r.participant_count,
     }));
   }

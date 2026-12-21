@@ -420,6 +420,22 @@ export class InMemoryGamesRepository implements GamesRepository {
     return this.byId.get(id) ?? null;
   }
 
+  async league(start:Date,end:Date){
+    const table=new Map<string,{player:string;wins:number;draws:number;games:number}>();
+    for(const g of this.byId.values()){
+      if(!g.rated||!g.whiteId||!g.blackId||g.whiteId===g.blackId||!g.endedAt||g.endedAt<start||g.endedAt>=end||
+        !g.result||!['1-0','0-1','1/2-1/2'].includes(g.result))continue;
+      for(const player of [g.whiteId,g.blackId]){
+        const row=table.get(player)??{player,wins:0,draws:0,games:0};
+        row.games++;
+        if(g.result==='1/2-1/2')row.draws++;
+        else if(g.result===(player===g.whiteId?'1-0':'0-1'))row.wins++;
+        table.set(player,row);
+      }
+    }
+    return [...table.values()].sort((a,b)=>3*(b.wins-a.wins)+b.draws-a.draws||b.wins-a.wins||a.player.localeCompare(b.player)).slice(0,50);
+  }
+
   async recordForUser(userId: string, opponentId?: string) {
     const totals={wins:0,draws:0,losses:0};
     for(const g of await this.recentForUser(userId,this.byId.size,undefined,opponentId)){
@@ -815,6 +831,7 @@ export class InMemoryTournamentsRepository implements TournamentsRepository {
         name: snap.config.name,
         format: snap.config.format,
         state: snap.state,
+        ...(snap.config.timeControl.kind==='daily'?{daily:true}:{}),
         participantCount: snap.participants.length
       });
       if (summaries.length >= limit) break;

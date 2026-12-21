@@ -54,3 +54,17 @@ test('detail page for a load failure shows the error region', async ({ page }) =
   const errorEl = page.locator('#tournament-error');
   await expect(errorEl).not.toBeEmpty({ timeout: 15_000 });
 });
+
+test('weekly league browses past seasons and returns to the current week',async({page})=>{
+  await page.goto('/tournaments');
+  const range=page.locator('#league-range');
+  await expect(range).toBeVisible();
+  const current=await range.innerText();
+  await expect(page.locator('#league-next')).toBeDisabled();
+  await page.click('#league-previous');
+  await expect(range).toBeVisible();
+  await expect(range).not.toHaveText(current);
+  await page.click('#league-next');
+  await expect(range).toHaveText(current);
+  await expect(page.locator('#daily-host summary')).toHaveCount(0);
+});

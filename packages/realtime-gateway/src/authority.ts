@@ -455,7 +455,7 @@ export class GameAuthority {
    * `GameCreated` event is persisted before the game is registered; creation is
    * not a broadcast (joiners receive the full state instead).
    */
-  async createGame(params: Omit<CreateGameParams, 'at'> & { at?: number }): Promise<StateView> {
+  async createGame(params: Omit<CreateGameParams, 'at'> & { at?: number },dailyPairing=false): Promise<StateView> {
     const slot = this.slotFor(params.gameId);
     if (slot.stalled) {
       this.failUnavailable(params.gameId);
@@ -517,7 +517,15 @@ export class GameAuthority {
         // Persist first: an append against a fresh id fails if the game already
         // exists in the durable log, so the store is the single source of truth for
         // uniqueness across restarts.
-        const appendP = invokeSafely(() => this.store.append(params.gameId, -1, events, controller.signal));
+        const appendP = invokeSafely(async()=>{
+          if(dailyPairing && params.timeControl.kind==='daily' && this.store.appendDailyPairing){
+            const opening=await this.store.appendDailyPairing(params.gameId,events,controller.signal);
+            events=opening.events;
+            game=Game.fromEvents(events);
+            return opening.seq;
+          }
+          return this.store.append(params.gameId,-1,events,controller.signal);
+        });
         let persistedSeq: number;
         const pendingBroadcasts: BroadcastLogEntry[] = [];
         try {

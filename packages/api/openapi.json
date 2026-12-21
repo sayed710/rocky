@@ -5079,6 +5079,60 @@
         }
       }
     },
+    "/v1/league": {
+      "get": {
+        "summary": "Weekly rated human game standings, Monday UTC, top 50",
+        "tags": [
+          "tournaments"
+        ],
+        "operationId": "get_v1_league",
+        "responses": {
+          "200": {
+            "description": "Weekly standings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeagueSeason"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid week",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "ago",
+            "in": "query",
+            "required": false,
+            "description": "Weeks before current season",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 12
+            }
+          }
+        ]
+      }
+    },
     "/v1/tournaments": {
       "post": {
         "summary": "Create a tournament",
@@ -15236,6 +15290,56 @@
           }
         }
       },
+      "LeagueSeason": {
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "standings"
+        ],
+        "properties": {
+          "start": {
+            "type": "integer"
+          },
+          "end": {
+            "type": "integer"
+          },
+          "standings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "rank",
+                "handle",
+                "wins",
+                "draws",
+                "games",
+                "points"
+              ],
+              "properties": {
+                "rank": {
+                  "type": "integer"
+                },
+                "handle": {
+                  "type": "string"
+                },
+                "wins": {
+                  "type": "integer"
+                },
+                "draws": {
+                  "type": "integer"
+                },
+                "games": {
+                  "type": "integer"
+                },
+                "points": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      },
       "VacationBalance": {
         "type": "object",
         "required": [
@@ -15757,6 +15861,24 @@
           "roundsGenerated"
         ],
         "properties": {
+          "players": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "handle"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "handle": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -15918,6 +16040,9 @@
               "running",
               "finished"
             ]
+          },
+          "daily": {
+            "type": "boolean"
           },
           "participantCount": {
             "type": "integer"

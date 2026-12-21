@@ -436,6 +436,7 @@ export interface TournamentSummary {
   readonly name: string;
   readonly format: TournamentFormat;
   readonly state: TournamentState;
+  readonly daily?:boolean;
   readonly participantCount: number;
 }
 
@@ -452,6 +453,7 @@ export interface ArenaTournamentDetail {
 }
 
 export interface SwissOrRoundRobinTournamentDetail {
+  readonly players?:readonly SocialPlayer[];
   readonly id: string;
   readonly name: string;
   readonly format: 'swiss' | 'round_robin';

@@ -20,6 +20,7 @@ export class DurableGameLauncher implements GameLauncher {
     private readonly clock: Clock,
     /** The tournament no-show deadline recorded on every game this launches (ADR-0148). */
     private readonly noShowAfterMs: number = DEFAULT_NO_SHOW_DEADLINES.tournamentMs,
+    private readonly inheritVacations=false,
   ) {}
 
   roundAttemptForGame(input: LaunchInput, gameId: string): number | undefined {
@@ -128,15 +129,20 @@ export class DurableGameLauncher implements GameLauncher {
       players: { white: input.white, black: input.black },
       rated: true,
       at: this.clock.now(),
-      // Readiness, first-move clock start and the tournament no-show deadline (ADR-0148).
-      source: 'tournament',
-      noShowAfterMs: this.noShowAfterMs,
+      // Daily players need never be online together. Start White's day at pairing.
+      ...((input.timeControl as TimeControl).kind==='daily'?{}:{
+        source:'tournament' as const,noShowAfterMs:this.noShowAfterMs
+      }),
       ...(variant === 'chess960' ? { chess960StartId: launchChess960StartId(input) } : {}),
     });
 
     try {
       signal?.throwIfAborted();
-      await this.events.append(gameId, -1, events, signal);
+      if(this.inheritVacations && (input.timeControl as TimeControl).kind==='daily' && this.events.appendDailyPairing){
+        await this.events.appendDailyPairing(gameId,events,signal);
+      }else{
+        await this.events.append(gameId, -1, events, signal);
+      }
     } catch (error) {
       signal?.throwIfAborted();
       // A concurrent replica may have won the deterministic-id race. Only

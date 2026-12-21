@@ -49,6 +49,8 @@ export interface LoggedEvent {
  *  - return events in ascending `seq` order from {@link load}.
  */
 export interface EventLog {
+  /** Explicit opt-in. Returns the actual committed opening including any pauses. */
+  appendDailyPairing?(gameId:string,opening:readonly GameEvent[],signal?:AbortSignal):Promise<{events:GameEvent[];seq:number}>;
   /**
    * Append `events` after `expectedSeq` (the caller's last known head; `-1` for a
    * brand-new game). Returns the new head seq. Rejects if the head has moved.

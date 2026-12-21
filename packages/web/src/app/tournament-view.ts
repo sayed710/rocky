@@ -75,7 +75,7 @@ export function renderTournamentList(
       doc,
       'span',
       { class: 'count' },
-      `${formatFormat(item.format, i18n)} · ${formatState(item.state, i18n)} · ${playersCountStr}`,
+      `${item.daily?i18n.t('timeControl.daily')+' · ':''}${formatFormat(item.format, i18n)} · ${formatState(item.state, i18n)} · ${playersCountStr}`,
     );
 
     const row = el(
