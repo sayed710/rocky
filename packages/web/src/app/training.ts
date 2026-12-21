@@ -932,7 +932,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
       ['daily',t('لغز اليوم','Daily puzzle'),dailyCaption(day)],
       ['lessons',t('دروس تفاعلية','Guided lessons'),t('من الافتتاح للمات','First moves to mate')],
       ['tactics',t('مات في نقلتين','Mate in two'),t('٦ ألغاز','6 puzzles')],
-      ['bank',t('مكتبة الألغاز','Puzzle library'),t('٢٠٬٠٠٠ لغز','20,000 puzzles')],
+      ['bank',t('مكتبة الألغاز','Puzzle library'),''],
       ['three',t('تحدّي السرعة','Sprint'),t('٣ دقائق','3 minutes')],
       ['five',t('تحدّي التركيز','Focus'),t('٥ دقائق','5 minutes')],
       ['survival',t('تدريب مفتوح','Survival'),t('٣ أخطاء','3 mistakes')],
@@ -952,7 +952,8 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
         b.replaceChildren(header,preview(pos),footer);
         featured.append(b);
       }else{
-        b.append(el('small',detail));grid.append(b);
+        if(detail)b.append(el('small',detail));
+        grid.append(b);
       }
     }
     if(combinations.some(([fen])=>read('missed').split(',').includes(fen))){
@@ -983,7 +984,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     layout.append(featured,rail);
     hub!.append(layout);
     if(catalog){
-      catalog.replaceChildren(button(t('مكتبة الألغاز · ٢٠٬٠٠٠','Puzzle library · 20,000'),()=>void library()),
+      catalog.replaceChildren(button(t('مكتبة الألغاز','Puzzle library'),()=>void library()),
         button(t('دروس تفاعلية','Guided lessons')+' · '+lessons.length,()=>practice('lessons',t('دروس تفاعلية','Guided lessons'))));
       for(const [start,end,title] of [
         [0,8,t('أساسيات الشطرنج','Essentials')],[8,28,t('خطط الافتتاح','Opening plans')],
