@@ -400,10 +400,7 @@ body:has(#blindfold-game[aria-pressed=true]) #board :is(.cb-legal,.cb-capture)::
 #review-guide.rg-playing .rg-scores{display:none}
 #review-guide.rg-playing>details{display:none}
 #game-review:has(.rg-playing) #game-review-summary{order:4}
-#game-review:has(.rg-playing) #game-review-moves{order:1;max-height:clamp(155px,28vh,320px)}
-#game-review:has(.rg-playing) #game-review-return-final{order:2}
-#game-review:has(.rg-playing) .rg-coach{order:-2}
-#game-review:has(.rg-playing) .rg-tools{order:-1}
+#game-review:has(.rg-playing) #game-review-moves{max-height:clamp(155px,28vh,320px)}
 #game-review-moves .game-review-move{display:flex;justify-content:flex-start;gap:8px;align-items:center}
 #game-review-moves .game-review-move:before{content:attr(data-grade);display:grid;place-items:center;width:24px;height:24px;flex:none;border-radius:50%;direction:ltr;background:var(--verdict);color:#111;font:bold 13px system-ui}
 #game-review-moves .game-review-move strong{margin-inline-start:auto;white-space:normal;overflow-wrap:anywhere}
