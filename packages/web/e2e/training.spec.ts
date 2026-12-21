@@ -267,6 +267,7 @@ test('library filter, hint, solution, retry and unaided completion survive reloa
   await page.goto('/');
   const panel=page.locator('#training-panel');
   const library=page.locator('[data-practice=bank]');
+  await expect(library).toHaveAccessibleName('Puzzle library');
   await library.click();
   await expect(panel).toContainText('Puzzles in set · 20000');
   await panel.getByLabel('Level').selectOption('2');
