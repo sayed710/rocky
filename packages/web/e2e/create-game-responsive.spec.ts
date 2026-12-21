@@ -84,6 +84,7 @@ test('Morphy quick times open the real form without posting before confirmation'
   await openCreateGame(page);
   await openSettings(page);
   await page.locator('#locale-select').selectOption('ar');
+  await page.keyboard.press('Escape');
   for (const time of ['3+2', '5+3', '10+0', '15+10']) {
     await page.locator('#create-game-form .cg-cancel').click();
     await page.locator(`#quick-play button[value="${time}"] b`).click();

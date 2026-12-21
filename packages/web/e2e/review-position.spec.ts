@@ -232,6 +232,7 @@ for (const locale of ['en', 'ar'] as const) {
       await expect(status).toHaveText('جارٍ مراجعة e4. أفضل نقلة: e2e4.');
       await expect(page.locator('[data-square="e2"] .cb-piece')).toHaveCount(1);
       await expect(page.locator('#locale-select')).toBeFocused();
+      await page.keyboard.press('Escape');
 
       await returnFinal.focus();
       await expect(returnFinal).toBeFocused();
@@ -251,6 +252,7 @@ for (const locale of ['en', 'ar'] as const) {
       await expect(status).toHaveText('Checkmate — White wins (1-0)');
       await expect(returnFinal).toBeHidden();
       await expect(page.locator('#locale-select')).toBeFocused();
+      await page.keyboard.press('Escape');
     } else {
       await returnFinal.focus();
       await expect(returnFinal).toBeFocused();

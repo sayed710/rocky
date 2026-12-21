@@ -333,7 +333,7 @@ export const enMessages = {
   "shell.carved": "Wood",
   "shell.facet": "Facet",
   "shell.bronze": "Bronze",
-  "shell.boardStudio": "Board & pieces",
+  "shell.boardStudio": "Board and pieces",
   "shell.liveSample": "Live preview",
   "shell.localStyle": "Changes apply immediately on this device.",
   "shell.walnut": "Walnut",
