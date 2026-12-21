@@ -308,7 +308,17 @@ test('library filter, hint, solution, retry and unaided completion survive reloa
     const uci=moves[i]!;
     if(uci.length===5)await panel.getByLabel('Promotion').selectOption(uci.slice(4));
     for(const sq of [uci.slice(0,2),uci.slice(2,4)])await panel.locator('[data-square='+sq+']').click();
-    if(i===0)await expect(panel).toContainText('✓ Correct, keep going');
+    if(i===0){
+      await expect(panel).toContainText('✓ Correct, keep going');
+      await openSettings(tab);
+      await tab.selectOption('#locale-select','ar');
+      await tab.keyboard.press('Escape');
+      await expect(panel).toContainText('✓ صح، كمّل');
+      await expect(panel).toContainText('#'+id);
+      await openSettings(tab);
+      await tab.selectOption('#locale-select','en');
+      await tab.keyboard.press('Escape');
+    }
   }
   await expect(panel.locator('.puzzle-count')).toHaveText('Puzzles played · 1');
   await expect(panel).toContainText('Checkmate');
