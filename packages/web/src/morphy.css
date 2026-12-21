@@ -229,3 +229,123 @@ body:has(#blindfold-game[aria-pressed=true]) #board :is(.cb-legal,.cb-capture)::
 #league-table th,#league-table td{padding:.55rem .25rem;text-align:start;border-bottom:1px solid color-mix(in srgb,currentColor 18%,transparent)}
 #league-table tbody tr:first-child{font-weight:bold;background:var(--panel-strong)}
 @media(max-width:540px){#league-table{font-size:.78rem}#league-season{padding:.6rem}}
+
+/* The lobby leads with a game, then three positions and a compact tool list. */
+.topbar{padding-block:11px;gap:10px 16px}
+.topbar .nav{gap:clamp(12px,1.05vw,20px)}
+.topbar .nav a{white-space:nowrap}
+.topbar :is(#auth-logout,#auth-status){font-size:.8rem}
+#lobby{width:min(100%,1340px);padding-block:clamp(16px,2.2vw,32px)}
+#lobby .morphy-intro{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);margin:0;padding:0 3% 22px;gap:6%}
+.morphy-players{max-height:clamp(245px,23vw,326px);object-fit:contain}
+#lobby .lobby-title{font-size:clamp(2.1rem,3.3vw,3.4rem);margin:0}
+#lobby .lobby-subtitle{margin:4px 0 16px}
+#lobby #quick-play button{background:var(--panel-strong);padding:9px 0;border-color:transparent;cursor:pointer}
+#lobby #quick-play button:hover{border-color:var(--brand)}
+#lobby #quick-play small{margin:0}
+#lobby #create-seek{min-height:46px}
+#training-hub{border:0;margin:0;padding:22px 0 28px}
+#training-hub h2,.home-seeks h2{margin:0 0 14px;font-size:1.26rem}
+.home-studio,.home-featured{display:grid;gap:clamp(12px,1.35vw,22px);min-width:0}
+.home-studio{grid-template-columns:minmax(0,3.2fr) minmax(225px,1fr)}
+.home-featured{grid-template-columns:repeat(3,minmax(0,1fr));align-content:start}
+.home-exercise,.home-tools{color:var(--fg);background:var(--panel-strong);border:1px solid var(--line);border-radius:16px;padding:clamp(10px,1vw,16px);min-width:0}
+.home-exercise{font:inherit;display:grid;grid-template-rows:auto auto minmax(34px,auto);align-items:center;align-content:start;gap:12px;cursor:pointer;text-align:start;transition:border-color .15s}
+.home-exercise:is(:focus-visible,:hover){border-color:var(--brand)}
+.home-caption,.home-play{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.home-caption strong{font-size:1.03rem}
+.home-caption small{color:var(--muted);font-size:.78rem}
+.home-position{display:grid;width:100%;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);aspect-ratio:1;border-radius:7px;overflow:hidden}
+.home-square{background:#f4e6c9;position:relative}
+.home-square.dark{background:#946c53}
+.home-position .cb-piece{pointer-events:none;background-size:94%}
+.home-play{min-height:34px;box-sizing:border-box;font-weight:700;font-size:.89rem}
+.home-play span:last-child{font:1.3rem/1 sans-serif;color:var(--brand)}
+.home-exercise:first-child .home-play{background:var(--fg);color:var(--bg);border-radius:7px;padding:7px 12px}
+.home-exercise:first-child .home-play span:last-child{color:inherit}
+.home-tools h3{font-size:1rem;margin:0 0 6px;color:var(--brand)}
+.home-tools .practice-menu{display:flex;flex-direction:column;gap:0}
+.home-tools .practice-menu .button{border:none;border-top:1px solid var(--line);border-radius:0;background:transparent;color:inherit;min-height:37px;flex-direction:row;align-items:center;justify-content:space-between;gap:5px;padding:7px 0;font-size:.85rem}
+.home-tools .practice-menu .button:hover{color:var(--brand)}
+.home-tools .practice-menu small{font-size:.74rem}
+.home-seeks{border-top:1px solid var(--line);padding-block:20px}
+.home-seeks .empty{padding:14px}
+#lobby:not([hidden]):has(.seek-row){display:flex;flex-direction:column}
+#lobby:not([hidden]):has(.seek-row) #training-hub{order:2}
+@media(max-width:1050px){
+  .home-studio{grid-template-columns:minmax(0,1fr)}
+  .home-tools .practice-menu{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:24px}
+}
+@media(max-width:800px){
+  #lobby .morphy-intro{padding-inline:0;gap:4px}
+  .morphy-players{max-height:162px}
+  #lobby .lobby-subtitle{font-size:.84rem;margin:0 0 12px}
+  .home-caption{align-items:start;flex-direction:column;min-height:52px}
+  .home-tools .practice-menu{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:610px){
+  .home-featured{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .home-exercise:first-child{grid-column:1/-1;padding:14px}
+  .home-exercise:first-child .home-caption{min-height:0;flex-direction:row;align-items:center}
+  .home-tools .practice-menu{grid-template-columns:1fr}
+  .home-play{font-size:.82rem}
+  .home-caption strong{font-size:.94rem}
+}
+/* Keep the review and engine results next to the board. */
+#game-main .sidebar :is(#analysis,#game-review){border-radius:14px;border:1px solid var(--line);background:var(--panel-strong);padding:14px;min-width:0}
+#game-main .analysis-title{font-size:1rem;font-weight:750;margin-block:0 10px}
+#analysis .analysis-controls{gap:8px}
+#analysis .analysis-controls :is(button,select){min-height:39px;border-radius:8px}
+#analysis-results .panel-row{background:var(--bg);padding:10px;border-radius:8px}
+#analysis-results .analysis-eval{font-weight:800;color:var(--brand)}
+#analysis-results .analysis-moves{white-space:normal;overflow-wrap:anywhere;line-height:1.7}
+#game-main:has(#review-guide:not([hidden])) .sidebar{display:flex;flex-direction:column;gap:12px}
+#game-main:has(#review-guide:not([hidden])) .sidebar>*{flex:none}
+#game-main:has(#review-guide:not([hidden])) #game-review{order:-5;margin:0;display:flex;flex-direction:column;gap:8px}
+#game-review:has(#review-guide:not([hidden])) :is(#game-review-run,label,#game-review-note){order:5}
+#game-review #review-total{margin:0}
+#game-review .rg-scores{gap:10px}
+#game-review .rg-scores>div{background:var(--bg);padding:12px;border:1px solid var(--line)}
+#game-review .rg-scores strong{font-size:1.65rem;letter-spacing:-.04em}
+.rg-scores>div small:first-child:before{content:'';display:inline-block;inline-size:.72rem;block-size:.72rem;margin-inline-end:6px;border-radius:50%;background:#fff3dc;border:1px solid #967b64}
+.rg-scores .rg-black small:first-child:before{background:#161713}
+#review-guide .rg-graph{height:100px;border:1px solid var(--line)}
+#review-guide .rg-coach{border-color:var(--brand);background:var(--bg);padding:12px;line-height:1.5}
+.rg-balance{display:flex;align-items:center;gap:10px}
+.rg-meter{height:10px;flex:1;border-radius:10px;background:linear-gradient(to right,#fff2d9 var(--share),#24201c var(--share));border:1px solid #99867a}
+#review-guide .rg-nav .button{border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:8px}
+#review-guide .rg-nav .button:disabled{opacity:.5}
+#game-review-summary .game-review-stat{background:var(--bg);padding:9px 12px}
+#game-review-moves .game-review-move{border-radius:8px}
+@media(min-width:860px){
+  body.route-game #game-main{width:min(100%,1450px);box-sizing:border-box;max-width:1450px;grid-template-columns:minmax(320px,1fr) clamp(320px,35vw,510px);gap:24px;padding-inline:clamp(14px,2vw,32px)}
+  #game-main .sidebar{scrollbar-width:thin;scrollbar-color:var(--line) transparent;padding-inline:5px}
+}
+
+.home-seeks #seek-list{max-height:25rem;overflow:auto}
+.home-exercise:focus-visible{outline:3px solid var(--brand);outline-offset:3px}
+#analysis-results .row-main{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:baseline}
+#analysis-results .analysis-eval{padding:.2rem .5rem;border-radius:6px;background:var(--panel-strong);text-align:center}
+#analysis-results .panel-row:first-child{border-inline-start:3px solid var(--brand)}
+#analysis-results .analysis-moves{font-variant-numeric:tabular-nums}
+#game-review .game-review-stat strong{color:var(--fg);font-variant-numeric:tabular-nums}
+#game-review .game-review-stat{border-inline-start:4px solid var(--review-excellent)}
+#game-review .game-review-best{border-inline-start-color:var(--sel)}
+#game-review :is(.game-review-mistake,.game-review-inaccuracy){border-inline-start-color:var(--brand)}
+#game-review :is(.game-review-blunder,.game-review-missed_win){border-inline-start-color:var(--ember)}
+#game-review .game-review-brilliant{border-inline-start-color:var(--review-brilliant)}
+#game-review .rg-scores strong{text-align:center}
+#game-review .rg-scores small{text-align:center}
+@media(max-width:670px){
+  .topbar{gap:6px 10px;justify-content:center}
+  .topbar #auth-status{max-width:50%;margin-inline-end:0}
+  .topbar .nav{flex-wrap:wrap;justify-content:center;column-gap:16px;row-gap:2px;overflow:visible;font-size:.8rem}
+  .topbar .nav a{padding:5px 0}
+  .topbar :is(#open-settings,#player-tools,#auth-logout,#flip,#focus-game){min-height:34px;padding:4px 9px;font-size:.8rem}
+  .topbar:has(#auth-logout:not([hidden])) #auth-status{flex-basis:46%}
+  .topbar:has(#auth-logout:not([hidden])) .brand{margin-inline-end:auto}
+  .topbar .nav-search{max-width:100%}
+  #lobby .morphy-players{max-height:124px}
+  #lobby .lobby-title{font-size:1.9rem}
+  #lobby #quick-play small{font-size:.75rem}
+}

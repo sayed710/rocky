@@ -372,3 +372,23 @@ test('practice loads a main line, supports navigation and plays legal moves in b
     await page.keyboard.press('Escape');
   }
 });
+
+test('home training previews open their own playable positions without horizontal overflow',async({page})=>{
+  await page.goto('/');
+  for(const width of [390,1440]){
+    await page.setViewportSize({width,height:880});
+    await expect(page.locator('.home-position')).toHaveCount(3);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+  }
+  for(const mode of ['daily','tactics','lessons']){
+    const card=page.locator('[data-practice='+mode+']');
+    const board=card.locator('.home-square');
+    await expect(board).toHaveCount(64);
+    const pieces=await board.evaluateAll(cells=>cells.map(c=>c.firstElementChild?.className??''));
+    await card.click();
+    const opened=page.locator('#training-panel .practice-board .practice-cell');
+    await expect(opened).toHaveCount(64);
+    expect(await opened.evaluateAll(cells=>cells.map(c=>c.querySelector('.cb-piece')?.className??''))).toEqual(pieces);
+    await page.keyboard.press('Escape');
+  }
+});
