@@ -13,7 +13,7 @@ export function playedPosition(move:GameReviewMove){
 }
 export function moveAudio(){
   let context:AudioContext|undefined;
-  function play(san:string){
+  function play(san:string,grade:string){
     try{
       const ctx=context??=new AudioContext();
       if(ctx.state==='suspended')void ctx.resume().catch(()=>{});
@@ -27,7 +27,10 @@ export function moveAudio(){
         gain.gain.exponentialRampToValueAtTime(.0001,at+duration);
         osc.connect(gain).connect(ctx.destination);osc.start(at);osc.stop(at+duration);
       };
-      tap(san.includes('x')?240:390,0,.09);tap(920,0,.025);
+      if(grade==='brilliant'){
+        tap(660,0,.16);tap(880,.075,.17);tap(1320,.145,.2);return;
+      }
+      tap(san.includes('x')?240:390,0,.053);tap(920,0,.025);
       if(san.includes('x')||san.startsWith('O-O'))tap(310,.07,.09);
       if(/[+#]$/.test(san))tap(790,.12,.22);
     }catch{ /* Audio is optional. */ }

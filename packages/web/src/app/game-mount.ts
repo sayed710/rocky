@@ -1774,7 +1774,9 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
           board.setTurn(false);
           if (move.move.length >= 4) board.setLastMove(move.move.slice(0, 2), move.move.slice(2, 4));
           if(guideEl){
-            board.view.setReviewSuggestion(showingPlayed && move.assessment.bestMove===move.move?null:move.assessment.bestMove);
+            const reply=move.classification==='brilliant' && move.assessment.bestLine[0]===move.move
+              ? move.assessment.bestLine[1]??null : null;
+            board.view.setReviewSuggestion(showingPlayed && move.assessment.bestMove===move.move?reply:move.assessment.bestMove);
             if(showingPlayed)board.view.showVerdict(move.move,annotation.symbol,tones[annotation.tone]??'#888',move.san.startsWith('O-O'),whiteScore(move));
           }
           if (statusEl) {

@@ -228,7 +228,7 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
     const m=moves[index];
     balance.hidden=!m;
     if(m){
-      if(emit && played && sound.getAttribute('aria-pressed')==='true')sounds.play(m.san);
+      if(emit && played && sound.getAttribute('aria-pressed')==='true')sounds.play(m.san,m.classification);
       const before=played?m.assessment.after:m.assessment.before;
       const score='result' in before?0:(white(m)?1:-1)*before.evalValue;
       const scale=played?whiteScore(m):m.assessment.before.evalKind==='mate'?Math.sign(score):Math.tanh(score/400);

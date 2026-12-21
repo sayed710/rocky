@@ -377,8 +377,11 @@ body:has(#blindfold-game[aria-pressed=true]) #board :is(.cb-legal,.cb-capture)::
   box-shadow:0 1px 4px #0005;border:1px solid #fffa
 }
 @media(prefers-reduced-motion:no-preference){
-  .review-badge{animation:review-arrive 150ms 135ms backwards}
-  @keyframes review-arrive{from{transform:scale(.5);opacity:0}}
+  .review-badge{animation:review-arrive 650ms 100ms backwards}
+  @keyframes review-arrive{
+    from{transform:translate(-85%,85%) scale(.55);opacity:0}
+    24%,64%{transform:translate(-85%,85%) scale(1.35);opacity:1}
+  }
 }
 #game-review .rg-tools:not([hidden]){display:flex;gap:8px}
 .rg-tools button:first-child{flex:1}
