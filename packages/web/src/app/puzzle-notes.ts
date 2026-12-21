@@ -28,9 +28,11 @@ const ideas: Record<typeof motifs[number][0], [string,string]> = {
   rookEndgame:['قارن بين نشاط الرخ وحماية البيادق. الكش من بعيد ممكن يكسب وقت مهم.','Balance rook activity against pawn defense. Checks from a distance can gain vital time.'],
   pawnEndgame:['عدّ النقلات لحد الترقية، وراجع المقابلة ومربعات دخول الملك.','Count moves to promotion and check the opposition and king entry squares.'],
 };
-export function puzzleNote(tags:string,arabic:boolean){
+export function puzzleNote(tags:string,arabic:boolean,topic?:string){
   const names=tags.split(' ');
-  const motif=motifs.find(([key])=>names.includes(key));
+  const motif=motifs.find(([key])=>key===topic) ??
+    motifs.find(([key])=>names.includes(key)&&key!=='endgame') ??
+    motifs.find(([key])=>names.includes(key));
   if(!motif)return '';
   return motif[arabic?1:2]+' · '+ideas[motif[0]][arabic?0:1];
 }

@@ -102,7 +102,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     if(!owner){
       const now=today();
       const chosen=day!==undefined&&day<=now&&day>now-365?day:now;
-      practice('daily',dailyLabel(),undefined,undefined,{day:chosen,now,days:localDays()});return;
+      practice('daily',dailyLabel(),{calendar:{day:chosen,now,days:localDays()}});return;
     }
     open(dailyLabel());
     const token=generation;
@@ -113,7 +113,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
       const days:Progress=new Map(data.days.map(entry=>[entry.day,entry.onTime]));
       verifiedDay=days.get(data.today)?data.today:undefined;
       const chosen=day!==undefined&&day<=data.today&&day>data.today-365?day:data.today;
-      practice('daily',dailyLabel(),undefined,undefined,{day:chosen,now:data.today,days});
+      practice('daily',dailyLabel(),{calendar:{day:chosen,now:data.today,days}});
     }catch{
       if(token!==generation)return;
       message.textContent=syncError();
@@ -249,11 +249,13 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
       const label=entry.kind==='combo'?t('مات في نقلتين','Mate in two'):t('مات في نقلة','Mate in one');
       const date=new Date(entry.at).toLocaleString(i18n.locale,{dateStyle:'short',timeStyle:'short'});
       row.append(el('span',[date,label,result].join(' · ')),
-        button(t('أعد المحاولة','Retry'),()=>practice('replay',label,undefined,entry)));
+        button(t('أعد المحاولة','Retry'),()=>practice('replay',label,{replay:entry})));
       dialog!.append(row);
     }
   }
   const catalog=doc.getElementById('training-catalog');
+  // Keep data in reading order inside Arabic paragraphs.
+  const ltr=(value:string)=>i18n.locale==='ar'?'\u2066'+value+'\u2069':value;
   async function library(){
     const label=t('مكتبة الألغاز','Puzzle library');
     open(label);
@@ -281,14 +283,14 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     };
     const level=filter(t('المستوى','Level'),[
       ['','كل المستويات','All levels'],['1','مبتدئ · أقل من 1100','Beginner · under 1100'],
-      ['2','متوسط · 1100–1499','Intermediate · 1100–1499'],['3','متقدم · 1500–1899','Advanced · 1500–1899'],
+      ['2','متوسط · \u20661100–1499\u2069','Intermediate · 1100–1499'],['3','متقدم · \u20661500–1899\u2069','Advanced · 1500–1899'],
       ['4','خبير · 1900 فأعلى','Expert · 1900+']]);
     const theme=filter(t('الموضوع','Theme'),[['','مختلط','Mixed'],...motifs]);
     const review=el('input');review.type='checkbox';
     const reviewLabel=el('label',t('راجع أخطائي','Practice my mistakes'));reviewLabel.prepend(review);
     filters.append(reviewLabel);
     const count=el('p');count.setAttribute('role','status');
-    const start=button(t('ابدأ التدريب','Start practice'),()=>practice('bank',label,undefined,undefined,undefined,queue));
+    const start=button(t('ابدأ التدريب','Start practice'),()=>practice('bank',label,{bank:queue,topic:theme.value}));
     let queue:Puzzle[]=[];
     const refresh=()=>{
       queue=puzzleQueue(rows,level.value,theme.value,review.checked,solved,missed);
@@ -301,15 +303,19 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     level.value=last[0]??'';theme.value=last[1]??'';
     const source=el('a','Lichess · CC0');source.href='https://database.lichess.org/#puzzles';
     source.target='_blank';source.rel='noopener noreferrer';
-    loading.textContent=t('حلّيت من غير مساعدة · ','Solved unaided · ')+solved.size+' / '+rows.length+
+    loading.textContent=t('حلّيت من غير مساعدة · ','Solved unaided · ')+ltr(solved.size+' / '+rows.length)+
        t(' · للمراجعة ',' · To review ')+missed.size;
     start.addEventListener('click',()=>save('bankFilters',[level.value,theme.value].join(',')));
     const info=el('p',t('التقدم محفوظ في المتصفح ده. تقييم الألغاز من ','Progress is local to this browser. Puzzle ratings from '));
     info.append(source);
     dialog!.append(filters,count,start,info);refresh();
   }
-  function practice(mode:string,label:string,reviewLine?:Position[],replay?:Attempt,
-    calendar?:{day:number;now:number;days:Progress},bank?:Puzzle[],lessonStart?:number){
+  function practice(mode:string,label:string,options:{
+    reviewLine?:Position[]|undefined; replay?:Attempt|undefined;
+    calendar?:{day:number;now:number;days:Progress};
+    bank?:Puzzle[]; lessonStart?:number; topic?:string;
+  }={}){
+    const {reviewLine,replay,calendar,bank,lessonStart,topic}=options;
     open(label);
     const free=mode==='board',coordinates=mode==='coordinates',daily=mode==='daily';
     const tactics=mode==='tactics'||mode==='retry'||replay?.kind==='combo';
@@ -416,7 +422,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     const scoreline=()=>{
       if(bank){
         const [id,,,rating]=bank[round]!;
-        summary.textContent='#'+id+' · '+t('التقييم ','Rating ')+rating+' · '+(round+1)+' / '+bank.length;
+        summary.textContent=ltr('#'+id)+' · '+t('التقييم ','Rating ')+rating+' · '+ltr((round+1)+' / '+bank.length);
         return;
       }
       if(free)return;
@@ -471,7 +477,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
             ended=true;
             if(!assisted)markPuzzle(true);
             feedback.textContent='✓ '+(mate?t('كش مات','Checkmate'):t('حل صحيح','Solved'))+
-              (assisted?t(' بمساعدة',' with help'):'')+' · '+solutionText(puzzle);
+              (assisted?t(' بمساعدة',' with help'):'')+' · '+ltr(solutionText(puzzle));
           }else{
             const reply=answer[index]!;
             line.push(after.play(reply));index++;
@@ -580,7 +586,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
         hint.hidden=ended;
         reveal.hidden=ended;
         explanation.hidden=solutionNav.hidden=!ended;
-        explanation.textContent=ended?puzzleNote(bank[round]![4],i18n.locale==='ar'):'';
+        explanation.textContent=ended?puzzleNote(bank[round]![4],i18n.locale==='ar',topic):'';
         backPly.disabled=index===0;
         forwardPly.disabled=index>=line.length-1;
         promotion.hidden=ended||!pos().legalMoves().some(m=>pos().toUci(m).length===5);
@@ -650,7 +656,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
       markPuzzle(false);ended=true;selected='';
       line=[Position.fromFen(bank[round]![1])];index=0;
       for(const uci of bank[round]![2])line.push(line.at(-1)!.play(uci));
-      feedback.textContent=solutionText(bank[round]!);draw();
+      feedback.textContent=ltr(solutionText(bank[round]!));draw();
     });
     if(bank){
       hint.onclick=()=>{
@@ -874,7 +880,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
       dialog!.close();
       if(mode==='retry'&&!missed.size){render();return;}
       if(calendar){void openDaily(calendar.day);return;}
-      practice(mode,label,reviewLine,replay);
+      practice(mode,label,{reviewLine,replay});
     }));
     next();
     if(duration)timer=setInterval(scoreline,250);
@@ -950,7 +956,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
             const s=pos.play(m).status();
             return s.over&&s.reason==='checkmate';
           });
-          if(mate)practice('board',t('كش مات في نقلة','Mate in one'),[pos,pos.play(mate)]);
+          if(mate)practice('board',t('كش مات في نقلة','Mate in one'),{reviewLine:[pos,pos.play(mate)]});
         });
       });
       race.dataset.practice='race';grid.append(race);
@@ -971,7 +977,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
         const section=lessons.slice(start,end);
         const unfinished=section.findIndex(l=>!complete.has(lessonId(l)));
         const done=section.filter(l=>complete.has(lessonId(l))).length;
-        const item=button(title,()=>practice('lessons',t('دروس تفاعلية','Guided lessons'),undefined,undefined,undefined,undefined,start+Math.max(0,unfinished)));
+        const item=button(title,()=>practice('lessons',t('دروس تفاعلية','Guided lessons'),{lessonStart:start+Math.max(0,unfinished)}));
         item.append(el('small',done+' / '+section.length));catalog.append(item);
       }
     }
@@ -1007,7 +1013,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
         if(!move)break;
         line.push(current.play(move));
       }
-      if(line.length>1)practice('board',t('تدرّب على نقلة المحرّك','Practice the engine line'),line);
+      if(line.length>1)practice('board',t('تدرّب على نقلة المحرّك','Practice the engine line'),{reviewLine:line});
     },
     session(p:Player){
       if(player?.userId!==p?.userId){
