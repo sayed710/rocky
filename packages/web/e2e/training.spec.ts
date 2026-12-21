@@ -218,8 +218,14 @@ test('wood and piece swatches update the full board and persist on puzzles',asyn
   const panel=page.locator('#site-settings');
   await expect(panel.locator('.settings-square')).toHaveCount(64);
   await expect(panel.locator('.settings-piece')).toHaveCount(32);
-  await expect(panel.locator('#board-samples button')).toHaveCount(15);
-  await expect(panel.locator('#pieces-samples button')).toHaveCount(5);
+  await expect(panel.locator('#board-samples button')).toHaveCount(30);
+  await expect(panel.locator('#pieces-samples button')).toHaveCount(10);
+  for (const name of ['cairo','bubble','pixel','spire','regal']) {
+    await panel.locator('[data-sample='+name+']').click();
+    await expect(panel.locator('.cb-p-wn')).toHaveCSS('background-image',new RegExp('/'+name+'/wN.svg'));
+  }
+  await panel.locator('[data-sample=ebony]').click();
+  await expect(panel.locator('.settings-square.dark').first()).toHaveCSS('background-color','rgb(81, 57, 54)');
   await panel.locator('[data-sample=oak]').click();
   await panel.locator('[data-sample=classic]').click();
   await panel.locator('#wood-kit').click();
@@ -241,6 +247,7 @@ test('board choices survive navigation when storage is blocked',async({page})=>{
   });
   await page.goto('/');
   await openSettings(page);
+  await expect(page.locator('#settings-pieces')).toHaveValue('carved');
   await page.selectOption('#settings-board','sage');
   await page.selectOption('#settings-pieces','modern');
   await page.keyboard.press('Escape');
