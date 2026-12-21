@@ -7,6 +7,7 @@
  * contains no application logic.
  */
 import { bootstrap, createLifecycle } from './app/index.js';
+import { bindHeaderMenus } from './app/header-menus.js';
 import { buildSearchUrl, parseSearchMode } from './app/search-results.js';
 
 if (typeof document !== 'undefined') {
@@ -26,6 +27,11 @@ if (typeof document !== 'undefined') {
   // Bound once on document — survives bootstrap re-runs (which replace the
   // section contents but not these top-level listeners).
 
+  bindHeaderMenus(path => {
+    history.pushState(null, '', path);
+    run();
+    window.scrollTo(0,0);
+  });
   // SPA nav links (prevent full page reloads, re-run bootstrap for new route).
   document.addEventListener('click', (e) => {
     const target = e.target;
