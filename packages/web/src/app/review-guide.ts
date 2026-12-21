@@ -1,3 +1,4 @@
+import { mentorTip } from './mentor.js';
 import { Position } from '@chess-platform/core';
 import { moveAudio, tones } from './replay.js';
 import type { GameReviewMove, GameReviewResponse } from '../api/models.js';
@@ -95,6 +96,15 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
   scrub.setAttribute('aria-label',t('Explore evaluations','تصفّح تقييم النقلات'));
   graph.append(plot,scrub);
   const title=el('strong'),detail=el('div'),evaluation=el('small');
+  const mentor=el('div','','mentor-tip');
+  const options=doc.getElementById('mentor-options');
+  const refreshMentor=()=>{
+    const m=moves[current];
+    if(m && review.variant==='standard')mentorTip(mentor,m,bestLine(m,review.variant),ar);
+    else{mentor.replaceChildren();mentor.hidden=true;}
+    detail.hidden=options?.dataset.coach==='nour' && !!m && !mentor.hidden && !!mentor.querySelector('button');
+  };
+  options?.addEventListener('change',refreshMentor);
   const coach=el('div','','rg-coach');coach.setAttribute('aria-live','polite');
   const insight=el('details'),reason=el('p'),variation=el('div');
   variation.dir='ltr';
@@ -146,7 +156,7 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
     }
     const m=moves[current]!;
     const narration=[white(m)?t('White','الأبيض'):t('Black','الأسود'),m.san,
-      label(gameReviewAnnotation(m.classification).label),detail.textContent,reason.textContent];
+      label(gameReviewAnnotation(m.classification).label),detail.hidden?'':detail.textContent,mentor.querySelector('span')?.textContent,reason.textContent];
     const utterance=new win.SpeechSynthesisUtterance(narration.join('. ').replace(/[\u2066-\u2069]/g,''));
     utterance.voice=voice;
     utterance.lang=voice.lang;
@@ -221,6 +231,7 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
     silence();
     audio.hidden=index<0||!speech||!win?.SpeechSynthesisUtterance;
     current=index;
+    refreshMentor();
     if(!advancing||index===last)stop();
     first.disabled=previous.disabled=index<=0;
     next.disabled=end.disabled=index===last;
@@ -282,7 +293,11 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
     jump(current+(e.key==='ArrowRight'?1:-1));
   };
   root.addEventListener('keydown',navigate);
-  root.replaceChildren(scores,graph,balance,coach,start,bar,tools,key,explanation);
+  root.replaceChildren(scores,graph,balance,coach,mentor,start,bar,tools,key,explanation);
   root.hidden=false;select(-1);
-  return {select,get played(){return played;},dispose(){sounds.close();root.classList.remove('rg-playing');root.removeEventListener('keydown',navigate);silence();stop();root.replaceChildren();root.hidden=true;}};
+  return {select,get played(){return played;},dispose(){
+    options?.removeEventListener('change',refreshMentor);
+    sounds.close();root.classList.remove('rg-playing');root.removeEventListener('keydown',navigate);
+    silence();stop();root.replaceChildren();root.hidden=true;
+  }};
 }

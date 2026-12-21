@@ -114,6 +114,22 @@ for (const locale of ['en', 'ar'] as const) {
     await expect(soundToggle).toHaveAttribute('aria-pressed','true');
     await guide.locator('.rg-nav button').last().click();
     await expect(page.locator('[data-square=a6] .review-badge')).toHaveText('?');
+    const tip=guide.locator('.mentor-tip');
+    await expect(tip).toContainText('e5');
+    for(const mentor of ['omar','off','nour','lyra']){
+      await page.click('#open-settings');
+      if(!await page.locator('#mentor-options').isVisible())await page.click('#mentor-settings summary');
+      await page.click('#mentor-options button[value='+mentor+']');
+      await page.keyboard.press('Escape');
+      if(mentor==='off')await expect(tip).toBeHidden();
+      else await expect(tip.locator('img')).toHaveAttribute('src','/morphy/'+mentor+'.svg');
+      if(mentor==='nour'){
+        await tip.getByText('a6',{exact:true}).click();
+        await expect(tip).toContainText(locale==='ar'?'جرّب':'Try again');
+        await tip.getByText('e5',{exact:true}).click();
+        await expect(tip).toContainText('✓');
+      }
+    }
     await expect(page.locator('.review-suggestion')).toHaveCount(0);
     await page.locator('#flip').click();
     await expect(page.locator('[data-square=a6] .review-badge')).toBeVisible();

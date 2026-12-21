@@ -1,5 +1,6 @@
 import { mountSeasons } from './seasons.js';
 import { mountPlayerTools } from './player-tools.js';
+import { mentorSettings } from './mentor.js';
 import { boardStudio } from './board-studio.js';
 import { mountTraining } from './training.js';
 /**
@@ -255,6 +256,7 @@ export function bootstrap(
   const offBoard = boardPreference('board', 'walnut');
   const offPieces = boardPreference('pieces', 'carved');
   const offStudio = boardStudio(doc);
+  const offMentor = mentorSettings(doc,()=>app.i18n.locale==='ar');
   const themeButtonEl = doc.getElementById('settings-theme') ?? doc.getElementById('theme-toggle');
   const theme = new ThemeToggle({
     callbacks: {
@@ -410,6 +412,7 @@ export function bootstrap(
       content?.removeEventListener('focusin',dismissSettings);
       settingsPanel?.removeEventListener('toggle',refreshBalance);
       offStudio();
+      offMentor();
       offBoard();
       offPieces();
       themeButtonEl?.removeEventListener('click', changeTheme);

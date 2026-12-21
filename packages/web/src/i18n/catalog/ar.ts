@@ -326,6 +326,7 @@ export const arMessages = {
   "shell.boardStudio": "الرقعة والقطع",
   "shell.liveSample": "معاينة مباشرة",
   "shell.localStyle": "تظهر التغييرات فورًا على هذا الجهاز.",
+  "shell.mentors": "مدرب المراجعة",
   "shell.walnut": "خشب",
   "shell.woodKit": "طبّق الطقم الخشبي",
   "shell.sage": "أخضر",

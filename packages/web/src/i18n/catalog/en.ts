@@ -356,6 +356,7 @@ export const enMessages = {
   "shell.boardStudio": "Board and pieces",
   "shell.liveSample": "Live preview",
   "shell.localStyle": "Changes apply immediately on this device.",
+  "shell.mentors": "Review coach",
   "shell.walnut": "Wood",
   "shell.woodKit": "Use wood set",
   "shell.sage": "Sage",
