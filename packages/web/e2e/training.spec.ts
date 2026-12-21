@@ -212,6 +212,23 @@ test('board and piece settings preview immediately, persist and apply to trainin
   await expect(page.locator('#settings-board')).toHaveValue('ocean');
 });
 
+test('board choices survive navigation when storage is blocked',async({page})=>{
+  await page.addInitScript(()=>{
+    Object.defineProperty(window,'localStorage',{get(){throw new DOMException('Blocked','SecurityError');}});
+  });
+  await page.goto('/');
+  await openSettings(page);
+  await page.selectOption('#settings-board','sage');
+  await page.selectOption('#settings-pieces','modern');
+  await page.keyboard.press('Escape');
+  await page.click('nav [data-route=courses]');
+  await expect(page).toHaveURL(/\/courses$/);
+  await page.click('nav [data-route=lobby]');
+  await openSettings(page);
+  await expect(page.locator('#settings-board')).toHaveValue('sage');
+  await expect(page.locator('#settings-pieces')).toHaveValue('modern');
+});
+
 test('appearance is changed from settings and survives reload',async({page})=>{
   await page.goto('/');
   await openSettings(page);

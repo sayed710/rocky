@@ -237,7 +237,10 @@ export function bootstrap(
     const select = doc.getElementById('settings-' + id) as HTMLSelectElement | null;
     if (!select) return () => {};
     const key = 'morphy.' + id;
-    try { select.value = preferenceStorage?.getItem(key) ?? fallback; } catch { /* Use markup default. */ }
+    // Navigation keeps the same controls. They also hold the current choice if storage is blocked.
+    if (!deps?.inAppNavigation) {
+      try { select.value = preferenceStorage?.getItem(key) ?? fallback; } catch { /* Use markup default. */ }
+    }
     if (!select.value) select.value = fallback;
     const apply = () => doc.documentElement.setAttribute('data-' + id, select.value);
     const change = () => {
