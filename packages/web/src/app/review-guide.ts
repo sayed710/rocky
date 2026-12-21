@@ -72,7 +72,7 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
   const meter=el('div','','rg-meter');
   meter.setAttribute('aria-hidden','true');
   const value=el('strong');
-  balance.append(meter,value);
+  balance.append(el('small',t('White','الأبيض')),meter,value);
   const graph=el('div','','rg-graph');graph.dir='ltr';
   const svg=(tag:string,attrs:Record<string,string>)=>{
     const n=doc.createElementNS('http://www.w3.org/2000/svg',tag);
@@ -283,7 +283,7 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
     reason.textContent=assessment+(best&&hint?' \u2066'+best+'\u2069 '+hint+'.':'');
     variation.textContent=line.length>1?line.join('  →  '):'';
     const side=white(m)?t('White','الأبيض'):t('Black','الأسود');
-    evaluation.textContent=side+' · \u2066'+before.evalLabel+' → '+(after.kind==='terminal'?after.result:after.evalLabel)+'\u2069'+
+    evaluation.textContent=t('For ','من منظور ')+side+' · \u2066'+before.evalLabel+' → '+(after.kind==='terminal'?after.result:after.evalLabel)+'\u2069'+
       ' · \u2066'+(index+1)+' / '+moves.length+'\u2069';
   }
   const navigate=(e:KeyboardEvent)=>{
