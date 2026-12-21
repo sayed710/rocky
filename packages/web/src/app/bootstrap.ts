@@ -1,5 +1,6 @@
 import { mountSeasons } from './seasons.js';
 import { mountPlayerTools } from './player-tools.js';
+import { boardStudio } from './board-studio.js';
 import { mountTraining } from './training.js';
 /**
  * DOM entry for the composition root: build the application graph, mount the
@@ -253,6 +254,7 @@ export function bootstrap(
   }
   const offBoard = boardPreference('board', 'walnut');
   const offPieces = boardPreference('pieces', 'classic');
+  const offStudio = boardStudio(doc);
   const themeButtonEl = doc.getElementById('settings-theme') ?? doc.getElementById('theme-toggle');
   const theme = new ThemeToggle({
     callbacks: {
@@ -397,6 +399,7 @@ export function bootstrap(
       training.dispose();
       seasons?.dispose();
       unsubThemeLocale();
+      offStudio();
       offBoard();
       offPieces();
       themeButtonEl?.removeEventListener('click', changeTheme);

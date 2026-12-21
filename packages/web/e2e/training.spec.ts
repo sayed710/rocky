@@ -212,6 +212,25 @@ test('board and piece settings preview immediately, persist and apply to trainin
   await expect(page.locator('#settings-board')).toHaveValue('ocean');
 });
 
+test('wood and piece swatches update the full board and persist on puzzles',async({page})=>{
+  await page.goto('/');
+  await openSettings(page);
+  const panel=page.locator('#site-settings');
+  await expect(panel.locator('.settings-square')).toHaveCount(64);
+  await expect(panel.locator('.settings-piece')).toHaveCount(32);
+  await expect(panel.locator('#board-samples button')).toHaveCount(15);
+  await expect(panel.locator('#pieces-samples button')).toHaveCount(5);
+  await panel.locator('[data-sample=oak]').click();
+  await panel.locator('[data-sample=carved]').click();
+  await page.selectOption('#locale-select','ar');
+  await expect(panel.locator('[data-sample=oak]')).toHaveAttribute('aria-pressed','true');
+  await expect(panel.locator('#settings-board')).toHaveCSS('padding-inline-end','40px');
+  await expect(panel.locator('#settings-board')).toHaveCSS('background-position',/^14px/);
+  await page.goto('/puzzles');
+  await expect(page.locator('.practice-cell').first()).toHaveCSS('background-image',/grain/);
+  await expect(page.locator('.practice-cell .cb-p-wk')).toHaveCSS('background-image',/carved/);
+});
+
 test('board choices survive navigation when storage is blocked',async({page})=>{
   await page.addInitScript(()=>{
     Object.defineProperty(window,'localStorage',{get(){throw new DOMException('Blocked','SecurityError');}});

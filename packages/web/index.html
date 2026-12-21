@@ -46,6 +46,7 @@
           <h2 id="settings-heading" data-i18n="shell.settings">Settings</h2>
           <button type="button" class="button" popovertarget="site-settings" popovertargetaction="hide" data-i18n-aria-label="common.close" aria-label="Close">×</button>
         </div>
+        <div class="studio-interface">
         <label class="locale-control" for="locale-select">
         <span data-i18n="shell.language">Language</span>
         <select id="locale-select" name="locale">
@@ -54,6 +55,10 @@
         </select>
         </label>
         <button type="button" class="button" id="settings-theme"></button>
+        </div>
+        <div class="studio-body">
+          <section class="studio-options">
+            <h3 data-i18n="shell.boardStudio">Board &amp; pieces</h3>
         <label class="board-option">
           <span data-i18n="shell.board">Board theme</span>
           <select id="settings-board">
@@ -62,28 +67,36 @@
             <option value="ocean" data-i18n="shell.ocean">Ocean</option>
             <option value="slate" data-i18n="shell.slate">Slate</option>
             <option value="rose" data-i18n="shell.rose">Rose</option>
+            <option value="oak" data-i18n="shell.oak">Oak</option>
+            <option value="maple" data-i18n="shell.maple">Maple</option>
+            <option value="mahogany" data-i18n="shell.mahogany">Mahogany</option>
+            <option value="jade" data-i18n="shell.jade">Jade</option>
+            <option value="sand" data-i18n="shell.sand">Sand</option>
+            <option value="ink" data-i18n="shell.ink">Ink</option>
+            <option value="lavender" data-i18n="shell.lavender">Lavender</option>
+            <option value="clay" data-i18n="shell.clay">Clay</option>
+            <option value="pearl" data-i18n="shell.pearl">Pearl</option>
+            <option value="mint" data-i18n="shell.mint">Mint</option>
           </select>
         </label>
+        <div class="studio-grid" id="board-samples"></div>
         <label class="board-option">
           <span data-i18n="shell.pieces">Piece style</span>
           <select id="settings-pieces">
             <option value="classic" data-i18n="shell.classic">Classic</option>
             <option value="modern" data-i18n="shell.modern">Modern</option>
+            <option value="carved" data-i18n="shell.carved">Wood</option>
+            <option value="facet" data-i18n="shell.facet">Facet</option>
+            <option value="bronze" data-i18n="shell.bronze">Bronze</option>
           </select>
         </label>
-        <div class="settings-preview" aria-hidden="true">
-          <span class="settings-square"><span class="settings-piece cb-p-br"></span></span>
-          <span class="settings-square dark"><span class="settings-piece cb-p-bn"></span></span>
-          <span class="settings-square"><span class="settings-piece cb-p-bb"></span></span>
-          <span class="settings-square dark"><span class="settings-piece cb-p-bq"></span></span>
-          <span class="settings-square"><span class="settings-piece cb-p-bk"></span></span>
-          <span class="settings-square dark"><span class="settings-piece cb-p-bp"></span></span>
-          <span class="settings-square dark"><span class="settings-piece cb-p-wr"></span></span>
-          <span class="settings-square"><span class="settings-piece cb-p-wn"></span></span>
-          <span class="settings-square dark"><span class="settings-piece cb-p-wb"></span></span>
-          <span class="settings-square"><span class="settings-piece cb-p-wq"></span></span>
-          <span class="settings-square dark"><span class="settings-piece cb-p-wk"></span></span>
-          <span class="settings-square"><span class="settings-piece cb-p-wp"></span></span>
+            <div class="studio-grid" id="pieces-samples"></div>
+          </section>
+          <section class="studio-preview">
+            <h3 data-i18n="shell.liveSample">Live preview</h3>
+            <div class="settings-preview" id="board-preview" aria-hidden="true"></div>
+            <p data-i18n="shell.localStyle">Changes apply immediately on this device.</p>
+          </section>
         </div>
         <details id="account-vacation" hidden>
           <summary data-i18n="game.away.title">Daily vacation</summary>
