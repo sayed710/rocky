@@ -213,7 +213,7 @@ export function bootstrap(
   const activeResetToken = showPasswordReset ? captureAndStripToken('/password-reset') : null;
   const activeVerificationToken = showEmailVerify ? captureAndStripToken('/email-verify') : null;
   // Complete route surfaces of their own: the sign-in form would sit above the page's content.
-  const hideAuthSection = showPasswordReset || showEmailVerify || route.name === 'not-found'
+  const hideAuthSection = route.name === 'puzzles' || showPasswordReset || showEmailVerify || route.name === 'not-found'
     || route.name === 'public-document';
 
   const config = deps?.config ?? resolveConfig();
@@ -548,6 +548,10 @@ export function bootstrap(
   training.session(auth.currentSession);
 
   applyRouteSurface(doc, route);
+  if (route.name === 'puzzles') {
+    training.puzzles();
+    return createBootstrapped(app, auth, theme, shellLocalization, {});
+  }
 
   // The not-found page is a complete route surface. Keep the global shell controllers alive, but
   // do not fall through to the legacy standalone-board fallback hidden inside #game-main.

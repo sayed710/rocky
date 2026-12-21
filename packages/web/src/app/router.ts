@@ -33,6 +33,7 @@ function isPublicDocumentId(segment: string): segment is PublicDocumentId {
 
 export type Route =
   | { readonly name: 'lobby' }
+  | { readonly name: 'puzzles' }
   | { readonly name: 'game'; readonly gameId: string }
   | { readonly name: 'profile'; readonly handle: string | null }
   | { readonly name: 'leaderboard' }
@@ -61,6 +62,7 @@ export type Route =
 export function parseRoute(pathname: string): Route {
   const [pathOnly] = pathname.split('?');
   const segments = (pathOnly ?? '').split('/').filter(Boolean);
+  if (segments.length === 1 && segments[0] === 'puzzles') return { name: 'puzzles' };
   if (segments.length === 0) return { name: 'lobby' };
   if (segments[0] === 'game') {
     return segments.length === 2
@@ -153,6 +155,7 @@ function decodeSegment(segment: string): string {
 /** Serialize a route back to a URL pathname. */
 export function routeToPath(route: Route): string {
   switch (route.name) {
+    case 'puzzles': return '/puzzles';
     case 'lobby':
       return '/';
     case 'game':
