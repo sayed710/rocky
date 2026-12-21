@@ -222,7 +222,12 @@ test('wood and piece swatches update the full board and persist on puzzles',asyn
   await expect(panel.locator('#pieces-samples button')).toHaveCount(10);
   for (const name of ['cairo','bubble','pixel','spire','regal']) {
     await panel.locator('[data-sample='+name+']').click();
-    await expect(panel.locator('.cb-p-wn')).toHaveCSS('background-image',new RegExp('/'+name+'/wN.svg'));
+    await expect(panel.locator('.cb-p-wn').first()).toHaveCSS('background-image',new RegExp('/'+name+'/wN.svg'));
+    for (const side of ['w','b']) {
+      const svg = await page.request.get('/piece/'+name+'/'+side+'N.svg');
+      expect(svg.ok()).toBeTruthy();
+      expect(await svg.text()).not.toMatch(/(?:fill|stroke)="[0-9a-f]{6}"/i);
+    }
   }
   await panel.locator('[data-sample=ebony]').click();
   await expect(panel.locator('.settings-square.dark').first()).toHaveCSS('background-color','rgb(81, 57, 54)');
