@@ -265,10 +265,16 @@ test('guided lessons retain keyboard focus and completed exercises',async({page}
 
 test('library filter, hint, solution, retry and unaided completion survive reload',async({page})=>{
   await page.goto('/');
-  const panel=page.locator('#training-panel');
   const library=page.locator('[data-practice=bank]');
   await expect(library).toHaveAccessibleName('Puzzle library');
+  const opened=page.context().waitForEvent('page');
   await library.click();
+  const tab=await opened;
+  await expect(tab).toHaveURL(/\/puzzles$/);
+  const panel=tab.locator('#puzzle-page');
+  await expect(panel.locator('.practice-cell')).toHaveCount(64);
+  await expect(panel.locator('.puzzle-count')).toHaveText('Puzzles played · 0');
+  await panel.getByText('Change filters').click();
   await expect(panel).toContainText('Puzzles in set · 20000');
   await panel.getByLabel('Level').selectOption('2');
   await expect(panel).toContainText('Puzzles in set · 5000');
@@ -278,23 +284,43 @@ test('library filter, hint, solution, retry and unaided completion survive reloa
   await panel.getByText('Hint',{exact:true}).click();
   await panel.getByText('Show solution').click();
   await expect(panel).toContainText('Puzzle complete');
+  await expect(panel.locator('.puzzle-count')).toHaveText('Puzzles played · 0');
   await expect(panel.locator('.bank-note')).not.toBeEmpty();
   await expect(panel.getByText('Previous move',{exact:true})).toBeDisabled();
   await panel.getByText('Next move',{exact:true}).click();
   await panel.getByText('Previous move',{exact:true}).click();
-  await page.reload();
-  await library.click();
+  await tab.reload();
+  await panel.getByText('Change filters').click();
   await panel.getByLabel('Practice my mistakes').check();
   await expect(panel).toContainText('Puzzles in set · 1');
   await panel.getByText('Start practice').click();
   await expect(panel).toContainText('#'+id);
   const data=await (await page.request.get('/training-v1.json')).json() as [string,string,string[]][];
-  const moves=data.find(row=>row[0]===id)![2];
+  const [,fen,moves]=data.find(row=>row[0]===id)!;
+  const position=Position.fromFen(fen);
+  const wrong=position.legalMoves().map(m=>position.toUci(m)).find(u=>u.length===4&&u!==moves[0]);
+  if(wrong){
+    for(const sq of [wrong.slice(0,2),wrong.slice(2)])await panel.locator('[data-square='+sq+']').click();
+    await expect(panel).toContainText('✗ Wrong move');
+    await panel.getByText('Restart',{exact:true}).click();
+  }
   for(let i=0;i<moves.length;i+=2){
     const uci=moves[i]!;
     if(uci.length===5)await panel.getByLabel('Promotion').selectOption(uci.slice(4));
     for(const sq of [uci.slice(0,2),uci.slice(2,4)])await panel.locator('[data-square='+sq+']').click();
+    if(i===0){
+      await expect(panel).toContainText('✓ Correct, keep going');
+      await openSettings(tab);
+      await tab.selectOption('#locale-select','ar');
+      await tab.keyboard.press('Escape');
+      await expect(panel).toContainText('✓ صح، كمّل');
+      await expect(panel).toContainText('#'+id);
+      await openSettings(tab);
+      await tab.selectOption('#locale-select','en');
+      await tab.keyboard.press('Escape');
+    }
   }
+  await expect(panel.locator('.puzzle-count')).toHaveText('Puzzles played · 1');
   await expect(panel).toContainText('Checkmate');
   await panel.getByText('Change filters').click();
   await expect(panel).toContainText('Solved unaided · 1 / 20000 · To review 0');
@@ -313,19 +339,21 @@ test('restart keeps the lesson and new puzzle attempts count even without storag
   await panel.getByText('Restart',{exact:true}).click();
   await expect(choice).toHaveValue(/^35 /);
   await page.keyboard.press('Escape');
-  await page.locator('#training-catalog button').first().click();
-  await panel.getByLabel('Theme').selectOption('mateIn1');
-  await panel.getByText('Start practice').click();
-  const id=(await panel.innerText()).match(/#([a-zA-Z0-9]{5})/)![1];
-  await panel.getByText('Hint',{exact:true}).click();
-  await panel.getByText('Restart',{exact:true}).click();
+  await page.goto('/puzzles');
+  const surface=page.locator('#puzzle-page');
+  await surface.getByText('Change filters').click();
+  await surface.getByLabel('Theme').selectOption('mateIn1');
+  await surface.getByText('Start practice').click();
+  const id=(await surface.innerText()).match(/#([a-zA-Z0-9]{5})/)![1];
+  await surface.getByText('Hint',{exact:true}).click();
+  await surface.getByText('Restart',{exact:true}).click();
   const data=await (await page.request.get('/training-v1.json')).json() as [string,string,string[]][];
   const move=data.find(row=>row[0]===id)![2][0]!;
-  if(move.length===5)await panel.getByLabel('Promotion').selectOption(move.slice(4));
-  for(const sq of [move.slice(0,2),move.slice(2,4)])await panel.locator('[data-square='+sq+']').click();
-  await panel.getByText('Change filters').click();
-  await expect(panel).toContainText('Device storage unavailable');
-  await expect(panel).toContainText('Solved unaided · 1 / 20000 · To review 0');
+  if(move.length===5)await surface.getByLabel('Promotion').selectOption(move.slice(4));
+  for(const sq of [move.slice(0,2),move.slice(2,4)])await surface.locator('[data-square='+sq+']').click();
+  await surface.getByText('Change filters').click();
+  await expect(surface).toContainText('Device storage unavailable');
+  await expect(surface).toContainText('Solved unaided · 1 / 20000 · To review 0');
 });
 
 test('save a line mid-game, restore the cursor and continuation, then delete it',async({page})=>{

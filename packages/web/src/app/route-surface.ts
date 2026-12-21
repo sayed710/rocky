@@ -3,6 +3,7 @@ import type { Route } from './router.js';
 // A new route must make an explicit visibility decision before TypeScript will compile it.
 const ROUTE_SURFACE_IDS: Readonly<Record<Route['name'], string | null>> = {
   lobby: 'lobby',
+  puzzles: 'puzzle-page',
   game: 'game-main',
   profile: 'profile',
   leaderboard: 'leaderboard',

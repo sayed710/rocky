@@ -5,6 +5,7 @@ import type { Route } from '../src/app/router.js';
 
 const SURFACE_IDS = [
   'lobby',
+  'puzzle-page',
   'game-main',
   'endgames',
   'profile',
@@ -37,6 +38,7 @@ interface RouteCase {
 
 const ROUTE_CASES: Readonly<Record<Route['name'], RouteCase>> = {
   lobby: { route: { name: 'lobby' }, activeSurfaceId: 'lobby' },
+  puzzles: { route: { name: 'puzzles' }, activeSurfaceId: 'puzzle-page' },
   game: { route: { name: 'game', gameId: 'g1' }, activeSurfaceId: 'game-main' },
   profile: { route: { name: 'profile', handle: null }, activeSurfaceId: 'profile' },
   leaderboard: { route: { name: 'leaderboard' }, activeSurfaceId: 'leaderboard' },

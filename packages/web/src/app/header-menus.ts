@@ -62,6 +62,10 @@ export function bindHeaderMenus(navigate: (path: string) => void) {
     panel?.replaceChildren();
   };
   function activate(path: string, target?: string) {
+    if (target === '[data-practice=bank]') {
+      window.open('/puzzles','_blank','noopener');
+      return;
+    }
     if (path && (!target || location.pathname !== path)) navigate(path);
     if (!target) return;
     if (['registration','running','finished'].includes(target)) {
