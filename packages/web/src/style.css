@@ -2304,3 +2304,15 @@ a.game-row:focus-visible {
   direction: ltr;
   unicode-bidi: isolate;
 }
+:root[data-pieces=modern] .cb-p-wp { background-image: url(/piece/modern/wP.svg); }
+:root[data-pieces=modern] .cb-p-wk { background-image: url(/piece/modern/wK.svg); }
+:root[data-pieces=modern] .cb-p-wq { background-image: url(/piece/modern/wQ.svg); }
+:root[data-pieces=modern] .cb-p-wr { background-image: url(/piece/modern/wR.svg); }
+:root[data-pieces=modern] .cb-p-wb { background-image: url(/piece/modern/wB.svg); }
+:root[data-pieces=modern] .cb-p-wn { background-image: url(/piece/modern/wN.svg); }
+:root[data-pieces=modern] .cb-p-bp { background-image: url(/piece/modern/bP.svg); }
+:root[data-pieces=modern] .cb-p-bk { background-image: url(/piece/modern/bK.svg); }
+:root[data-pieces=modern] .cb-p-bq { background-image: url(/piece/modern/bQ.svg); }
+:root[data-pieces=modern] .cb-p-br { background-image: url(/piece/modern/bR.svg); }
+:root[data-pieces=modern] .cb-p-bb { background-image: url(/piece/modern/bB.svg); }
+:root[data-pieces=modern] .cb-p-bn { background-image: url(/piece/modern/bN.svg); }

@@ -188,6 +188,47 @@ test('vision drill alternates destinations, hides labels and keeps settings on r
   await expect(panel.getByLabel('Show coordinates')).not.toBeChecked();
 });
 
+test('board and piece settings preview immediately, persist and apply to training',async({page})=>{
+  await page.setViewportSize({width:360,height:630});
+  await page.goto('/');
+  await openSettings(page);
+  await page.selectOption('#locale-select','ar');
+  const panel=page.locator('#site-settings');
+  expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+  await page.selectOption('#settings-board','ocean');
+  await page.selectOption('#settings-pieces','modern');
+  await expect(panel.locator('.settings-square.dark').first()).toHaveCSS('background-color','rgb(96, 134, 166)');
+  await expect(panel.locator('.cb-p-wk')).toHaveCSS('background-image',/modern\/wK.svg/);
+  await panel.locator('.settings-title button').click();
+  await page.reload();
+  await expect(page.locator('.home-square.dark').first()).toHaveCSS('background-color','rgb(96, 134, 166)');
+  await page.locator('[data-practice=daily]').click();
+  await expect(page.locator('.practice-cell.dark').first()).toHaveCSS('background-color','rgb(96, 134, 166)');
+  await expect(page.locator('.practice-cell .cb-p-wk')).toHaveCSS('background-image',/modern\/wK.svg/);
+  await page.keyboard.press('Escape');
+  await openSettings(page);
+  await page.selectOption('#settings-pieces','classic');
+  await expect(panel.locator('.cb-p-bk')).toHaveCSS('background-image',/cburnett\/bK.svg/);
+  await expect(page.locator('#settings-board')).toHaveValue('ocean');
+});
+
+test('board choices survive navigation when storage is blocked',async({page})=>{
+  await page.addInitScript(()=>{
+    Object.defineProperty(window,'localStorage',{get(){throw new DOMException('Blocked','SecurityError');}});
+  });
+  await page.goto('/');
+  await openSettings(page);
+  await page.selectOption('#settings-board','sage');
+  await page.selectOption('#settings-pieces','modern');
+  await page.keyboard.press('Escape');
+  await page.click('nav [data-route=courses]');
+  await expect(page).toHaveURL(/\/courses$/);
+  await page.click('nav [data-route=lobby]');
+  await openSettings(page);
+  await expect(page.locator('#settings-board')).toHaveValue('sage');
+  await expect(page.locator('#settings-pieces')).toHaveValue('modern');
+});
+
 test('appearance is changed from settings and survives reload',async({page})=>{
   await page.goto('/');
   await openSettings(page);
