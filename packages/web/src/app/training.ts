@@ -771,12 +771,14 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     hub!.replaceChildren(el('h2',t('التدريب','Practice')));
     const featured=el('div','','home-featured');
     const day=today();
+    previewDay=day;
     const grid=el('div','','practice-menu');
     const complete=new Set(read('lessons').split(','));
     const lesson=lessons.find(l=>!complete.has(l[5]))??lessons[0]!;
-    const lessonPosition=lesson[4]==='start'?Position.initial():Position.fromFen(lesson[4]);
+    const [,,,,startPosition]=lesson;
+    const lessonPosition=startPosition==='start'?Position.initial():Position.fromFen(startPosition);
     for(const [mode,label,detail] of [
-      ['daily',t('لغز اليوم','Daily puzzle'),(player?verifiedDay:Number(read('day')))===today()?'✓':t('مات في نقلة','Mate in one')],
+      ['daily',t('لغز اليوم','Daily puzzle'),(player?verifiedDay:Number(read('day')))===day?'✓':t('مات في نقلة','Mate in one')],
       ['lessons',t('دروس تفاعلية','Guided lessons'),t('من الافتتاح للمات','First moves to mate')],
       ['tactics',t('مات في نقلتين','Mate in two'),t('٦ ألغاز','6 puzzles')],
       ['three',t('تحدّي السرعة','Sprint'),t('٣ دقائق','3 minutes')],
