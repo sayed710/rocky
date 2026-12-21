@@ -1727,8 +1727,10 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         const row = doc.createElement('button');
         row.type = 'button';
         const annotation = gameReviewAnnotation(move.classification);
-        row.style.setProperty('--verdict',tones[annotation.tone]??'#999');
-        row.dataset.grade=annotation.symbol;
+        if(guideEl){
+          row.style.setProperty('--verdict',tones[annotation.tone]??'#999');
+          row.dataset.grade=annotation.symbol;
+        }
         row.className = `panel-row game-review-move game-review-${annotation.tone}`;
         const moveLabel = doc.createElement('span');
         moveLabel.textContent = reviewedBoth
