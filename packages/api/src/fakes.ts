@@ -64,11 +64,11 @@ export class InMemoryUsersRepository implements UsersRepository {
   }
   private readonly collections = new Map<string,{revision:number;items:unknown[]}>();
 
-  async readCollection(userId:string, kind:'stars'|'library') {
+  async readCollection(userId:string, kind:'stars'|'library'|'profile') {
     return structuredClone(this.collections.get(userId+'/'+kind) ?? {revision:0,items:[]});
   }
 
-  async saveCollection(userId:string, kind:'stars'|'library', revision:number, items:unknown[]) {
+  async saveCollection(userId:string, kind:'stars'|'library'|'profile', revision:number, items:unknown[]) {
     const key = userId+'/'+kind;
     if ((this.collections.get(key)?.revision ?? 0) !== revision) return false;
     this.collections.set(key,{revision:revision+1,items:structuredClone(items)});

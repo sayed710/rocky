@@ -1229,6 +1229,37 @@ export function buildRouter(deps: RouteDeps): Router {
     },
   );
 
+  router.get('/v1/users/:handle/card',doc({
+    summary:'Public player card',tags:['users'],params:[pathParam('handle','User handle')],
+    responses:{200:['PlayerCard','Current card'],404:['Error','No such user']}
+  }),PUBLIC,async ctx=>{
+    const user=await findUserByHandle(repos,ctx.params['handle']!);
+    const {revision,items}=await repos.users.readCollection(user.id,'profile');
+    return json(200,{name:'',bio:'',location:'',about:'',flair:'',photo:'',...(items[0] as object),revision},{'Cache-Control':'no-store'});
+  });
+  router.post('/v1/users/:handle/card',doc({
+    params:[pathParam('handle','User handle')],
+    summary:'Replace your public player card',tags:['users'],requestSchema:'PlayerCard',
+    responses:{200:['PlayerCard','Saved card'],409:['Error','Changed card']}
+  }),AUTHED,async ctx=>{
+    const {userId}=requireAuth(ctx);
+    const target=await findUserByHandle(repos,ctx.params['handle']!);
+    if(target.id!==userId)throw HttpError.forbidden('only the owner can edit this profile');
+    const body=strictObject(ctx.body,['name','location','bio','about','flair','photo','revision']);
+    const revision=optInt(body,'revision',{min:0,max:2147483646});
+    const field=(key:string,max:number)=>{
+      const value=body[key];
+      if(typeof value!=='string'||value.length>max||value.includes('\u0000'))throw HttpError.badRequest('invalid '+key);
+      return value.trim();
+    };
+    const card={name:field('name',60),location:field('location',60),bio:field('bio',50),
+      about:field('about',1200),flair:field('flair',1),photo:field('photo',102400)};
+    if(revision===undefined||!['','♞','♜','♛','♟','★'].includes(card.flair)||
+      (card.photo && (card.photo.length!==102400||/[^A-Za-z0-9+/]/.test(card.photo))))throw HttpError.badRequest('invalid player card');
+    if(!await repos.users.saveCollection(userId,'profile',revision,[card]))throw HttpError.conflict('profile changed');
+    return json(200,{...card,revision:revision+1},{'Cache-Control':'no-store'});
+  });
+
   router.get(
     '/v1/users/:handle',
     doc({
