@@ -1,4 +1,5 @@
 import { Position } from '@chess-platform/core';
+import { moveAudio, tones } from './replay.js';
 import type { GameReviewMove, GameReviewResponse } from '../api/models.js';
 import { gameReviewAnnotation } from './game-review-annotation.js';
 
@@ -84,7 +85,10 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
   plot.append(svg('polygon',{points:'0,80 0,'+y(0)+' '+points+' 300,'+y(last)+' 300,80',fill:'#f7e9ca'}),
     svg('path',{d:'M0 40 H300',stroke:'#978e7e','stroke-dasharray':'3 3'}),
     svg('polyline',{points,fill:'none',stroke:'#61bba0','stroke-width':'2'}));
-  for(const i of moments)plot.append(svg('circle',{cx:String(x(i)),cy:String(y(i)),r:'3.2',fill:'#ed723d',stroke:'#412418'}));
+  moves.forEach((m,i)=>{
+    if(['good','excellent'].includes(m.classification))return;
+    plot.append(svg('circle',{cx:String(x(i)),cy:String(y(i)),r:'3.2',fill:tones[m.classification]??'#aaa',stroke:'#412418'}));
+  });
   const marker=svg('path',{stroke:'#e29e36','stroke-width':'2.5'});
   plot.append(marker);
   const scrub=el('input');scrub.type='range';scrub.min='0';scrub.max=String(last);scrub.value='0';
@@ -159,7 +163,19 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
     speech.speak(utterance);
   }
   coach.append(audio,audioStatus);
-  const start=button(t('Start review','ابدأ المراجعة'),t('Start review','ابدأ المراجعة'),()=>jump(0));
+  let played=false;
+  const sounds=moveAudio();
+  const tools=el('div','','rg-tools');
+  const compare=button('','',()=>{played=!played;jump(current);});
+  const sound=button('♫',t('Move sounds','صوت النقلات'),()=>{
+    const enabled=sound.getAttribute('aria-pressed')!=='true';
+    sound.setAttribute('aria-pressed',String(enabled));
+    sound.textContent=enabled?'♫':'♫ ×';
+    if(!enabled)sounds.close();
+  });
+  sound.setAttribute('aria-pressed','true');
+  tools.append(compare,sound);
+  const start=button(t('Start review','ابدأ المراجعة'),t('Start review','ابدأ المراجعة'),()=>{played=review.variant==='standard';jump(0);});
   start.classList.add('primary');
   const key=button('',t('Next critical move','النقلة الحرجة التالية'),()=>jump(moments.find(i=>i>current)??moments[0]!));
   key.hidden=!moments.length;
@@ -191,7 +207,13 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
     const rect=graph.getBoundingClientRect();
     jump(Math.max(0,Math.min(last,Math.round(((e.clientX-rect.left)/rect.width*300-4)*last/292))));
   };
-  function select(index:number){
+  function select(index:number,afterMove=false,emit=false){
+    played=afterMove;
+    tools.hidden=index<0;
+    compare.hidden=review.variant!=='standard';
+    compare.textContent=compare.title=played?t('Before move','قبل النقلة'):t('Play this move','اعرض النقلة');
+    compare.setAttribute('aria-label',compare.title);
+    root.classList.toggle('rg-playing',played);
     silence();
     audio.hidden=index<0||!speech||!win?.SpeechSynthesisUtterance;
     current=index;
@@ -204,22 +226,22 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
     marker.setAttribute('d',index<0?'':('M'+x(index)+' 0 v80'));
     scrub.value=String(Math.max(index,0));
     const m=moves[index];
-    // The replay board shows the position BEFORE the selected move.
     balance.hidden=!m;
     if(m){
-      const before=m.assessment.before;
-      const score=(white(m)?1:-1)*before.evalValue;
-      const scale=before.evalKind==='mate'?Math.sign(score):Math.tanh(score/400);
+      if(emit && played && sound.getAttribute('aria-pressed')==='true')sounds.play(m.san);
+      const before=played?m.assessment.after:m.assessment.before;
+      const score='result' in before?0:(white(m)?1:-1)*before.evalValue;
+      const scale=played?whiteScore(m):m.assessment.before.evalKind==='mate'?Math.sign(score):Math.tanh(score/400);
       meter.style.setProperty('--share',String(50+scale*50)+'%');
-      value.textContent=before.evalKind==='mate'?(score<0?'−':'')+'M'+Math.abs(score):
+      value.textContent='result' in before?before.result:before.evalKind==='mate'?(score<0?'−':'')+'M'+Math.abs(score):
         (score>0?'+':'')+(score/100).toFixed(2);
-      balance.title=t('Position before the move · White’s perspective','قبل النقلة · من منظور الأبيض');
+      balance.title=played?t('After move · White’s perspective','بعد النقلة · من منظور الأبيض'):t('Position before the move · White’s perspective','قبل النقلة · من منظور الأبيض');
       value.setAttribute('aria-label',balance.title+' '+value.textContent);
     }
     insight.hidden=!m;
     if(!m){
       title.textContent=review.isPartial?t('Partial review','مراجعة جزئية'):t('Game overview','ملخص المباراة');
-      detail.textContent=moments.length?t('Explore the orange marks to revisit critical moves.','اختار العلامات البرتقالية لمراجعة النقلات الحرجة.'):t('No flagged mistakes in these moves.','مفيش أخطاء مسجّلة في النقلات دي.');
+      detail.textContent=moments.length?t('Select a point to explore a move.','اختار نقطة على المنحنى عشان تراجع النقلة.'):t('No flagged mistakes in these moves.','مفيش أخطاء مسجّلة في النقلات دي.');
       evaluation.textContent='';scrub.setAttribute('aria-valuetext',title.textContent);return;
     }
     const a=gameReviewAnnotation(m.classification);
@@ -256,7 +278,7 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
     jump(current+(e.key==='ArrowRight'?1:-1));
   };
   root.addEventListener('keydown',navigate);
-  root.replaceChildren(scores,graph,balance,coach,start,bar,key,explanation);
+  root.replaceChildren(scores,graph,balance,coach,start,bar,tools,key,explanation);
   root.hidden=false;select(-1);
-  return {select,dispose(){root.removeEventListener('keydown',navigate);silence();stop();root.replaceChildren();root.hidden=true;}};
+  return {select,get played(){return played;},dispose(){sounds.close();root.classList.remove('rg-playing');root.removeEventListener('keydown',navigate);silence();stop();root.replaceChildren();root.hidden=true;}};
 }
