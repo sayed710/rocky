@@ -373,6 +373,20 @@ test('practice loads a main line, supports navigation and plays legal moves in b
   }
 });
 
+test('daily preview respects guest completion from another tab across midnight',async({page})=>{
+  await page.clock.setFixedTime(new Date('2026-03-01T23:59:00Z'));
+  await page.goto('/');
+  const caption=page.locator('[data-practice=daily] small');
+  await expect(caption).toBeVisible();
+  const next=new Date('2026-03-02T00:01:00Z');
+  await page.clock.setFixedTime(next);
+  const other=await page.context().newPage();
+  await other.goto('/');
+  await other.evaluate(day=>localStorage.setItem('morphy.practice.guest.day',String(day)),Math.floor(next.getTime()/86400000));
+  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+  await expect(caption).toHaveText('✓');
+});
+
 test('home training previews open their own playable positions without horizontal overflow',async({page})=>{
   await page.goto('/');
   for(const width of [390,1440]){

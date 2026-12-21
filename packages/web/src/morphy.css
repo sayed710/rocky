@@ -270,8 +270,6 @@ body:has(#blindfold-game[aria-pressed=true]) #board :is(.cb-legal,.cb-capture)::
 .home-tools .practice-menu small{font-size:.74rem}
 .home-seeks{border-top:1px solid var(--line);padding-block:20px}
 .home-seeks .empty{padding:14px}
-#lobby:not([hidden]):has(.seek-row){display:flex;flex-direction:column}
-#lobby:not([hidden]):has(.seek-row) #training-hub{order:2}
 @media(max-width:1050px){
   .home-studio{grid-template-columns:minmax(0,1fr)}
   .home-tools .practice-menu{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:24px}

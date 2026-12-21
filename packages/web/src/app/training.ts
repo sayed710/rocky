@@ -767,6 +767,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     }
     return board;
   }
+  const dailyCaption=(day:number)=>(player?verifiedDay:Number(read('day')))===day?'✓':t('مات في نقلة','Mate in one');
   function render(){
     hub!.replaceChildren(el('h2',t('التدريب','Practice')));
     const featured=el('div','','home-featured');
@@ -778,7 +779,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     const [,,,,startPosition]=lesson;
     const lessonPosition=startPosition==='start'?Position.initial():Position.fromFen(startPosition);
     for(const [mode,label,detail] of [
-      ['daily',t('لغز اليوم','Daily puzzle'),(player?verifiedDay:Number(read('day')))===day?'✓':t('مات في نقلة','Mate in one')],
+      ['daily',t('لغز اليوم','Daily puzzle'),dailyCaption(day)],
       ['lessons',t('دروس تفاعلية','Guided lessons'),t('من الافتتاح للمات','First moves to mate')],
       ['tactics',t('مات في نقلتين','Mate in two'),t('٦ ألغاز','6 puzzles')],
       ['three',t('تحدّي السرعة','Sprint'),t('٣ دقائق','3 minutes')],
@@ -837,14 +838,15 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
   let previewDay=today();
   const refreshDaily=()=>{
     const day=today();
-    if(day===previewDay)return;
     const daily=hub.querySelector('[data-practice="daily"]');
     if(!daily)return;
+    const caption=daily.querySelector('small');
+    const label=dailyCaption(day);
+    if(caption&&caption.textContent!==label)caption.textContent=label;
+    if(day===previewDay)return;
     previewDay=day;
     const position=edgeMate(dailySeed(day));
     daily.querySelector('.home-position')?.replaceWith(preview(position));
-    const caption=daily.querySelector('small');
-    if(caption)caption.textContent=t('مات في نقلة','Mate in one');
     const turn=daily.querySelector('.home-play span');
     if(turn)turn.textContent=position.turn==='w'?t('الأبيض يلعب','White to move'):t('الأسود يلعب','Black to move');
   };
