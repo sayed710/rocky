@@ -1823,7 +1823,7 @@
             }
           },
           "400": {
-            "description": "Bad request",
+            "description": "Invalid card",
             "content": {
               "application/json": {
                 "schema": {
@@ -1833,7 +1833,27 @@
             }
           },
           "401": {
-            "description": "Unauthorized",
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the owner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such user",
             "content": {
               "application/json": {
                 "schema": {
@@ -1853,6 +1873,11 @@
             }
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "parameters": [
           {
             "name": "handle",

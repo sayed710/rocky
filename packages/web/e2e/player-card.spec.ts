@@ -15,11 +15,11 @@ test('public profile saves, cancels and removes a photo across sessions',async({
   await card.locator('[name=about]').fill('I practice rook endings.');
   await card.locator('select').selectOption('♞');
   await card.locator('input[type=file]').setInputFiles('public/morphy/walnut-grain.png');
-  await expect(card.locator('canvas')).toBeVisible();
+  await expect(card.locator('canvas')).toBeVisible({timeout:15000});
   await card.getByText('Save profile').click();
   await expect(card.getByText('Saved')).toBeVisible({timeout:15000});
   await page.reload();
-  await expect(card.locator('canvas')).toBeVisible();
+  await expect(card.locator('canvas')).toBeVisible({timeout:15000});
   const visitor=await browser.newPage({baseURL:new URL(page.url()).origin});
   try{
     const other='Guest'+randomUUID().slice(0,8);

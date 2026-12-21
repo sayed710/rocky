@@ -27,8 +27,9 @@ export function renderPlayerCard(host:HTMLElement,api:UsersApi,handle:string,own
   const root=tag('section');
   host.replaceChildren(root);
   const status=tag('div');status.setAttribute('role','status');
-  const failure=t('Could not load the profile.','تعذّر تحميل الملف.');
-  function show(card:PlayerCard,editing=false){
+  let refresh=()=>{};
+  function show(card:PlayerCard,editing=false,initial=card){
+    refresh=()=>show(card);
     root.className='player-card';
     const photo=tag('div'),body=tag('div'),actions=tag('div');
     actions.className='card-actions';photo.className='card-photo';
@@ -36,7 +37,7 @@ export function renderPlayerCard(host:HTMLElement,api:UsersApi,handle:string,own
     const button=(text:string,run:()=>void)=>{
       const b=tag('button',text);b.type='button';b.className='button';b.onclick=run;actions.append(b);return b;
     };
-    let pixels=card.photo;
+    let pixels=initial.photo;
     function preview(){
       photo.replaceChildren();
       if(!pixels){photo.textContent=handle.charAt(0).toUpperCase();return;}
@@ -61,10 +62,10 @@ export function renderPlayerCard(host:HTMLElement,api:UsersApi,handle:string,own
     fields.append(tag('legend',t('Public profile · visible to everyone','ملف عام · المعلومات ظاهرة للجميع')));
     const file=tag('input');file.type='file';file.accept='image/jpeg,image/png,image/webp';
     const upload=tag('label',t('Photo · up to 5 MB','صورة · حتى ٥ ميجابايت'));upload.append(file);fields.append(upload);
-    const draft={...card};
+    const draft={...initial};
     for(const [key,title,max] of [['name',t('Display name','الاسم الظاهر'),60],['location',t('Country or city','البلد أو المدينة'),60],['bio',t('Short bio','نبذة قصيرة'),50],['about',t('About me','عني'),1200]] as const){
       const label=tag('label',title),input=key==='about'?tag('textarea'):tag('input');
-      input.name=key;input.value=card[key];input.maxLength=max;input.dir='auto';
+      input.name=key;input.value=initial[key];input.maxLength=max;input.dir='auto';
       const count=tag('small');
       const update=()=>{draft[key]=input.value;count.textContent=input.value.length+' / '+max;};
       input.oninput=update;update();label.append(input,count);fields.append(label);
@@ -73,7 +74,12 @@ export function renderPlayerCard(host:HTMLElement,api:UsersApi,handle:string,own
     for(const value of ['','♞','♜','♛','♟','★']){
       const option=tag('option',value||t('None','بدون'));option.value=value;flair.append(option);
     }
-    flair.value=card.flair;label.append(flair);fields.append(label);
+    flair.value=initial.flair;label.append(flair);fields.append(label);
+    let deferred=false;
+    refresh=()=>{
+      if(fields.disabled){deferred=true;return;}
+      show(card,true,{...draft,photo:pixels,flair:flair.value});
+    };
     const remove=button(t('Remove photo','حذف الصورة'),()=>{pixels='';file.value='';preview();status.textContent='';});
     const cancel=button(t('Cancel','إلغاء'),()=>{status.textContent='';show(card);});
     const save=button(t('Save profile','حفظ الملف'),async()=>{
@@ -85,7 +91,10 @@ export function renderPlayerCard(host:HTMLElement,api:UsersApi,handle:string,own
       finally{busy(false);}
     });
     save.classList.add('primary');
-    function busy(value:boolean){fields.disabled=save.disabled=cancel.disabled=remove.disabled=value;}
+    function busy(value:boolean){
+      fields.disabled=save.disabled=cancel.disabled=remove.disabled=value;
+      if(!value&&deferred&&root.contains(fields))refresh();
+    }
     file.onchange=async()=>{
       const input=file.files?.[0];if(!input)return;
       busy(true);status.textContent='';
@@ -94,5 +103,8 @@ export function renderPlayerCard(host:HTMLElement,api:UsersApi,handle:string,own
       finally{busy(false);}
     };
   }
-  void api.card(handle).then(card=>show(card)).catch(()=>{root.textContent=failure;});
+  void api.card(handle).then(card=>show(card)).catch(()=>{
+    refresh=()=>{root.textContent=t('Could not load the profile.','تعذّر تحميل الملف.');};refresh();
+  });
+  return (arabic:boolean)=>{ar=arabic;status.textContent='';refresh();};
 }

@@ -1239,8 +1239,9 @@ export function buildRouter(deps: RouteDeps): Router {
   });
   router.post('/v1/users/:handle/card',doc({
     params:[pathParam('handle','User handle')],
-    summary:'Replace your public player card',tags:['users'],requestSchema:'PlayerCard',
-    responses:{200:['PlayerCard','Saved card'],409:['Error','Changed card']}
+    summary:'Replace your public player card',tags:['users'],requestSchema:'PlayerCard',security:'bearer',
+    responses:{200:['PlayerCard','Saved card'],400:['Error','Invalid card'],401:['Error','Authentication required'],
+      403:['Error','Not the owner'],404:['Error','No such user'],409:['Error','Changed card']}
   }),AUTHED,async ctx=>{
     const {userId}=requireAuth(ctx);
     const target=await findUserByHandle(repos,ctx.params['handle']!);
@@ -1249,7 +1250,9 @@ export function buildRouter(deps: RouteDeps): Router {
     const revision=optInt(body,'revision',{min:0,max:2147483646});
     const field=(key:string,max:number)=>{
       const value=body[key];
-      if(typeof value!=='string'||value.length>max||value.includes('\u0000'))throw HttpError.badRequest('invalid '+key);
+      if(typeof value!=='string'||value.length>max||/[\u202a-\u202e\u2066-\u2069\u061c\u200e\u200f]/u.test(value)||
+        /[\p{Cc}\p{Zl}\p{Zp}\p{Cs}]/u.test(key==='about'?value.replace(/\r?\n/g,''):value))
+        throw HttpError.badRequest('invalid '+key);
       return value.trim();
     };
     const card={name:field('name',60),location:field('location',60),bio:field('bio',50),

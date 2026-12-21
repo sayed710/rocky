@@ -174,8 +174,11 @@ export function mountProfile(deps: ProfileMountDependencies): MountedProfile {
 
   const handleEl = doc.getElementById('profile-handle');
   const cardEl=doc.getElementById('public-player-card');
+  let translateCard:((arabic:boolean)=>void)|undefined;
+  let cardOwner=false;
   const loadCard=(user:{id:string;handle:string})=>{
-    if(cardEl)renderPlayerCard(cardEl,client.users,user.handle,user.id===getCurrentSession()?.userId,i18n.locale==='ar');
+    cardOwner=user.id===getCurrentSession()?.userId;
+    if(cardEl)translateCard=renderPlayerCard(cardEl,client.users,user.handle,cardOwner,i18n.locale==='ar');
   };
   const ratingsEl = doc.getElementById('profile-ratings');
   const gamesEl = doc.getElementById('profile-games');
@@ -833,6 +836,7 @@ export function mountProfile(deps: ProfileMountDependencies): MountedProfile {
 
   const unsubLocale = i18n.onLocaleChange(() => {
     if (!routeActive) return;
+    translateCard?.(i18n.locale==='ar');
     updateFilterLocale();
     if (lastProfile) renderProfileRatings(lastProfile);
     if (lastGames) renderProfileGames(lastGames);
@@ -937,7 +941,7 @@ export function mountProfile(deps: ProfileMountDependencies): MountedProfile {
     // social region reloads while the profile above it stays put.
     onSessionChange = () => {
       if (!routeActive) return;
-      if(lastProfile)loadCard(lastProfile.user);
+      if(lastProfile && cardOwner!==(lastProfile.user.id===getCurrentSession()?.userId))loadCard(lastProfile.user);
       if (socialSubject !== null) loadSocialFor(socialSubject);
     };
   } else {
@@ -953,6 +957,7 @@ export function mountProfile(deps: ProfileMountDependencies): MountedProfile {
         activeNode && ((gamesEl && gamesEl.contains(activeNode)) || activeNode === filterResetEl),
       );
       lastProfile = null;
+      translateCard=undefined;
       cardEl?.replaceChildren();
       lastSubjectId = null;
       lastGames = null;
