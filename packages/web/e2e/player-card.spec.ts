@@ -1,0 +1,52 @@
+import {test,expect} from '@playwright/test';
+import {randomUUID} from 'node:crypto';
+
+test.skip(!process.env['GAMBIT_E2E_BACKEND'],'requires running backend');
+test('public profile saves, cancels and removes a photo across sessions',async({page,browser})=>{
+  const handle='Card'+randomUUID().slice(0,8);
+  const auth=await page.request.post('/v1/auth/register',{data:{handle,password:randomUUID()+'Z!',email:handle+'@example.test'}});
+  expect(auth.ok()).toBeTruthy();
+  await page.addInitScript(user=>localStorage.setItem('gambit-session',JSON.stringify(user)),{handle,userId:(await auth.json()).user.id});
+  await page.goto('/profile/'+handle);
+  const card=page.locator('#public-player-card');
+  await card.getByText('Edit profile').click();
+  await card.locator('[name=bio]').fill('Chess and coffee');
+  await card.locator('[name=name]').fill('Knight');
+  await card.locator('[name=about]').fill('I practice rook endings.');
+  await card.locator('select').selectOption('♞');
+  await card.locator('input[type=file]').setInputFiles('public/morphy/walnut-grain.png');
+  await expect(card.locator('canvas')).toBeVisible();
+  await card.getByText('Save profile').click();
+  await expect(card.getByText('Saved')).toBeVisible({timeout:15000});
+  await page.reload();
+  await expect(card.locator('canvas')).toBeVisible();
+  const visitor=await browser.newPage({baseURL:new URL(page.url()).origin});
+  try{
+    const other='Guest'+randomUUID().slice(0,8);
+    const account=await visitor.request.post('/v1/auth/register',{data:{handle:other,password:randomUUID()+'Z!',email:other+'@example.test'}});
+    expect(account.ok()).toBeTruthy();
+    const login=await account.json();
+    await visitor.addInitScript(user=>localStorage.setItem('gambit-session',JSON.stringify(user)),{handle:other,userId:login.user.id});
+    await visitor.goto('/profile/'+handle);
+    await expect(visitor.locator('#auth-logout')).toBeVisible();
+    const readOnly=visitor.locator('#public-player-card');
+    await expect(readOnly).toContainText('Chess and coffee');
+    await expect(readOnly.locator('canvas')).toBeVisible();
+    await expect(readOnly.locator('button')).toHaveCount(0);
+    const endpoint='/v1/users/'+handle+'/card';
+    const data=await (await visitor.request.get(endpoint)).json();
+    const denied=await visitor.request.post(endpoint,{data,headers:{Authorization:'Bearer '+login.tokens.accessToken}});
+    expect(denied.status()).toBe(403);
+    await card.getByText('Edit profile').click();
+    await card.getByText('Remove photo').click();
+    await card.getByText('Cancel').click();
+    await expect(card.locator('canvas')).toBeVisible();
+    await card.getByText('Edit profile').click();
+    await card.getByText('Remove photo').click();
+    await card.getByText('Save profile').click();
+    await expect(card.getByText('Saved')).toBeVisible({timeout:15000});
+    await visitor.reload();
+    await expect(readOnly).toContainText('Knight');
+    await expect(readOnly.locator('canvas')).toHaveCount(0);
+  }finally{await visitor.close();}
+});
