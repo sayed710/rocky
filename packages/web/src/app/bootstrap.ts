@@ -253,7 +253,7 @@ export function bootstrap(
     return () => select.removeEventListener('change', change);
   }
   const offBoard = boardPreference('board', 'walnut');
-  const offPieces = boardPreference('pieces', 'classic');
+  const offPieces = boardPreference('pieces', 'carved');
   const offStudio = boardStudio(doc);
   const themeButtonEl = doc.getElementById('settings-theme') ?? doc.getElementById('theme-toggle');
   const theme = new ThemeToggle({

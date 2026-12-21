@@ -221,9 +221,13 @@ test('wood and piece swatches update the full board and persist on puzzles',asyn
   await expect(panel.locator('#board-samples button')).toHaveCount(15);
   await expect(panel.locator('#pieces-samples button')).toHaveCount(5);
   await panel.locator('[data-sample=oak]').click();
-  await panel.locator('[data-sample=carved]').click();
+  await panel.locator('[data-sample=classic]').click();
+  await panel.locator('#wood-kit').click();
+  await expect(panel.locator('#settings-board')).toHaveValue('walnut');
+  await expect(panel.locator('#settings-pieces')).toHaveValue('carved');
+  await expect(panel.locator('.settings-square').first()).toHaveCSS('background-image',/walnut-grain/);
   await page.selectOption('#locale-select','ar');
-  await expect(panel.locator('[data-sample=oak]')).toHaveAttribute('aria-pressed','true');
+  await expect(panel.locator('[data-sample=walnut]')).toHaveAttribute('aria-pressed','true');
   await expect(panel.locator('#settings-board')).toHaveCSS('padding-inline-end','40px');
   await expect(panel.locator('#settings-board')).toHaveCSS('background-position',/^14px/);
   await page.goto('/puzzles');

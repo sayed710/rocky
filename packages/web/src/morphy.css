@@ -501,7 +501,10 @@ body:has(#blindfold-game[aria-pressed=true]) #board :is(.cb-legal,.cb-capture)::
 .studio-knight img{width:100%;height:100%;min-height:0;object-fit:contain}
 .studio-knight{background:#a78d70}
 .studio-tile{grid-template-columns:1fr 1fr;direction:ltr;--grain:none}
-.studio-tile[data-board=walnut]{--light:#f4e6c9;--dark:#8d6953}
+[data-board=walnut]{--light:#efcf98;--dark:#99613a;--grain:url(/morphy/walnut-grain.png)}
+.studio-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#wood-kit{font-size:.86rem;min-height:36px;color:var(--bg);background:var(--fg);font-weight:700;padding:5px 14px}
+@media(max-width:740px){#wood-kit{width:100%}}
 .studio-tile i{background-color:var(--light)}
 .studio-tile i:is(:nth-child(2),:nth-child(3)){background-color:var(--dark)}
 :is([data-board=oak],[data-board=maple],[data-board=mahogany]){--grain:url(/morphy/grain.svg)}
@@ -510,6 +513,11 @@ body:has(#blindfold-game[aria-pressed=true]) #board :is(.cb-legal,.cb-capture)::
 }
 :is(.cb-sq,.settings-square,.home-square,.practice-cell):nth-child(3n){background-position:60% 80%}
 :is(.cb-sq,.settings-square,.home-square,.practice-cell):nth-child(4n+1){background-position:100% 45%}
+:root[data-board=walnut] :is(.cb-sq,.home-square,.practice-cell,.settings-square),.studio-tile[data-board=walnut] i{
+  background-size:260% 230%;background-blend-mode:overlay
+}
+:is(.settings-square,.practice-cell,.home-square):nth-child(7n+2){background-position:25% 45%}
+.cb-row:nth-child(even) .cb-sq:nth-child(odd){background-position:40% 60%}
 #account-vacation summary{padding:10px 6px}
 summary::marker{color:var(--brand)}
 summary{padding-inline-start:6px}
