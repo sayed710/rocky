@@ -233,6 +233,23 @@ export function bootstrap(
   void applyNavCapabilities(doc, app.api);
 
   // --- Theme toggle (always wired) ---
+  function boardPreference(id: 'board' | 'pieces', fallback: string) {
+    const select = doc.getElementById('settings-' + id) as HTMLSelectElement | null;
+    if (!select) return () => {};
+    const key = 'morphy.' + id;
+    try { select.value = preferenceStorage?.getItem(key) ?? fallback; } catch { /* Use markup default. */ }
+    if (!select.value) select.value = fallback;
+    const apply = () => doc.documentElement.setAttribute('data-' + id, select.value);
+    const change = () => {
+      apply();
+      try { preferenceStorage?.setItem(key, select.value); } catch { /* Keep the session choice. */ }
+    };
+    apply();
+    select.addEventListener('change', change);
+    return () => select.removeEventListener('change', change);
+  }
+  const offBoard = boardPreference('board', 'walnut');
+  const offPieces = boardPreference('pieces', 'classic');
   const themeButtonEl = doc.getElementById('settings-theme') ?? doc.getElementById('theme-toggle');
   const theme = new ThemeToggle({
     callbacks: {
@@ -377,6 +394,8 @@ export function bootstrap(
       training.dispose();
       seasons?.dispose();
       unsubThemeLocale();
+      offBoard();
+      offPieces();
       themeButtonEl?.removeEventListener('click', changeTheme);
       shellLocalizationHandle.dispose();
     },

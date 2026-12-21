@@ -42,7 +42,10 @@
       <span id="auth-status" role="status" aria-live="polite">Not signed in</span>
       <button type="button" class="button" id="open-settings" popovertarget="site-settings" data-i18n="shell.settings">Settings</button>
       <div popover id="site-settings" role="group" aria-labelledby="settings-heading">
-        <h2 id="settings-heading" data-i18n="shell.settings">Settings</h2>
+        <div class="settings-title">
+          <h2 id="settings-heading" data-i18n="shell.settings">Settings</h2>
+          <button type="button" class="button" popovertarget="site-settings" popovertargetaction="hide" data-i18n-aria-label="common.close" aria-label="Close">×</button>
+        </div>
         <label class="locale-control" for="locale-select">
         <span data-i18n="shell.language">Language</span>
         <select id="locale-select" name="locale">
@@ -51,6 +54,37 @@
         </select>
         </label>
         <button type="button" class="button" id="settings-theme"></button>
+        <label class="board-option">
+          <span data-i18n="shell.board">Board theme</span>
+          <select id="settings-board">
+            <option value="walnut" data-i18n="shell.walnut">Walnut</option>
+            <option value="sage" data-i18n="shell.sage">Sage</option>
+            <option value="ocean" data-i18n="shell.ocean">Ocean</option>
+            <option value="slate" data-i18n="shell.slate">Slate</option>
+            <option value="rose" data-i18n="shell.rose">Rose</option>
+          </select>
+        </label>
+        <label class="board-option">
+          <span data-i18n="shell.pieces">Piece style</span>
+          <select id="settings-pieces">
+            <option value="classic" data-i18n="shell.classic">Classic</option>
+            <option value="modern" data-i18n="shell.modern">Modern</option>
+          </select>
+        </label>
+        <div class="settings-preview" aria-hidden="true">
+          <span class="settings-square"><span class="settings-piece cb-p-br"></span></span>
+          <span class="settings-square dark"><span class="settings-piece cb-p-bn"></span></span>
+          <span class="settings-square"><span class="settings-piece cb-p-bb"></span></span>
+          <span class="settings-square dark"><span class="settings-piece cb-p-bq"></span></span>
+          <span class="settings-square"><span class="settings-piece cb-p-bk"></span></span>
+          <span class="settings-square dark"><span class="settings-piece cb-p-bp"></span></span>
+          <span class="settings-square dark"><span class="settings-piece cb-p-wr"></span></span>
+          <span class="settings-square"><span class="settings-piece cb-p-wn"></span></span>
+          <span class="settings-square dark"><span class="settings-piece cb-p-wb"></span></span>
+          <span class="settings-square"><span class="settings-piece cb-p-wq"></span></span>
+          <span class="settings-square dark"><span class="settings-piece cb-p-wk"></span></span>
+          <span class="settings-square"><span class="settings-piece cb-p-wp"></span></span>
+        </div>
         <details id="account-vacation" hidden>
           <summary data-i18n="game.away.title">Daily vacation</summary>
           <p data-i18n="game.away.note">One day pauses eligible daily games, including new games, until the same time tomorrow. One pause per game. Moving ends your pause. Earn one day a week after first use, up to 14.</p>
