@@ -1773,6 +1773,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
       if(guideEl && review.moves.length){
         const rowAt=(index:number)=>gameReviewMovesEl.children[index] as HTMLButtonElement|undefined;
         guide=mountReviewGuide(guideEl,review,i18n.locale==='ar',classificationLabel,i=>rowAt(i)?.click());
+        if(activeReviewIndex<0)guideEl.closest?.('.sidebar')?.scrollTo?.({top:0});
         activeReviewButton=rowAt(activeReviewIndex);
         activeReviewButton?.setAttribute('aria-current','step');
         guide.select(activeReviewIndex);

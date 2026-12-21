@@ -750,11 +750,36 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     next();
     if(duration)timer=setInterval(scoreline,250);
   }
+  // Mirror the actual starting position, including the player's orientation.
+  function preview(position:Position){
+    const board=el('span','','home-position');
+    board.dir='ltr';
+    board.setAttribute('aria-hidden','true');
+    const pieces=parsePlacement(position.fen());
+    for(let i=0;i<64;i++){
+      const n=position.turn==='b'?63-i:i;
+      const square='abcdefgh'[n%8]!+String(8-Math.floor(n/8));
+      const cell=el('span','','home-square');
+      const piece=pieces.get(square);
+      if((n+Math.floor(n/8))%2)cell.classList.add('dark');
+      if(piece)cell.append(el('span','','cb-piece cb-p-'+piece.color+piece.role));
+      board.append(cell);
+    }
+    return board;
+  }
+  const dailyCaption=(day:number)=>(player?verifiedDay:Number(read('day')))===day?'✓':t('مات في نقلة','Mate in one');
   function render(){
     hub!.replaceChildren(el('h2',t('التدريب','Practice')));
+    const featured=el('div','','home-featured');
+    const day=today();
+    previewDay=day;
     const grid=el('div','','practice-menu');
+    const complete=new Set(read('lessons').split(','));
+    const lesson=lessons.find(l=>!complete.has(l[5]))??lessons[0]!;
+    const [,,,,startPosition]=lesson;
+    const lessonPosition=startPosition==='start'?Position.initial():Position.fromFen(startPosition);
     for(const [mode,label,detail] of [
-      ['daily',t('لغز اليوم','Daily puzzle'),(player?verifiedDay:Number(read('day')))===today()?'✓':t('مات في نقلة','Mate in one')],
+      ['daily',t('لغز اليوم','Daily puzzle'),dailyCaption(day)],
       ['lessons',t('دروس تفاعلية','Guided lessons'),t('من الافتتاح للمات','First moves to mate')],
       ['tactics',t('مات في نقلتين','Mate in two'),t('٦ ألغاز','6 puzzles')],
       ['three',t('تحدّي السرعة','Sprint'),t('٣ دقائق','3 minutes')],
@@ -763,7 +788,21 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
       ['coordinates',t('إحداثيات الرقعة','Coordinates'),t('٣٠ ثانية','30 seconds')],
       ['board',t('رقعة حرّة','Free board'),'FEN · PGN'],
     ] as const){
-      const b=button(label,()=>mode==='daily'?void openDaily():practice(mode,label));b.dataset.practice=mode;b.append(el('small',detail));grid.append(b);
+      const b=button(label,()=>mode==='daily'?void openDaily():practice(mode,label));b.dataset.practice=mode;
+      if(mode==='daily'||mode==='lessons'||mode==='tactics'){
+        const pos=mode==='daily'?edgeMate(dailySeed(day)):
+          mode==='lessons'?lessonPosition:Position.fromFen(combinations[0]![0]);
+        const header=el('span','','home-caption');
+        header.append(el('strong',label),el('small',mode==='lessons'?lesson[i18n.locale==='ar'?1:0]:detail));
+        const footer=el('span','','home-play');
+        const side=pos.turn==='w'?t('الأبيض يلعب','White to move'):t('الأسود يلعب','Black to move');
+        footer.append(el('span',mode==='lessons'?t('ابدأ الدرس','Open lesson'):side),el('span',i18n.locale==='ar'?'←':'→'));
+        b.className='home-exercise';
+        b.replaceChildren(header,preview(pos),footer);
+        featured.append(b);
+      }else{
+        b.append(el('small',detail));grid.append(b);
+      }
     }
     if(combinations.some(([fen])=>read('missed').split(',').includes(fen))){
       const label=t('راجع أخطاءك','Practice mistakes');
@@ -787,9 +826,32 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
       race.dataset.practice='race';grid.append(race);
     }
     if(player)grid.append(button(t('الأرشيف والمفضلة','Archive & favorites'),()=>void history()));
-    hub!.append(grid);
+    const rail=el('div','','home-tools');
+    rail.append(el('h3',t('تمارين وأدوات','Training tools')),grid);
+    const layout=el('div','','home-studio');
+    layout.append(featured,rail);
+    hub!.append(layout);
   }
   dialog.onclose=()=>{if(!dialog.open){clear();render();}};
+  // A tab can stay open through midnight. Refresh only the puzzle so another
+  // practice button keeps its focus and a running exercise stays untouched.
+  let previewDay=today();
+  const refreshDaily=()=>{
+    const day=today();
+    const daily=hub.querySelector('[data-practice="daily"]');
+    if(!daily)return;
+    const caption=daily.querySelector('small');
+    const label=dailyCaption(day);
+    if(caption&&caption.textContent!==label)caption.textContent=label;
+    if(day===previewDay)return;
+    previewDay=day;
+    const position=edgeMate(dailySeed(day));
+    daily.querySelector('.home-position')?.replaceWith(preview(position));
+    const turn=daily.querySelector('.home-play span');
+    if(turn)turn.textContent=position.turn==='w'?t('الأبيض يلعب','White to move'):t('الأسود يلعب','Black to move');
+  };
+  const refreshTimer=doc.defaultView?.setInterval(refreshDaily,60000);
+  doc.addEventListener('visibilitychange',refreshDaily);
   const off=i18n.onLocaleChange(render);
   render();
   return {
@@ -811,6 +873,9 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
       }
       player=p;render();
     },
-    dispose(){off();dialog.onclose=null;dialog.close();clear();hub.replaceChildren();},
+    dispose(){
+      doc.defaultView?.clearInterval(refreshTimer);
+      doc.removeEventListener('visibilitychange',refreshDaily);
+      off();dialog.onclose=null;dialog.close();clear();hub.replaceChildren();},
   };
 }

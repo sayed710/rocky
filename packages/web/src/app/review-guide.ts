@@ -53,7 +53,7 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
   for(const side of [true,false]){
     const group=moves.filter(m=>white(m)===side);
     if(!group.length)continue;
-    const card=el('div');
+    const card=el('div','',side?'rg-white':'rg-black');
     const clean=group.filter(m=>!errors.has(m.classification)).length;
     const name=side?t('White','الأبيض'):t('Black','الأسود');
     card.append(el('small',name+(side===(review.playerColor==='white')?t(' · You',' · أنت'):'')),
@@ -65,6 +65,12 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
   explanation.append(el('summary',t('How is this calculated?','إزاي بنحسب النسبة؟')),
     el('p',t('Share of reviewed moves without an inaccuracy, mistake, missed chance or blunder. The graph shows White’s advantage above the center line.',
       'نسبة النقلات المراجَعة من غير عدم دقة أو خطأ أو فرصة ضائعة أو خطأ فادح. ارتفاع المنحنى عن المنتصف يعني أفضلية للأبيض.')));
+  const balance=el('div','','rg-balance');
+  balance.dir='ltr';
+  const meter=el('div','','rg-meter');
+  meter.setAttribute('aria-hidden','true');
+  const value=el('strong');
+  balance.append(meter,value);
   const graph=el('div','','rg-graph');graph.dir='ltr';
   const svg=(tag:string,attrs:Record<string,string>)=>{
     const n=doc.createElementNS('http://www.w3.org/2000/svg',tag);
@@ -198,6 +204,18 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
     marker.setAttribute('d',index<0?'':('M'+x(index)+' 0 v80'));
     scrub.value=String(Math.max(index,0));
     const m=moves[index];
+    // The replay board shows the position BEFORE the selected move.
+    balance.hidden=!m;
+    if(m){
+      const before=m.assessment.before;
+      const score=(white(m)?1:-1)*before.evalValue;
+      const scale=before.evalKind==='mate'?Math.sign(score):Math.tanh(score/400);
+      meter.style.setProperty('--share',String(50+scale*50)+'%');
+      value.textContent=before.evalKind==='mate'?(score<0?'−':'')+'M'+Math.abs(score):
+        (score>0?'+':'')+(score/100).toFixed(2);
+      balance.title=t('Position before the move · White’s perspective','قبل النقلة · من منظور الأبيض');
+      value.setAttribute('aria-label',balance.title+' '+value.textContent);
+    }
     insight.hidden=!m;
     if(!m){
       title.textContent=review.isPartial?t('Partial review','مراجعة جزئية'):t('Game overview','ملخص المباراة');
@@ -238,7 +256,7 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
     jump(current+(e.key==='ArrowRight'?1:-1));
   };
   root.addEventListener('keydown',navigate);
-  root.replaceChildren(scores,explanation,graph,coach,start,bar,key);
+  root.replaceChildren(scores,graph,balance,coach,start,bar,key,explanation);
   root.hidden=false;select(-1);
   return {select,dispose(){root.removeEventListener('keydown',navigate);silence();stop();root.replaceChildren();root.hidden=true;}};
 }

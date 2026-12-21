@@ -110,6 +110,7 @@ for (const locale of ['en', 'ar'] as const) {
     expect(Number(await marker.getAttribute('cy'))).toBeLessThan(40);
     await guide.getByRole('button',{name:locale==='ar'?'النقلة الحرجة التالية':'Next critical move'}).click();
     await expect(guide.locator('.rg-coach')).toContainText('e5');
+    await expect(guide.locator('.rg-balance strong')).toHaveText('-0.20');
     const arrow=page.locator('#board .review-suggestion path');
     await expect(arrow).toHaveAttribute('transform','translate(450 150) rotate(90)');
     await page.locator('#flip').click();

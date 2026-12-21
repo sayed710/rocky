@@ -372,3 +372,37 @@ test('practice loads a main line, supports navigation and plays legal moves in b
     await page.keyboard.press('Escape');
   }
 });
+
+test('daily preview respects guest completion from another tab across midnight',async({page})=>{
+  await page.clock.setFixedTime(new Date('2026-03-01T23:59:00Z'));
+  await page.goto('/');
+  const caption=page.locator('[data-practice=daily] small');
+  await expect(caption).toBeVisible();
+  const next=new Date('2026-03-02T00:01:00Z');
+  await page.clock.setFixedTime(next);
+  const other=await page.context().newPage();
+  await other.goto('/');
+  await other.evaluate(day=>localStorage.setItem('morphy.practice.guest.day',String(day)),Math.floor(next.getTime()/86400000));
+  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+  await expect(caption).toHaveText('✓');
+});
+
+test('home training previews open their own playable positions without horizontal overflow',async({page})=>{
+  await page.goto('/');
+  for(const width of [390,1440]){
+    await page.setViewportSize({width,height:880});
+    await expect(page.locator('.home-position')).toHaveCount(3);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+  }
+  for(const mode of ['daily','tactics','lessons']){
+    const card=page.locator('[data-practice='+mode+']');
+    const board=card.locator('.home-square');
+    await expect(board).toHaveCount(64);
+    const pieces=await board.evaluateAll(cells=>cells.map(c=>c.firstElementChild?.className??''));
+    await card.click();
+    const opened=page.locator('#training-panel .practice-board .practice-cell');
+    await expect(opened).toHaveCount(64);
+    expect(await opened.evaluateAll(cells=>cells.map(c=>c.querySelector('.cb-piece')?.className??''))).toEqual(pieces);
+    await page.keyboard.press('Escape');
+  }
+});
