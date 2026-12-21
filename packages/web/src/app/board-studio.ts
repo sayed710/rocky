@@ -59,5 +59,17 @@ export function boardStudio(doc:Document) {
     select.addEventListener('change',sync);
     disposers.push(()=>{observer.disconnect();select.removeEventListener('change',sync);samples.replaceChildren();});
   }
-  return ()=>disposers.forEach(dispose=>dispose());
+  const woodKit=doc.getElementById('wood-kit');
+  const useWood=()=>{
+    for(const [id,value] of [['board','walnut'],['pieces','carved']] as const){
+      const select=doc.getElementById('settings-'+id) as HTMLSelectElement;
+      select.value=value;
+      select.dispatchEvent(new Event('change',{bubbles:true}));
+    }
+  };
+  woodKit?.addEventListener('click',useWood);
+  return ()=>{
+    woodKit?.removeEventListener('click',useWood);
+    disposers.forEach(dispose=>dispose());
+  };
 }

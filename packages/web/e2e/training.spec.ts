@@ -218,12 +218,41 @@ test('wood and piece swatches update the full board and persist on puzzles',asyn
   const panel=page.locator('#site-settings');
   await expect(panel.locator('.settings-square')).toHaveCount(64);
   await expect(panel.locator('.settings-piece')).toHaveCount(32);
-  await expect(panel.locator('#board-samples button')).toHaveCount(15);
-  await expect(panel.locator('#pieces-samples button')).toHaveCount(5);
+  await expect(panel.locator('#board-samples button')).toHaveCount(30);
+  await expect(panel.locator('#pieces-samples button')).toHaveCount(10);
+  for (const name of ['cairo','bubble','pixel','spire','regal']) {
+    await panel.locator('[data-sample='+name+']').click();
+    await expect(panel.locator('.cb-p-wn').first()).toHaveCSS('background-image',new RegExp('/'+name+'/wN.svg'));
+    // These sets use standalone presentation attributes. Check each asset
+    // with the browser's parser, including pieces absent from the swatches.
+    await panel.locator('.settings-piece').evaluateAll(async pieces=>{
+      const urls=new Set(pieces.map(piece=>getComputedStyle(piece).backgroundImage.slice(5,-2)));
+      if(urls.size!==12) throw Error('Expected twelve distinct piece images');
+      await Promise.all([...urls].map(async url=>{
+        const response=await fetch(url);
+        const svg=new DOMParser().parseFromString(await response.text(),'image/svg+xml');
+        if(!response.ok || svg.documentElement.localName!=='svg' || svg.querySelector('style,[style]')){
+          throw Error('Expected an SVG with presentation attributes only: '+url);
+        }
+        for(const node of svg.querySelectorAll('[fill],[stroke]')){
+          for(const key of ['fill','stroke']){
+            const paint=node.getAttribute(key);
+            if(paint!==null && !CSS.supports(key,paint)) throw Error(url+' invalid '+key+' '+paint);
+          }
+        }
+      }));
+    });
+  }
+  await panel.locator('[data-sample=ebony]').click();
+  await expect(panel.locator('.settings-square.dark').first()).toHaveCSS('background-color','rgb(81, 57, 54)');
   await panel.locator('[data-sample=oak]').click();
-  await panel.locator('[data-sample=carved]').click();
+  await panel.locator('[data-sample=classic]').click();
+  await panel.locator('#wood-kit').click();
+  await expect(panel.locator('#settings-board')).toHaveValue('walnut');
+  await expect(panel.locator('#settings-pieces')).toHaveValue('carved');
+  await expect(panel.locator('.settings-square').first()).toHaveCSS('background-image',/walnut-grain/);
   await page.selectOption('#locale-select','ar');
-  await expect(panel.locator('[data-sample=oak]')).toHaveAttribute('aria-pressed','true');
+  await expect(panel.locator('[data-sample=walnut]')).toHaveAttribute('aria-pressed','true');
   await expect(panel.locator('#settings-board')).toHaveCSS('padding-inline-end','40px');
   await expect(panel.locator('#settings-board')).toHaveCSS('background-position',/^14px/);
   await page.goto('/puzzles');
@@ -237,6 +266,7 @@ test('board choices survive navigation when storage is blocked',async({page})=>{
   });
   await page.goto('/');
   await openSettings(page);
+  await expect(page.locator('#settings-pieces')).toHaveValue('carved');
   await page.selectOption('#settings-board','sage');
   await page.selectOption('#settings-pieces','modern');
   await page.keyboard.press('Escape');
