@@ -201,6 +201,11 @@ export interface LeaderboardEntry {
 
 export interface GameSummary {
   readonly opponentHandle?: string | null;
+  /** Names and ratings of both seats; only `GET /v1/games/{id}` returns them. */
+  readonly whiteHandle?: string | null;
+  readonly blackHandle?: string | null;
+  readonly whiteRating?: number | null;
+  readonly blackRating?: number | null;
   readonly id: string;
   readonly variant: Variant;
   readonly rated: boolean;

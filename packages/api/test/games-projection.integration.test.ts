@@ -77,7 +77,10 @@ test('a tournament game gains a row, and its projected ending is served by /v1/g
       assert.equal(history.status, 200);
       const whiteHandle = `tw_${white.slice(-12)}`;
       const blackHandle = `tb_${black.slice(-12)}`;
-      assert.deepEqual(history.body, [{...finished.body, opponentHandle: blackHandle}],
+      const { whiteHandle: namedWhite, blackHandle: namedBlack, whiteRating, blackRating, ...summary } = finished.body;
+      assert.deepEqual([namedWhite, namedBlack, whiteRating, blackRating], [whiteHandle, blackHandle, null, null],
+        'only the single-game endpoint names both seats');
+      assert.deepEqual(history.body, [{...summary, opponentHandle: blackHandle}],
         'history reads the same projected row and resolves the opposing player');
       assert.deepEqual((await get(`/v1/users/${whiteHandle}/record?opponent=${blackHandle}`)).body,
         {wins:0, draws:0, losses:1});

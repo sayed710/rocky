@@ -456,6 +456,37 @@ html[lang="ar"] body { line-height: 1.6; }
   /* Ease the accent in when the turn changes — state, not decoration. */
   transition: color 150ms ease;
 }
+/* Label, name, then time, so a long handle is neither cut nor squeezes the clock beside it. */
+.clock:not([data-daily="true"]) .clock-side {
+  flex: 1 1 0;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.clock:not([data-daily="true"]) .clock-side:last-child { align-items: flex-end; }
+.clock-player {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+}
+.clock:not([data-daily="true"]) .clock-player { flex-direction: column; align-items: inherit; gap: 2px; }
+.clock:not([data-daily="true"]) .player-identity { max-width: 100%; }
+.player-identity {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+.player-identity[hidden] { display: none; }
+.player-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .clock-side[data-active="true"] {
   color: var(--sel);
 }
@@ -1531,6 +1562,31 @@ a.game-row:focus-visible {
   font-size: 0.875rem;
   text-align: center;
 }
+
+/* --- Finished-game rematch and the move ledger --- */
+.game-rematch { margin-top: 16px; }
+.game-moves { margin-bottom: 12px; }
+.game-rematch .count { margin: 0 0 8px; }
+.game-rematch .count:empty { display: none; }
+.game-rematch .button { min-height: 44px; }
+.move-list {
+  max-height: 11rem;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+.move-list li {
+  display: grid;
+  grid-template-columns: 3rem 1fr 1fr;
+  padding: 4px 12px;
+}
+.move-list li:nth-child(odd) { background: var(--panel); }
+.move-number { color: var(--muted); }
+.move-san[aria-current] { color: var(--sel); font-weight: 700; }
+.move-list:focus-visible { outline: 3px solid var(--sel); outline-offset: 2px; }
 
 /* --- Engine Analysis (M15 inc 2) --- */
 .analysis-panel {

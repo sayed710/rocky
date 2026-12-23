@@ -24,6 +24,7 @@ import {
 } from '@chess-platform/persistence';
 import { moderationReportSummaryView, moderationReportView, playerReportReceiptView } from './moderation/report-presenters';
 import { AuthService } from './auth/service';
+import { gameSummaryWithPlayers } from './game-summary-players';
 import { seekViews } from './seek-views';
 import type { RequestMeta } from './auth/service';
 import { EMAIL_ADDRESS_PATTERN } from './email/address.js';
@@ -1995,6 +1996,11 @@ export function buildRouter(deps: RouteDeps): Router {
     async (ctx) => {
       const identity = requireAuth(ctx);
       const seek = await repos.seeks.findById(ctx.params['id']!);
+      // Only the named recipient can have taken a private seek, so asking again after a lost answer
+      // returns the game that acceptance already created.
+      if (seek && seek.gameId !== null && seek.recipientId === identity.userId) {
+        return json(200, seekView(seek, await repos.ratings.get(seek.creatorId, seek.variant, classifySpeed(seek.timeControl))));
+      }
       if (!seek || seek.gameId !== null || (seek.recipientId &&
           (seek.recipientId !== identity.userId || await checkSocialRepo().isBlockedBetween(seek.creatorId, identity.userId)))) {
         throw HttpError.notFound('seek not found or already accepted');
@@ -2209,7 +2215,7 @@ export function buildRouter(deps: RouteDeps): Router {
     async (ctx) => {
       const game = await repos.games.findById(ctx.params['id']!);
       if (!game) throw HttpError.notFound('game not found');
-      return json(200, gameSummaryView(game));
+      return json(200, await gameSummaryWithPlayers(game, repos));
     },
   );
 
