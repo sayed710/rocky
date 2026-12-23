@@ -182,6 +182,15 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
     },
   },
 
+  PlayerCard: {
+    type:'object',additionalProperties:false,required:['revision','name','bio','location','about','photo','flair'],
+    properties:{
+      revision:{type:'integer',minimum:0},name:{type:'string',maxLength:60},
+      bio:{type:'string',maxLength:50},location:{type:'string',maxLength:60},
+      about:{type:'string',maxLength:1200},flair:{type:'string',enum:['','♞','♜','♛','♟','★']},
+      photo:{type:'string',description:'Base64 RGB pixels, 160 by 160, or empty.',maxLength:102400}
+    }
+  },
   PlayerCollection: {
     type: 'object', required: ['revision','items'],
     properties: {

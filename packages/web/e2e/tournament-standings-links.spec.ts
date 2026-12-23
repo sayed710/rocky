@@ -90,6 +90,8 @@ test.describe('Tournament standings profile links and focus preservation', () =>
           body: '[]',
         });
       }
+      // The public card is its own resource beside the profile.
+      if (/^\/v1\/users\/[^/]+\/card$/.test(pathname)) return route.fulfill({ status: 404, contentType: 'application/json', body: '{}' });
       userProfileRequests.push(pathname);
       const rawHandle = pathname.replace('/v1/users/', '');
       const decodedHandle = decodeURIComponent(rawHandle);

@@ -32,6 +32,7 @@ const backendSpecs = [
   'analysis.spec.ts',
   'board-ownership.spec.ts',
   'collection-sync.spec.ts',
+  'player-card.spec.ts',
   'direct-challenge.spec.ts',
   'forum.spec.ts',
   'game-actions.spec.ts',

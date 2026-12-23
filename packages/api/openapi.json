@@ -1754,6 +1754,153 @@
         ]
       }
     },
+    "/v1/users/{handle}/card": {
+      "get": {
+        "summary": "Public player card",
+        "tags": [
+          "users"
+        ],
+        "operationId": "get_v1_users_by_handle_card",
+        "responses": {
+          "200": {
+            "description": "Current card",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerCard"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "handle",
+            "in": "path",
+            "required": true,
+            "description": "User handle",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "post": {
+        "summary": "Replace your public player card",
+        "tags": [
+          "users"
+        ],
+        "operationId": "post_v1_users_by_handle_card",
+        "responses": {
+          "200": {
+            "description": "Saved card",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerCard"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid card",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the owner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Changed card",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "handle",
+            "in": "path",
+            "required": true,
+            "description": "User handle",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlayerCard"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/users/{handle}": {
       "get": {
         "summary": "Get a public profile with ratings",
@@ -15078,6 +15225,57 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "PlayerCard": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "revision",
+          "name",
+          "bio",
+          "location",
+          "about",
+          "photo",
+          "flair"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "bio": {
+            "type": "string",
+            "maxLength": 50
+          },
+          "location": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "about": {
+            "type": "string",
+            "maxLength": 1200
+          },
+          "flair": {
+            "type": "string",
+            "enum": [
+              "",
+              "♞",
+              "♜",
+              "♛",
+              "♟",
+              "★"
+            ]
+          },
+          "photo": {
+            "type": "string",
+            "description": "Base64 RGB pixels, 160 by 160, or empty.",
+            "maxLength": 102400
           }
         }
       },

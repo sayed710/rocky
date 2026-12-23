@@ -1,3 +1,4 @@
+import { renderPlayerCard } from './player-card.js';
 import type { GambitClient } from '../api/client.js';
 import { VARIANTS } from '../api/models.js';
 import type { GameSummary, PlayerAchievement, SocialPlayer, UserProfile, Variant } from '../api/models.js';
@@ -172,6 +173,13 @@ export function mountProfile(deps: ProfileMountDependencies): MountedProfile {
   let routeActive = true;
 
   const handleEl = doc.getElementById('profile-handle');
+  const cardEl=doc.getElementById('public-player-card');
+  let translateCard:((arabic:boolean)=>void)|undefined;
+  let cardOwner=false;
+  const loadCard=(user:{id:string;handle:string})=>{
+    cardOwner=user.id===getCurrentSession()?.userId;
+    if(cardEl)translateCard=renderPlayerCard(cardEl,client.users,user.handle,cardOwner,i18n.locale==='ar');
+  };
   const ratingsEl = doc.getElementById('profile-ratings');
   const gamesEl = doc.getElementById('profile-games');
   const filterHostEl = doc.getElementById('profile-games-filter');
@@ -828,6 +836,7 @@ export function mountProfile(deps: ProfileMountDependencies): MountedProfile {
 
   const unsubLocale = i18n.onLocaleChange(() => {
     if (!routeActive) return;
+    translateCard?.(i18n.locale==='ar');
     updateFilterLocale();
     if (lastProfile) renderProfileRatings(lastProfile);
     if (lastGames) renderProfileGames(lastGames);
@@ -856,6 +865,7 @@ export function mountProfile(deps: ProfileMountDependencies): MountedProfile {
     onDispose: () => {
       if (!routeActive) return;
       routeActive = false;
+      cardEl?.replaceChildren();
       clearAnnouncement();
       if (filterSelectEl) {
         filterSelectEl.removeEventListener('change', onFilterChange);
@@ -896,6 +906,7 @@ export function mountProfile(deps: ProfileMountDependencies): MountedProfile {
         }
         lastSubjectId = p.user.id;
         lastProfile = p;
+        loadCard(p.user);
         if (handleEl) {
           handleEl.textContent = p.user.handle;
           applyAutoDirection(handleEl);
@@ -930,6 +941,7 @@ export function mountProfile(deps: ProfileMountDependencies): MountedProfile {
     // social region reloads while the profile above it stays put.
     onSessionChange = () => {
       if (!routeActive) return;
+      if(lastProfile && cardOwner!==(lastProfile.user.id===getCurrentSession()?.userId))loadCard(lastProfile.user);
       if (socialSubject !== null) loadSocialFor(socialSubject);
     };
   } else {
@@ -945,6 +957,8 @@ export function mountProfile(deps: ProfileMountDependencies): MountedProfile {
         activeNode && ((gamesEl && gamesEl.contains(activeNode)) || activeNode === filterResetEl),
       );
       lastProfile = null;
+      translateCard=undefined;
+      cardEl?.replaceChildren();
       lastSubjectId = null;
       lastGames = null;
       selectedVariant = 'all';

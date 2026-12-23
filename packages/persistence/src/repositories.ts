@@ -41,8 +41,8 @@ export interface NewUser {
 export interface UsersRepository {
   dailyHistory(userId:string):Promise<{day:number;onTime:boolean}[]>;
   solveDaily(userId:string,day:number,onTime:boolean):Promise<void>;
-  readCollection(userId: string, kind: 'stars'|'library'): Promise<{revision:number; items:unknown[]}>;
-  saveCollection(userId: string, kind: 'stars'|'library', revision:number, items:unknown[]): Promise<boolean>;
+  readCollection(userId: string, kind: 'stars'|'library'|'profile'): Promise<{revision:number; items:unknown[]}>;
+  saveCollection(userId: string, kind: 'stars'|'library'|'profile', revision:number, items:unknown[]): Promise<boolean>;
   /** Apply line changes in storage without transferring the existing library. */
   mergeLibrary?(userId:string,revision:number,changes:unknown[],excluded:string[]):Promise<'saved'|'full'|'stale'>;
   create(user: NewUser): Promise<UserRow>;

@@ -599,7 +599,14 @@ export interface RaceState {
   index:number; score:number; errors:number; rivalScore:number; rivalErrors:number; remainingMs:number;
 }
 
+export interface PlayerCard {revision:number;name:string;bio:string;location:string;about:string;flair:string;photo:string}
 export class UsersApi {
+  card(handle:string){
+    return this.execute<PlayerCard>({method:'GET',path:'/v1/users/'+encodeURIComponent(handle)+'/card'});
+  }
+  saveCard(handle:string,body:PlayerCard){
+    return this.execute<PlayerCard>({method:'POST',path:'/v1/users/'+encodeURIComponent(handle)+'/card',body,auth:true});
+  }
   daily(solution?:{day:number;move:string}){
     return this.execute<{today:number;days:{day:number;onTime:boolean}[]}>({
       method:solution?'POST':'GET',path:'/v1/me/daily-puzzles',auth:true,...(solution?{body:solution}:{}),

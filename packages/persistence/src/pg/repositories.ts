@@ -256,7 +256,7 @@ export class PgUsersRepository implements UsersRepository {
       [userId,day,onTime]);
   }
 
-  async readCollection(userId:string, kind:'stars'|'library') {
+  async readCollection(userId:string, kind:'stars'|'library'|'profile') {
     const result = await this.pool.query<{revision:number;items:unknown[]}>(
       'SELECT revision, items FROM player_collections WHERE user_id=$1 AND kind=$2', [userId,kind]);
     return result.rows[0] ?? {revision:0,items:[]};
@@ -292,7 +292,7 @@ export class PgUsersRepository implements UsersRepository {
     return result.rows[0]!.status;
   }
 
-  async saveCollection(userId:string, kind:'stars'|'library', revision:number, items:unknown[]) {
+  async saveCollection(userId:string, kind:'stars'|'library'|'profile', revision:number, items:unknown[]) {
     const args = [userId,kind,JSON.stringify(items)];
     const result = revision === 0
       ? await this.pool.query(

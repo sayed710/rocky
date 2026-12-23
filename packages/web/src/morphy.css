@@ -365,6 +365,18 @@ body:has(#blindfold-game[aria-pressed=true]) #board :is(.cb-legal,.cb-capture)::
 #review-guide .rg-nav .button{border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:8px}
 #review-guide .rg-nav .button:disabled{opacity:.5}
 #game-review-summary .game-review-stat{background:var(--bg);padding:9px 12px}
+.player-card{display:grid;grid-template-columns:minmax(80px,160px) minmax(0,1fr);gap:24px;align-items:start;padding:20px;background:var(--panel);border-radius:16px;margin-block:16px}
+.card-photo{border-radius:14px;aspect-ratio:1;display:grid;place-items:center;background:var(--panel-strong);font-size:3rem;overflow:hidden}
+.card-photo canvas{display:block;width:100%;height:auto}
+.player-card p{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 10px}
+.player-card p:first-child{font-size:1.4rem;font-weight:700}
+.card-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-block:10px}
+.player-card fieldset{min-width:0;margin:0;border:none;padding:0;display:grid;gap:12px}
+.player-card label{display:grid;gap:4px;min-width:0}
+.player-card small{color:var(--muted);direction:ltr}
+.player-card :is(input,textarea,select){width:100%;min-width:0;box-sizing:border-box;padding:9px;border-radius:7px;border:1px solid var(--line);background-color:var(--bg);color:var(--fg)}
+.player-card textarea{min-height:8rem;resize:vertical}
+@media(max-width:560px){.player-card{grid-template-columns:1fr;gap:12px}.card-photo{width:112px}}
 #game-review-moves .game-review-move{border-radius:8px}
 #board .review-square::before{background:var(--verdict);opacity:.55}
 /* The meter stands beside the board, never over the h-file, so the board cannot clip; its corner squares round themselves instead. */
