@@ -1,3 +1,4 @@
+import { mentorTip } from './mentor.js';
 import { Position } from '@chess-platform/core';
 import { moveAudio, tones } from './replay.js';
 import type { GameReviewMove, GameReviewResponse } from '../api/models.js';
@@ -34,7 +35,7 @@ function bestLine(move:GameReviewMove,variant:string):string[] {
 }
 
 export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar:boolean,
-    label:(value:string)=>string, visit:(index:number)=>void){
+    label:(value:string)=>string, visit:(index:number)=>void, onQuiz:()=>void=()=>{}){
   const doc=root.ownerDocument;
   const t=(en:string,arabic:string)=>ar?arabic:en;
   const el=<K extends keyof HTMLElementTagNameMap>(tag:K,text='',cls='')=>{
@@ -71,7 +72,7 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
   const meter=el('div','','rg-meter');
   meter.setAttribute('aria-hidden','true');
   const value=el('strong');
-  balance.append(meter,value);
+  balance.append(el('small',t('White','الأبيض')),meter,value);
   const graph=el('div','','rg-graph');graph.dir='ltr';
   const svg=(tag:string,attrs:Record<string,string>)=>{
     const n=doc.createElementNS('http://www.w3.org/2000/svg',tag);
@@ -95,6 +96,26 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
   scrub.setAttribute('aria-label',t('Explore evaluations','تصفّح تقييم النقلات'));
   graph.append(plot,scrub);
   const title=el('strong'),detail=el('div'),evaluation=el('small');
+  const mentor=el('div','','mentor-tip');
+  const options=doc.getElementById('mentor-options');
+  // An open quiz owns the answer: nothing else in the guide may show or say it until it is solved.
+  const solved=new Set<number>();
+  let quizzing=false;
+  const setQuizzing=(open:boolean)=>{
+    quizzing=open;
+    detail.hidden=open;
+    insight.hidden=open || !moves[current];
+  };
+  const refreshMentor=()=>{
+    const m=moves[current],index=current;
+    if(m && review.variant==='standard'){
+      setQuizzing(mentorTip(mentor,m,bestLine(m,review.variant),ar,solved.has(index)?undefined:()=>{
+        solved.add(index);silence();setQuizzing(false);onQuiz();
+      }));
+    }else{mentor.replaceChildren();mentor.hidden=true;setQuizzing(false);}
+  };
+  const changeMentor=()=>{silence();refreshMentor();onQuiz();};
+  options?.addEventListener('change',changeMentor);
   const coach=el('div','','rg-coach');coach.setAttribute('aria-live','polite');
   const insight=el('details'),reason=el('p'),variation=el('div');
   variation.dir='ltr';
@@ -146,7 +167,7 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
     }
     const m=moves[current]!;
     const narration=[white(m)?t('White','الأبيض'):t('Black','الأسود'),m.san,
-      label(gameReviewAnnotation(m.classification).label),detail.textContent,reason.textContent];
+      label(gameReviewAnnotation(m.classification).label),...(quizzing?[]:[detail.textContent]),mentor.querySelector('span')?.textContent,...(quizzing?[]:[reason.textContent])];
     const utterance=new win.SpeechSynthesisUtterance(narration.join('. ').replace(/[\u2066-\u2069]/g,''));
     utterance.voice=voice;
     utterance.lang=voice.lang;
@@ -221,6 +242,7 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
     silence();
     audio.hidden=index<0||!speech||!win?.SpeechSynthesisUtterance;
     current=index;
+    refreshMentor();
     if(!advancing||index===last)stop();
     first.disabled=previous.disabled=index<=0;
     next.disabled=end.disabled=index===last;
@@ -242,7 +264,6 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
       balance.title=played?t('After move · White’s perspective','بعد النقلة · من منظور الأبيض'):t('Position before the move · White’s perspective','قبل النقلة · من منظور الأبيض');
       value.setAttribute('aria-label',balance.title+' '+value.textContent);
     }
-    insight.hidden=!m;
     if(!m){
       title.textContent=review.isPartial?t('Partial review','مراجعة جزئية'):t('Game overview','ملخص المباراة');
       detail.textContent=moments.length?t('Select a point to explore a move.','اختار نقطة على المنحنى عشان تراجع النقلة.'):t('No flagged mistakes in these moves.','مفيش أخطاء مسجّلة في النقلات دي.');
@@ -272,7 +293,7 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
     reason.textContent=assessment+(best&&hint?' \u2066'+best+'\u2069 '+hint+'.':'');
     variation.textContent=line.length>1?line.join('  →  '):'';
     const side=white(m)?t('White','الأبيض'):t('Black','الأسود');
-    evaluation.textContent=side+' · \u2066'+before.evalLabel+' → '+(after.kind==='terminal'?after.result:after.evalLabel)+'\u2069'+
+    evaluation.textContent=t('For ','من منظور ')+side+' · \u2066'+before.evalLabel+' → '+(after.kind==='terminal'?after.result:after.evalLabel)+'\u2069'+
       ' · \u2066'+(index+1)+' / '+moves.length+'\u2069';
   }
   const navigate=(e:KeyboardEvent)=>{
@@ -282,7 +303,11 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
     jump(current+(e.key==='ArrowRight'?1:-1));
   };
   root.addEventListener('keydown',navigate);
-  root.replaceChildren(scores,graph,balance,coach,start,bar,tools,key,explanation);
+  root.replaceChildren(scores,graph,balance,coach,mentor,start,bar,tools,key,explanation);
   root.hidden=false;select(-1);
-  return {select,get played(){return played;},dispose(){sounds.close();root.classList.remove('rg-playing');root.removeEventListener('keydown',navigate);silence();stop();root.replaceChildren();root.hidden=true;}};
+  return {select,get played(){return played;},get quizzing(){return quizzing;},dispose(){
+    options?.removeEventListener('change',changeMentor);
+    sounds.close();root.classList.remove('rg-playing');root.removeEventListener('keydown',navigate);
+    silence();stop();root.replaceChildren();root.hidden=true;
+  }};
 }

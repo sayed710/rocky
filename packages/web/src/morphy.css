@@ -563,6 +563,15 @@ body:has(#blindfold-game[aria-pressed=true]) #board :is(.cb-legal,.cb-capture)::
 }
 :is(.settings-square,.practice-cell,.home-square):nth-child(7n+2){background-position:25% 45%}
 .cb-row:nth-child(even) .cb-sq:nth-child(odd){background-position:40% 60%}
+#mentor-settings summary{font-weight:700;padding:10px 6px;cursor:pointer}
+#mentor-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px}
+#mentor-options button{display:grid;justify-items:center;align-content:center;gap:5px;cursor:pointer;border:2px solid transparent;border-radius:14px;background:var(--panel-strong);font:inherit;color:var(--fg);padding:10px}
+#mentor-options button[aria-pressed=true]{border-color:var(--brand)}
+#mentor-options img{width:74px}
+.mentor-tip:not([hidden]){display:flex;gap:10px;align-items:center;line-height:1.5;font-size:.91rem}
+.mentor-tip img{width:58px}
+.mentor-tip strong,.mentor-tip span{display:block}
+.mentor-tip button{margin:5px 4px;padding:4px 10px}
 #account-vacation summary{padding:10px 6px}
 summary::marker{color:var(--brand)}
 summary{padding-inline-start:6px}
