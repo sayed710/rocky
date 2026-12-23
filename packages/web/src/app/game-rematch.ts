@@ -8,6 +8,9 @@
  * (the service worker drops requests from a closing page), so it then lapses with the server's own
  * seek lifetime, like any challenge sent from the lobby.
  * The opponent's offers are watched for the same window; after it, offering takes one still open.
+ *
+ * "New opponent" looks for someone else on the same terms: it takes an open seek that fits, or posts
+ * one and leaves the waiting to the lobby.
  */
 import type {
   CreateBotGameRequest, CreateSeekRequest, GameSummary, SeekView, TimeControl, Variant,
@@ -44,6 +47,7 @@ export interface RematchOptions {
   };
   readonly createVsBot: (body: CreateBotGameRequest) => Promise<{ readonly id: string }>;
   readonly openGame: (gameId: string) => void;
+  readonly openLobby: () => void;
   /** Id of the offer sent from this screen; it outlives a reload, so no other challenge is mistaken for it. */
   readonly ownOffer: { get(): string | null; set(id: string | null): void };
   readonly setInterval?: (fn: () => void, ms: number) => ReturnType<typeof setInterval>;
@@ -97,7 +101,7 @@ export function mountGameRematch(options: RematchOptions): MountedGameRematch {
   const errorEl = byId('rematch-error');
   const buttons = {
     offer: byId('rematch-offer'), cancel: byId('rematch-cancel'),
-    accept: byId('rematch-accept'), decline: byId('rematch-decline'),
+    accept: byId('rematch-accept'), decline: byId('rematch-decline'), fresh: byId('new-opponent'),
   };
 
   let terms: Terms | null = null;
@@ -138,6 +142,8 @@ export function mountGameRematch(options: RematchOptions): MountedGameRematch {
     if (buttons.offer) buttons.offer.hidden = offer !== null || incoming !== null;
     if (buttons.cancel) buttons.cancel.hidden = offer === null;
     for (const el of [buttons.accept, buttons.decline]) if (el) el.hidden = offer !== null || incoming === null;
+    // The computer's level is chosen in the lobby; there is no other opponent to look for here.
+    if (buttons.fresh) buttons.fresh.hidden = offer !== null || terms === null || botLevelOf(terms.opponentId) !== undefined;
     // `aria-disabled` rather than `disabled`: a disabled button drops keyboard focus mid-request.
     for (const el of Object.values(buttons)) el?.setAttribute('aria-disabled', String(busy));
     announce();
@@ -306,9 +312,54 @@ export function mountGameRematch(options: RematchOptions): MountedGameRematch {
     await withdraw(theirs);
   }, 'offer');
 
+  const onFresh = (): Promise<void> => act(async (isCurrent) => {
+    // The game that acceptance may have made comes before any other.
+    if (unanswered) return accept(unanswered);
+    const wanted = terms!;
+    const { myId, opponentId, variant, timeControl } = wanted;
+    const { rated } = await options.loadInfo();
+    const list = await seeks.list();
+    if (!isCurrent()) return;
+    // A reload hides the standing offer until the first poll. Failing to withdraw it stops here: it
+    // may have been accepted at this very moment.
+    const own = options.ownOffer.get();
+    const standing = own && list.find((seek) => seek.id === own && seek.creatorId === myId);
+    if (standing && standing.gameId) return open(standing.gameId);
+    if (standing) await seeks.cancel(standing.id);
+    options.ownOffer.set(null);
+    const theirs = findIncoming(list, wanted, rated);
+    incoming = null;
+    if (theirs) await withdraw(theirs);
+    const fitting = list.filter((seek) => seek.gameId === null && !seek.recipientHandle
+      && seek.variant === variant && seek.rated === rated && sameTime(seek.timeControl, timeControl));
+    if (!isCurrent()) return;
+    const found = fitting.find((seek) => seek.creatorId !== myId && seek.creatorId !== opponentId);
+    if (found) {
+      try {
+        return await accept(found);
+      } catch (error) {
+        // No answer may mean a game was made, so the poll asks again rather than making a second one.
+        if (isUnanswered(error)) {
+          if (isCurrent()) watch();
+          throw error;
+        }
+      }
+      // Refused: taken a moment ago, or outside its rating range. Post our own instead.
+      if (!isCurrent()) return;
+    }
+    if (!fitting.some((seek) => seek.creatorId === myId)) {
+      const created = await seeks.create({ variant, timeControl, rated, color: 'random' });
+      if (!isCurrent()) return withdraw(created);
+    }
+    opened = true;
+    stopPolling();
+    options.openLobby();
+  }, 'fresh');
+
   const listeners = [
     [buttons.offer, () => { void onOffer(); }], [buttons.cancel, () => { void onCancel(); }],
     [buttons.accept, () => { void onAccept(); }], [buttons.decline, () => { void onDecline(); }],
+    [buttons.fresh, () => { void onFresh(); }],
   ] as const;
   for (const [el, listener] of listeners) el?.addEventListener('click', listener);
 

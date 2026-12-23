@@ -110,6 +110,8 @@ import { mountGamePgnExport } from './game-pgn-export.js';
 import { mountGameLinkShare } from './game-link-share.js';
 import { mountGameMoveList } from './game-move-list.js';
 import { mountGamePlayers } from './game-players.js';
+import { SEEK_LIST_HASH } from './lobby-mount.js';
+import { mountGameCaptured } from './game-captured.js';
 import { mountGameRematch, REMATCH_ARCHIVED_AFTER_MS } from './game-rematch.js';
 import { routeToPath } from './router.js';
 import { isEngineBotUserId } from '@chess-platform/game';
@@ -244,6 +246,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   const gameLinkShare = mountGameLinkShare({ doc, gameId, i18n });
   const moveList = mountGameMoveList(doc);
   const gamePlayers = mountGamePlayers({ doc, i18n });
+  const captured = mountGameCaptured({ doc, i18n });
   const gameInfoAbort = new AbortController();
   let gameInfo: Promise<GameSummary> | null = null;
   /** Unknown until the lookup answers; an archived game offers no rematch and asks the server nothing. */
@@ -281,6 +284,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
     seeks: deps.client.seeks,
     createVsBot: (body) => deps.client.games.createVsBot(body),
     openGame: (nextGameId) => { doc.defaultView?.location.assign(routeToPath({ name: 'game', gameId: nextGameId })); },
+    openLobby: () => { doc.defaultView?.location.assign(routeToPath({ name: 'lobby' }) + SEEK_LIST_HASH); },
   });
   const syncRematch = (): void => rematch.setGame({
     finished: lastActionState?.isOver === true && endedRecently,
@@ -1554,6 +1558,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
     pgnExport.relocalize();
     gameLinkShare.relocalize();
     gamePlayers.relocalize();
+    captured.relocalize();
     rematch.relocalize();
     if (lastMetadataState) {
       renderMetadata(lastMetadataState);
@@ -1605,6 +1610,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         board.setPosition(fen);
         analysisController.positionChanged(fen);
         if (currentVariant) puzzleController.positionChanged({ fen, variant: currentVariant });
+        if (currentVariant) captured.setPosition(fen, currentVariant);
         openingStateChanged();
         coachStateChanged();
         explainController.targetChanged();
@@ -1675,6 +1681,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         syncRematch();
         if (state.variant) {
           currentVariant = state.variant;
+          if (authoritativeGameFen !== null) captured.setPosition(authoritativeGameFen, state.variant);
           refreshAnalysisControls();
           refreshPuzzleControls();
           refreshExplainControls();

@@ -539,3 +539,46 @@ test('refresh: stale background player resolution cannot overwrite newer seek da
   assert.equal(ctrl.currentSeeks[0]?.id, 's2');
   assert.equal(delivered.length, 3);
 });
+
+function pacedLobby(list: () => Promise<SeekView[]>) {
+  const paces: number[] = [];
+  const matched: string[] = [];
+  let tick: () => void = () => {};
+  const ctrl = new LobbyController({
+    client: { seeks: { list }, session: { current: { user: { id: 'me' } } } } as unknown as GambitClient,
+    callbacks: { onSeeks: () => {}, onCreatePending: () => {}, onError: () => {}, onGameMatched: (id) => { matched.push(id); } },
+    setInterval: (fn, ms) => { tick = fn; paces.push(ms); return paces.length as unknown as ReturnType<typeof setInterval>; },
+    clearInterval: () => {},
+  });
+  const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+  return { ctrl, paces, matched, settle, tick: async () => { tick(); await settle(); } };
+}
+
+test('the lobby asks every two seconds only while a seek of the viewer is open', async () => {
+  let seeks = [makeSeek({ creatorId: 'someone' })];
+  const lobby = pacedLobby(async () => seeks);
+  lobby.ctrl.start();
+  await lobby.settle();
+  assert.deepEqual(lobby.paces, [10_000]);
+  seeks = [makeSeek({ creatorId: 'me' })];
+  await lobby.tick();
+  await lobby.tick();
+  assert.deepEqual(lobby.paces, [10_000, 2_000], 'an unchanged pace keeps its timer');
+  seeks = [makeSeek({ creatorId: 'me', gameId: 'g9' }), makeSeek({ id: 's2', creatorId: 'me' })];
+  await lobby.tick();
+  assert.deepEqual(lobby.matched, ['g9']);
+  assert.deepEqual(lobby.paces, [10_000, 2_000, 10_000], 'opening the game is not interrupted by fast polls');
+});
+
+test('a server slower than the timer is still heard', async () => {
+  const slow = deferred<SeekView[]>();
+  let asked = 0;
+  const lobby = pacedLobby(() => { asked += 1; return slow.promise; });
+  lobby.ctrl.start();
+  await lobby.tick();
+  await lobby.tick();
+  assert.equal(asked, 1);
+  slow.resolve([makeSeek({ creatorId: 'me', gameId: 'g9' })]);
+  await lobby.settle();
+  assert.deepEqual(lobby.matched, ['g9']);
+});

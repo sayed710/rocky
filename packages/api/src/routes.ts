@@ -1996,9 +1996,12 @@ export function buildRouter(deps: RouteDeps): Router {
     async (ctx) => {
       const identity = requireAuth(ctx);
       const seek = await repos.seeks.findById(ctx.params['id']!);
-      // Only the named recipient can have taken a private seek, so asking again after a lost answer
-      // returns the game that acceptance already created.
-      if (seek && seek.gameId !== null && seek.recipientId === identity.userId) {
+      // Asking again after a lost answer returns the game that acceptance already created. Only the
+      // named recipient can have taken a private seek; for a public one, the game says who did.
+      const matched = seek && seek.gameId !== null && !seek.recipientId && seek.creatorId !== identity.userId
+        ? await repos.games.findById(seek.gameId) : null;
+      if (seek && seek.gameId !== null && (seek.recipientId === identity.userId
+          || (matched && [matched.whiteId, matched.blackId].includes(identity.userId)))) {
         return json(200, seekView(seek, await repos.ratings.get(seek.creatorId, seek.variant, classifySpeed(seek.timeControl))));
       }
       if (!seek || seek.gameId !== null || (seek.recipientId &&
