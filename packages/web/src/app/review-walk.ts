@@ -1,0 +1,77 @@
+import { Position } from '@chess-platform/core';
+import type { GameReviewMove, GameReviewResponse } from '../api/models.js';
+
+/** Classes with something better to show. */
+export const reviewErrors:ReadonlySet<string>=new Set(['inaccuracy','mistake','miss','missed_win','blunder']);
+/** Where the guided walk stops. Inaccuracies are left to the one-move-at-a-time controls. */
+const stops:ReadonlySet<string>=new Set(['brilliant','great','mistake','miss','missed_win','blunder']);
+/** Classes the move list marks with a coloured grade; the rest stay plain. */
+export const gradedClasses:ReadonlySet<string>=new Set([...stops,'inaccuracy','best','book']);
+
+export const whiteToMove=(move:GameReviewMove)=>move.fenBefore.split(' ')[1]==='w';
+const lastBook=(moves:readonly GameReviewMove[])=>moves.map(m=>m.classification).lastIndexOf('book');
+
+/** Stops of the guided walk, in game order. A game without any starts at its first move. */
+export function keyMoments(moves:readonly GameReviewMove[]):number[]{
+  if(!moves.length)return [];
+  const book=lastBook(moves);
+  const found=moves.flatMap((m,i)=>i===book||stops.has(m.classification)?[i]:[]);
+  return [...new Set([...(found.length?found:[0]),moves.length-1])];
+}
+
+/** The engine's verdict before or after a move, turned from the mover's view to White's. */
+export function whiteEvaluation(move:GameReviewMove,played:boolean):{score:number;text:string}{
+  const value=played?move.assessment.after:move.assessment.before;
+  if('result' in value)return {score:value.result==='1-0'?1:value.result==='0-1'?-1:0,text:value.result};
+  const mine=(whiteToMove(move)?1:-1)*value.evalValue;
+  return value.evalKind==='mate'?
+    {score:Math.sign(mine),text:(mine<0?'−':'')+'M'+Math.abs(mine)}:
+    {score:Math.tanh(mine/400),text:(mine>0?'+':'')+(mine/100).toFixed(2)};
+}
+
+const standing=(win:number)=>win>=.8?4:win>=.6?3:win>.4?2:win>.2?1:0;
+const standings=[['losing','خسران'],['worse','أضعف'],['equal','متعادل'],['better','أحسن'],['winning','كسبان']] as const;
+
+/** One short sentence on why the move got its grade. It never names the better move. */
+export function moveReason(review:GameReviewResponse,index:number,ar:boolean):string{
+  const m=review.moves[index]!;
+  const t=(en:string,arabic:string)=>ar?arabic:en;
+  const {before,after,centipawnLoss:loss}=m.assessment;
+  const side=whiteToMove(m)?t('White','الأبيض'):t('Black','الأسود');
+  if(after.kind==='terminal')return t('The game ends here.','المباراة بتنتهي هنا.');
+  if(m.classification==='book')return review.opening&&index===lastBook(review.moves)?
+    t('Opening: ','الافتتاح: ')+'\u2066'+review.opening.name+' ('+review.opening.eco+')\u2069':
+    t('A known opening move.','نقلة معروفة في الافتتاح.');
+  if(reviewErrors.has(m.classification)){
+    if(before.evalKind==='mate'&&before.evalValue>0&&!(after.evalKind==='mate'&&after.evalValue>0))
+      return t('The engine no longer sees the forced mate.','المحرك ما بقاش شايف المات الإجباري بعد النقلة.');
+    if(after.evalKind==='mate'&&after.evalValue<0)
+      return t('The opponent now has forced mate.','الخصم عنده مات إجباري بعد النقلة.');
+    const lost=Math.round(((m.winBefore??0)-(m.winAfter??0))*100);
+    if(m.winBefore!==undefined&&m.winAfter!==undefined&&lost>0){
+      const from=standings[standing(m.winBefore)]!,to=standings[standing(m.winAfter)]!;
+      return from!==to?
+        t(side+' was '+from[0]+' and is now '+to[0]+'.',side+' كان '+from[1]+' وبقى '+to[1]+'.'):
+        t(side+' is still '+to[0]+', but gave up \u2066'+lost+'%\u2069 of the winning chances.',
+          side+' لسه '+to[1]+'، بس خسر \u2066'+lost+'%\u2069 من فرص الفوز.');
+    }
+  }
+  if(m.classification==='brilliant')return t('Offers material and keeps the advantage.','بتعرض قطعة وبتحافظ على الأفضلية.');
+  if(m.classification==='great')return t('Every other move here is clearly weaker.','أي نقلة تانية هنا أضعف بكتير.');
+  if(m.assessment.bestMove===m.move)return t('The engine’s first choice.','النقلة دي اختيار المحرك الأول.');
+  if(m.classification==='excellent')return t('Almost as good as the engine’s choice.','قريبة جدًا من اختيار المحرك.');
+  return loss!==null&&loss>0?t('The evaluation fell by '+(loss/100).toFixed(2)+' pawns for the moving side.',
+    'التقييم قلّ بمقدار '+(loss/100).toFixed(2)+' بيدق للطرف اللي لعب.'):
+    t('Compare the position before and after this move.','قارن الوضع قبل النقلة وبعدها.');
+}
+
+/** Legal destinations by origin square, for the board's own move input. */
+export function legalTargets(fen:string):Map<string,string[]>{
+  const targets=new Map<string,string[]>();
+  const pos=Position.fromFen(fen);
+  for(const move of pos.legalMoves()){
+    const uci=pos.toUci(move),from=uci.slice(0,2);
+    targets.set(from,[...(targets.get(from)??[]),uci.slice(2,4)]);
+  }
+  return targets;
+}

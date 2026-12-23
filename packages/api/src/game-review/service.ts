@@ -1,5 +1,4 @@
-import { Position, colorOf, isSquareAttacked, opposite, squareFromName, typeOf } from '@chess-platform/core';
-import type { OpeningDatabase } from '@chess-platform/ai-features';
+import type { MoveUci, OpeningDatabase } from '@chess-platform/ai-features';
 import type { EngineResult } from '@chess-platform/engine';
 import type { AnalysisPort } from '../analysis/service.js';
 import type { RequestedAnalysisLimits } from '../analysis/limits.js';
@@ -11,13 +10,13 @@ import { RequestScopedAnalysis } from '../coach/request-scoped-analysis.js';
 import { HttpError } from '../http/errors.js';
 import type { FinishedGameForReview, FinishedGameReviewArchive } from './finished-game-review.js';
 import {
-  classifyGameReviewMove,
-  emptyGameReviewSummary,
-  type GameReviewClassification,
-  type GameReviewSummary,
-  type ReviewAlternative,
-} from './classification.js';
-
+  reviewInsights,
+  type AssessedMove,
+  type GameReviewInsights,
+  type GameReviewOpening,
+  type GameReviewRatings,
+} from './accuracy.js';
+import type { ReviewAlternative } from './classification.js';
 
 /** Engine-work ceiling for one request within a review, independent of client connection lifetime. */
 export const DEFAULT_GAME_REVIEW_DEADLINE_MS = 120_000;
@@ -39,16 +38,6 @@ export interface MoveAssessmentService {
   ): Promise<MistakePredictionOutcome>;
 }
 
-/** A single assessed player move produced by the review engine. */
-export interface GameReviewMove {
-  readonly ply: number;
-  readonly san: string;
-  readonly move: string;
-  readonly fenBefore: string;
-  readonly assessment: MistakePredictionOutcome;
-  readonly classification: GameReviewClassification;
-}
-
 /**
  * A stored pre-#127 atomic move that today's rules reject and no engine can assess (#127).
  */
@@ -60,14 +49,13 @@ export type GameReviewCutoffReason = 'historical_move' | 'move_limit';
  * Discriminated on `isPartial`: when false every one of the player's moves was analysed; when true
  * `cutoffReason` names why some were not.
  */
-export type GameReviewOutcome = {
+export type GameReviewOutcome = GameReviewInsights & {
   readonly gameId: string;
   readonly variant: string;
   readonly playerColor: 'white' | 'black';
   readonly result: '1-0' | '0-1' | '1/2-1/2';
   readonly termination: string;
-  readonly moves: readonly GameReviewMove[];
-  readonly summary: GameReviewSummary;
+  readonly opening: GameReviewOpening | null;
   readonly totalPlayerMoves: number;
   readonly analyzedPlayerMoves: number;
 } & (
@@ -83,6 +71,8 @@ export interface GameReviewServiceOptions {
   readonly createMoveAssessment: (analysis: AnalysisPort) => MoveAssessmentService;
   /** The bounded bundled book marks only a known opening prefix; it never invents opening theory. */
   readonly openingDatabase?: OpeningDatabase;
+  /** Both players' ratings in the game's pool. A review survives its failure with unknown ratings. */
+  readonly playerRatings?: (game: FinishedGameForReview) => Promise<GameReviewRatings>;
   /** Injectable only for deterministic tests; production owns the default ceiling. */
   readonly deadlineMs?: number;
 }
@@ -99,6 +89,7 @@ export class GameReviewService {
   private readonly analysis: AnalysisPort;
   private readonly createMoveAssessment: (analysis: AnalysisPort) => MoveAssessmentService;
   private readonly openingDatabase: OpeningDatabase | undefined;
+  private readonly playerRatings: GameReviewServiceOptions['playerRatings'];
   private readonly deadlineMs: number;
 
   /** Configure the authoritative archive, exact engine policy, and bounded execution deadline. */
@@ -107,6 +98,7 @@ export class GameReviewService {
     this.analysis = options.analysis;
     this.createMoveAssessment = options.createMoveAssessment;
     this.openingDatabase = options.openingDatabase;
+    this.playerRatings = options.playerRatings;
     this.deadlineMs = options.deadlineMs ?? DEFAULT_GAME_REVIEW_DEADLINE_MS;
     if (!Number.isFinite(this.deadlineMs) || this.deadlineMs <= 0) {
       throw new RangeError('game review deadline must be a positive finite number');
@@ -155,7 +147,6 @@ export class GameReviewService {
     throwIfReviewCancelled(input.signal);
     await onAccepted();
 
-    const bookPly = knownBookPly(game, this.openingDatabase);
     const deadline = new AbortController();
     const timer = setTimeout(() => deadline.abort(), this.deadlineMs);
 
@@ -168,8 +159,8 @@ export class GameReviewService {
           previous.gameId !== game.gameId || previous.variant !== game.variant)) {
         throw HttpError.conflict('review identity changed');
       }
-      const reviewed: GameReviewMove[] = previous ? [...previous.moves] : [];
-      const summary = previous ? { ...previous.summary } : emptyGameReviewSummary();
+      // Only the evidence is carried over; a checkpoint's own labels may follow an older policy.
+      const reviewed: AssessedMove[] = previous ? [...previous.moves] : [];
       const start = reviewed.length;
       const startedAt = Date.now();
       for (const move of analyzedMoves.slice(start)) {
@@ -194,37 +185,38 @@ export class GameReviewService {
           analysisBefore: before.lines,
         });
         throwIfReviewCancelled(input.signal, deadline.signal);
-        const classification = classifyGameReviewMove({
-          assessment,
-          mover: move.by,
-          isBook: move.ply <= bookPly,
-          offeredMaterial: offersMaterial(move.fenBefore, move.uci, game.variant),
-          alternative: reviewAlternative(before.lines),
-        });
         reviewed.push({
           ply: move.ply,
           san: move.san,
           move: move.uci,
           fenBefore: move.fenBefore,
           assessment,
-          classification,
+          alternative: reviewAlternative(before.lines),
         });
-        summary[classification] += 1;
       }
 
+      const isUnfinished = reviewed.length < analyzedMoves.length;
+      const opening = knownOpening(game, this.openingDatabase);
+      const insights = reviewInsights({
+        game,
+        moves: reviewed,
+        ratings: await this.ratingsFor(game),
+        bookPly: opening?.ply ?? 0,
+        isPartial: isUnfinished || cutoffReason !== null,
+      });
       const base = {
         gameId: game.gameId,
         variant: game.variant,
         playerColor,
         result: game.result,
         termination: game.termination,
-        moves: reviewed,
-        summary,
+        ...insights,
+        opening,
         totalPlayerMoves,
         analyzedPlayerMoves: reviewed.length,
       };
 
-      if (reviewed.length < analyzedMoves.length) return { ...base, isPartial: true, cutoffReason: 'move_limit' };
+      if (isUnfinished) return { ...base, isPartial: true, cutoffReason: 'move_limit' };
       return cutoffReason !== null
         ? { ...base, isPartial: true, cutoffReason }
         : { ...base, isPartial: false };
@@ -235,6 +227,17 @@ export class GameReviewService {
       clearTimeout(timer);
     }
   }
+
+  /** Ratings only refine a review, so failing to read them must not lose the engine work behind it. */
+  private async ratingsFor(game: FinishedGameForReview): Promise<GameReviewRatings> {
+    const unknown: GameReviewRatings = { white: null, black: null };
+    if (!this.playerRatings) return unknown;
+    try {
+      return await this.playerRatings(game);
+    } catch {
+      return unknown;
+    }
+  }
 }
 
 /** Translate either ownership cancellation source into the stable public service error. */
@@ -243,11 +246,12 @@ function throwIfReviewCancelled(client: AbortSignal, deadline?: AbortSignal): vo
   if (deadline?.aborted) throw HttpError.unavailable('game review deadline exceeded');
 }
 
-/** Return the length of the known standard-opening prefix, or zero when no book applies. */
-function knownBookPly(game: FinishedGameForReview, database: OpeningDatabase | undefined): number {
-  if (game.variant !== 'standard' || !database) return 0;
-  const result = database.lookup(game.moves.map((move) => move.uci as import('@chess-platform/ai-features').MoveUci));
-  return result.kind === 'found' ? result.matchedMoves : 0;
+/** Name the known standard opening the game began with, or `null` when no book applies. */
+function knownOpening(game: FinishedGameForReview, database: OpeningDatabase | undefined): GameReviewOpening | null {
+  if (game.variant !== 'standard' || !database) return null;
+  const result = database.lookup(game.moves.map((move) => move.uci as MoveUci));
+  if (result.kind !== 'found') return null;
+  return { eco: result.entry.eco, name: result.entry.name, ply: result.matchedMoves };
 }
 
 /** Select the MultiPV-2 line by identity rather than relying on engine response order. */
@@ -259,41 +263,6 @@ function reviewAlternative(lines: readonly EngineResult[]): ReviewAlternative | 
     move,
     evaluation: { kind: alternative.evaluation.type, value: alternative.evaluation.value },
   };
-}
-
-/** A material offer is a candidate for a brilliant move only when the engine itself chose it. */
-function offersMaterial(fen: string, uci: string, variant: FinishedGameForReview['variant']): boolean {
-  if ((variant !== 'standard' && variant !== 'chess960') || uci.includes('@')) return false;
-  try {
-    const before = Position.fromFen(fen, variant);
-    const mover = before.turn;
-    const from = squareFromName(uci.slice(0, 2));
-    const to = squareFromName(uci.slice(2, 4));
-    const movingPiece = before.snapshot().board[from];
-    if (!movingPiece || colorOf(movingPiece) !== mover || pieceValue(typeOf(movingPiece)) < 300) return false;
-    const after = before.play(uci);
-    const offeredPiece = after.snapshot().board[to];
-    return offeredPiece !== null
-      && colorOf(offeredPiece) === mover
-      && isSquareAttacked(after.snapshot(), to, opposite(mover));
-  } catch {
-    // The durable archive itself is reconstructed from legal events. This defensive branch makes a
-    // partially corrupted test/durable record lose only its optional brilliant label, never the
-    // complete ownership-safe review that remains engine-grounded.
-    return false;
-  }
-}
-
-/** Map piece roles to the coarse material scale used only for sacrifice candidacy. */
-function pieceValue(piece: 'p' | 'n' | 'b' | 'r' | 'q' | 'k'): number {
-  switch (piece) {
-    case 'q': return 900;
-    case 'r': return 500;
-    case 'b':
-    case 'n': return 300;
-    case 'p': return 100;
-    case 'k': return 0;
-  }
 }
 
 /** Resolve a participant's color without revealing whether a non-participant's game exists. */

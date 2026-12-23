@@ -420,7 +420,7 @@ export function createPgDependencies(options: PgBootstrapOptions = {}): {
     players: new RepositoryPlayerHandles(repos.users),
   });
   const gameReview = analysisComposition
-    ? createGameReview(analysisComposition.service, new DurableFinishedGameReviewArchive(eventStore))
+    ? createGameReview(analysisComposition.service, new DurableFinishedGameReviewArchive(eventStore), repos.ratings, logger)
     : undefined;
 
   const searchEnabled = process.env['SEARCH_ENABLED'] !== '0';

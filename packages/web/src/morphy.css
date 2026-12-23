@@ -353,15 +353,8 @@ body:has(#blindfold-game[aria-pressed=true]) #board :is(.cb-legal,.cb-capture)::
 #game-main:has(#review-guide:not([hidden])) #game-review{order:-5;margin:0;display:flex;flex-direction:column;gap:8px}
 #game-review:has(#review-guide:not([hidden])) :is(#game-review-run,label,#game-review-note){order:5}
 #game-review #review-total{margin:0}
-#game-review .rg-scores{gap:10px}
-#game-review .rg-scores>div{background:var(--bg);padding:12px;border:1px solid var(--line)}
-#game-review .rg-scores strong{font-size:1.65rem;letter-spacing:-.04em}
-.rg-scores>div small:first-child:before{content:'';display:inline-block;inline-size:.72rem;block-size:.72rem;margin-inline-end:6px;border-radius:50%;background:#fff3dc;border:1px solid #967b64}
-.rg-scores .rg-black small:first-child:before{background:#161713}
 #review-guide .rg-graph{height:100px;border:1px solid var(--line)}
 #review-guide .rg-coach{border-color:var(--brand);background:var(--bg);padding:12px;line-height:1.5}
-.rg-balance{display:flex;align-items:center;gap:10px}
-.rg-meter{height:10px;flex:1;border-radius:10px;background:linear-gradient(to right,#fff2d9 var(--share),#24201c var(--share));border:1px solid #99867a}
 #review-guide .rg-nav .button{border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:8px}
 #review-guide .rg-nav .button:disabled{opacity:.5}
 #game-review-summary .game-review-stat{background:var(--bg);padding:9px 12px}
@@ -378,7 +371,7 @@ body:has(#blindfold-game[aria-pressed=true]) #board :is(.cb-legal,.cb-capture)::
 .player-card textarea{min-height:8rem;resize:vertical}
 @media(max-width:560px){.player-card{grid-template-columns:1fr;gap:12px}.card-photo{width:112px}}
 #game-review-moves .game-review-move{border-radius:8px}
-#board .review-square::before{background:var(--verdict);opacity:.55}
+#board .review-square::before{content:'';position:absolute;inset:0;pointer-events:none;background:var(--verdict);opacity:.55}
 /* The meter stands beside the board, never over the h-file; the clip keeps the board's own corners. */
 #board:has(.review-edge){overflow:visible;clip-path:inset(0 -12px 0 0 round 6px)}
 #board .review-edge{position:absolute;inset:0 -11px 0 auto;width:8px;border-radius:2px;pointer-events:none;background:linear-gradient(to top,#fff var(--share),#222 var(--share));box-shadow:0 0 2px #0006}
@@ -398,12 +391,43 @@ body:has(#blindfold-game[aria-pressed=true]) #board :is(.cb-legal,.cb-capture)::
 }
 #game-review .rg-tools:not([hidden]){display:flex;gap:8px}
 .rg-tools button:first-child{flex:1}
-#review-guide.rg-playing .rg-scores{display:none}
-#review-guide.rg-playing>details{display:none}
-#game-review:has(.rg-playing) #game-review-summary{order:4}
+.rg-head{display:flex;align-items:center;gap:8px}
+.rg-head>strong:not(.rg-chip){flex:1;min-width:0}
+.rg-badge{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:50%;direction:ltr;background:var(--verdict);color:#111;font:bold 14px system-ui}
+.rg-chip{flex:none;padding:2px 8px;border-radius:6px;border:1px solid var(--line);background:var(--panel-strong)}
+#review-guide .rg-coach p,.rg-lab p{margin:0;line-height:1.5}
+.rg-coach>div{display:grid;gap:8px}
+.rg-actions:not([hidden]){display:flex;flex-wrap:wrap;gap:8px}
+.rg-actions .button{flex:1 1 auto;min-height:40px}
+.rg-actions .button[aria-pressed=true]{background:var(--fg);color:var(--bg)}
+.rg-walk:not([hidden]){display:flex;align-items:center;gap:12px}
+/* The comparison is long; its one next step stays in reach. */
+.rg-start{position:sticky;bottom:8px;z-index:3;min-height:44px}
+.rg-walk .button{flex:1;min-height:44px}
+.rg-lab:not([hidden]){display:grid;gap:10px;padding:12px;border-radius:8px;border:1px solid var(--line);background:var(--bg)}
+.rg-lab-body{display:grid;gap:8px}
+.rg-lab-body:empty{display:none}
+.rg-lab [role=status]{font-weight:600}
+.rg-line{display:flex;flex-wrap:wrap;gap:4px;font-variant-numeric:tabular-nums}
+.rg-line span{padding:3px 8px;border-radius:6px}
+.rg-line [aria-current]{background:var(--fg);color:var(--bg);font-weight:700}
+/* Explain and Retry own the board: only the verdict line and their own controls stay beside it. */
+#review-guide.rg-busy>:is(.rg-actions,.mentor-tip,.rg-walk,.rg-nav,.rg-tools),
+#review-guide.rg-busy .rg-coach>:not(div),#review-guide.rg-busy .rg-coach p{display:none}
+@media(max-width:719px) and (orientation:portrait){
+  /* A grid cell would hold the board in its own row, so it could not stay in view while the review scrolls. */
+  #game-main:has(#review-guide:not([hidden])){display:flex;flex-direction:column}
+  #game-main:has(#review-guide:not([hidden]))>*{flex:none}
+  #game-main:has(#review-guide:not([hidden])) #board{position:sticky;top:0;z-index:7}
+  #review-guide,.rg-lab{scroll-margin-top:calc(100vw + 4px)}
+  #review-guide.rg-busy .rg-graph{display:none}
+}
 #game-review:has(.rg-playing) #game-review-moves{max-height:clamp(155px,28vh,320px)}
 #game-review-moves .game-review-move{display:flex;justify-content:flex-start;gap:8px;align-items:center}
-#game-review-moves .game-review-move:before{content:attr(data-grade);display:grid;place-items:center;width:24px;height:24px;flex:none;border-radius:50%;direction:ltr;background:var(--verdict);color:#111;font:bold 13px system-ui}
+/* Only noteworthy grades get a mark; quiet moves keep its space so the moves stay in one column. */
+#game-review-moves .game-review-move:not([data-grade])>span:first-child{margin-inline-start:32px}
+#game-review-moves .game-review-move:not([data-grade]) strong{color:var(--muted);font-weight:400}
+#game-review-moves .game-review-move[data-grade]:before{content:attr(data-grade);display:grid;place-items:center;width:24px;height:24px;flex:none;border-radius:50%;direction:ltr;background:var(--verdict);color:#111;font:bold 13px system-ui}
 #game-review-moves .game-review-move strong{margin-inline-start:auto;white-space:normal;overflow-wrap:anywhere}
 #game-review-moves .game-review-move[aria-current]{box-shadow:inset 0 0 0 2px var(--verdict)}
 @media(min-width:860px){
@@ -423,8 +447,6 @@ body:has(#blindfold-game[aria-pressed=true]) #board :is(.cb-legal,.cb-capture)::
 #game-review :is(.game-review-mistake,.game-review-inaccuracy){border-inline-start-color:var(--brand)}
 #game-review :is(.game-review-blunder,.game-review-missed_win){border-inline-start-color:var(--ember)}
 #game-review .game-review-brilliant{border-inline-start-color:var(--review-brilliant)}
-#game-review .rg-scores strong{text-align:center}
-#game-review .rg-scores small{text-align:center}
 @media(max-width:670px){
   .topbar{gap:6px 10px;justify-content:center}
   .topbar #auth-status{max-width:50%;margin-inline-end:0}

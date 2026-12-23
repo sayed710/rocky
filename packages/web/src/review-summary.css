@@ -1,0 +1,45 @@
+/* Finished-game summary: one table to compare both sides. Numbers sit in the outer columns, names between. */
+.rs{display:grid;gap:12px;min-width:0;font-size:.875rem;font-variant-numeric:tabular-nums}
+.rs-coach{margin:0;font-size:1rem;font-weight:600;line-height:1.5;overflow-wrap:anywhere}
+.rs-table{width:100%;table-layout:fixed;border-collapse:collapse}
+.rs-table :is(th,td){padding:5px 0;font-weight:400;text-align:center;vertical-align:middle;overflow-wrap:anywhere}
+.rs-outer{width:26%}
+.rs-table small{color:var(--muted);font-size:.75rem}
+.rs-table tbody+tbody>tr:first-child>*{border-block-start:1px solid var(--line)}
+.rs-table tbody>tr:first-child>*{padding-block-start:9px}
+.rs-table tbody>tr:last-child>*{padding-block-end:9px}
+
+.rs-table .rs-side{position:relative;vertical-align:top;text-align:start;font-weight:600;line-height:1.35;padding-block-end:8px;padding-inline:18px 6px}
+.rs-side small{display:block;font-weight:400}
+.rs-side::before{content:'';position:absolute;inset-inline-start:0;inset-block-start:8px;width:12px;height:12px;border-radius:50%;border:1px solid #967b64;background:#fff3dc}
+/* The second side mirrors the first, so both nameplates hug their own edge. */
+.rs-table .rs-side+.rs-side{text-align:end;padding-inline:6px 18px}
+.rs-side+.rs-side::before{inset-inline:auto 0}
+.rs-black::before{background:#161713}
+
+.rs-accuracy td{font-size:1.35rem;font-weight:700;line-height:1.2}
+.rs-rating small{display:block}
+.rs-rating td{font-weight:600}
+
+/* Marks line up under each other, so the names read as one column. */
+.rs-classes th>span{display:inline-block;vertical-align:middle;line-height:1.3}
+.rs-table .rs-classes th{text-align:start}
+.rs-classes .rs-mark{width:22px;height:22px;border-radius:50%;color:#000;font:bold 12px/22px system-ui;text-align:center;direction:ltr}
+.rs-classes .rs-mark+span{width:calc(100% - 30px);margin-inline-start:8px}
+.rs-classes td{font-weight:600}
+.rs-classes .rs-zero{color:var(--muted);font-weight:400}
+.rs-toggle{width:100%;min-height:44px;padding:6px 10px;border-color:var(--line);font-size:.875rem}
+
+.rs-table .rs-title{padding-block-end:2px;text-align:start;font-weight:600}
+.rs-table .rs-line{padding-block-start:0;color:var(--muted);font-size:.75rem}
+.rs-bar{display:block;height:4px;margin-block-start:4px;border-radius:2px;overflow:hidden;background:var(--line)}
+.rs-bar>span{display:block;height:100%;background:var(--fg)}
+
+/* One reviewed side: names first, numbers in a single trailing column. */
+.rs-single .rs-outer{width:38%}
+.rs-single :is(tbody th,.rs-line){text-align:start}
+
+.rs summary{padding-block:6px;cursor:pointer}
+.rs summary:focus-visible{outline:3px solid var(--sel);border-radius:6px}
+.rs details p{margin:4px 0 8px;color:var(--muted);line-height:1.6}
+@media(pointer:coarse){.rs summary{padding-block:12px}}

@@ -254,7 +254,7 @@ export class BoardView {
       if(!cell)continue;
       cell.classList.add('review-square');
       cell.style.setProperty('--verdict',color);
-      if(offset===0)continue;
+      if(offset===0||!symbol)continue;
       const badge=this.root.ownerDocument.createElement('span');
       badge.className='review-badge';
       badge.setAttribute('aria-hidden','true');
