@@ -124,6 +124,9 @@ class FakeOpeningDatabase implements OpeningDatabase {
 // Tests
 // ---------------------------------------------------------------------------
 
+/** A book of one line, for sequences the bundled one would name. */
+const FRENCH_ONLY = [{ eco: 'C00', name: 'French Defense', moves: ['e2e4', 'e7e6'], continuations: [] }];
+
 describe('OpeningExplorer (hermetic)', () => {
 
   test('known opening sequence → correct ECO code, name, and continuations', async () => {
@@ -137,7 +140,7 @@ describe('OpeningExplorer (hermetic)', () => {
 
     assert.equal(result.found, true);
     assert.equal(result.eco, 'C60');
-    assert.equal(result.name, 'Ruy Lopez (Spanish Opening)');
+    assert.equal(result.name, 'Ruy Lopez');
     assert.equal(result.matchedMoves, 5);
     assert.equal(result.outOfBook, false);
     assert.ok(result.continuations.length > 0);
@@ -161,16 +164,16 @@ describe('OpeningExplorer (hermetic)', () => {
     assert.equal(result.found, true);
     // Should match the Morphy Defense (6 moves: e4 e5 Nf3 Nc6 Bb5 a6)
     assert.equal(result.eco, 'C70');
-    assert.equal(result.name, 'Ruy Lopez, Morphy Defense');
+    assert.equal(result.name, 'Ruy Lopez: Morphy Defense');
     assert.equal(result.matchedMoves, 6);
     assert.equal(result.outOfBook, true); // 8 input moves > 6 entry moves
   });
 
   test('non-book / unknown sequence → clean "no known opening" result', async () => {
-    const db = new BundledOpeningDatabase();
+    // The bundled book names every first move, so a sequence it cannot name needs a smaller book.
+    const db = new BundledOpeningDatabase(FRENCH_ONLY);
     const explorer = new OpeningExplorer({ database: db });
 
-    // 1.a3 h4 — a nonsensical opening that no database would recognize
     const result = await explorer.explore({
       moves: ['a2a3', 'h7h5'],
     });
@@ -185,17 +188,15 @@ describe('OpeningExplorer (hermetic)', () => {
     assert.equal(result.outOfBook, false);
   });
 
-  test('another non-book sequence: 1.Nc3 Nc6 → no known opening', async () => {
-    const db = new BundledOpeningDatabase();
-    const explorer = new OpeningExplorer({ database: db });
+  test('an unknown reply keeps the name of the last known position', async () => {
+    const explorer = new OpeningExplorer({ database: new BundledOpeningDatabase() });
 
-    const result = await explorer.explore({
-      moves: ['b1c3', 'b8c6'],
-    });
+    const result = await explorer.explore({ moves: ['b1c3', 'a7a6', 'h2h4'] });
 
-    assert.equal(result.found, false);
-    assert.equal(result.eco, null);
-    assert.equal(result.name, null);
+    assert.equal(result.eco, 'A00');
+    assert.equal(result.name, 'Van Geet Opening');
+    assert.equal(result.matchedMoves, 1);
+    assert.equal(result.outOfBook, true);
   });
 
   test('engine enrichment omitted → valid result with DB fields only', async () => {
@@ -280,7 +281,7 @@ describe('OpeningExplorer (hermetic)', () => {
 
     assert.equal(result.found, true);
     assert.equal(result.eco, 'B90');
-    assert.equal(result.name, 'Sicilian Defense, Najdorf Variation');
+    assert.equal(result.name, 'Sicilian Defense: Najdorf Variation');
     assert.equal(result.matchedMoves, 10);
     assert.equal(result.outOfBook, false);
   });
@@ -371,7 +372,7 @@ describe('BundledOpeningDatabase', () => {
   });
 
   test('lookup returns notFound for unknown sequence', () => {
-    const db = new BundledOpeningDatabase();
+    const db = new BundledOpeningDatabase(FRENCH_ONLY);
     const result = db.lookup(['a2a3', 'h7h5']);
     assert.equal(result.kind, 'notFound');
   });
@@ -385,5 +386,41 @@ describe('BundledOpeningDatabase', () => {
       assert.equal(result.entry.eco, 'C70');
       assert.equal(result.matchedMoves, 6);
     }
+  });
+
+  for (const [line, eco, name] of [
+    ['e2e4 e7e5 g1f3 d7d6', 'C41', 'Philidor Defense'],
+    ['e2e4 e7e5 g1f3 b8c6 b1c3 g8f6', 'C47', 'Four Knights Game'],
+    ['e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 g7g6', 'B70', 'Sicilian Defense: Dragon Variation'],
+    ['d2d4 d7d5 c1f4', 'D00', "Queen's Pawn Game: Accelerated London System"],
+    ['e2e4 d7d5', 'B01', 'Scandinavian Defense'],
+  ] as const) {
+    test(`names ${name}`, () => {
+      const result = new BundledOpeningDatabase().lookup(line.split(' '));
+      assert.ok(result.kind === 'found');
+      assert.equal(result.entry.eco, eco);
+      assert.equal(result.entry.name, name);
+      assert.equal(result.outOfBook, false);
+    });
+  }
+
+  test('continuations lead with the most studied replies, in SAN, and carry no statistics', () => {
+    const result = new BundledOpeningDatabase().lookup(['e2e4']);
+    assert.ok(result.kind === 'found');
+    const { continuations, stats } = result.entry;
+    assert.equal(stats, undefined);
+    assert.ok(continuations.length > 1 && continuations.length <= 6);
+    assert.deepEqual(new Set(continuations.slice(0, 2).map((c) => c.san)), new Set(['e5', 'c5']));
+    assert.equal(continuations.find((c) => c.move === 'c7c5')?.name, 'Sicilian Defense');
+    assert.ok(continuations.every((c) => c.stats === undefined));
+    // The lazily built list must survive the copies callers make of an entry.
+    assert.deepEqual({ ...result.entry }.continuations, continuations);
+  });
+
+  test('a main line without a name of its own is still offered as a continuation', () => {
+    const result = new BundledOpeningDatabase().lookup('e2e4 e7e5 g1f3 b8c6 f1b5 a7a6'.split(' '));
+    assert.ok(result.kind === 'found');
+    const retreat = result.entry.continuations.find((c) => c.move === 'b5a4');
+    assert.equal(retreat?.san, 'Ba4');
   });
 });

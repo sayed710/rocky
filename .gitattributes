@@ -2,3 +2,5 @@
 # packages/chess-core/test/fixtures/atomic-reference.gen.py. Marked generated so GitHub and AI
 # review tools skip the 690 KB single-line JSON; the generator script itself is reviewed normally.
 packages/chess-core/test/fixtures/atomic-reference.json linguist-generated=true
+# Generated from the CC0 lichess-org/chess-openings list by scripts/build-opening-lines.mjs.
+packages/ai-features/src/opening-lines.ts linguist-generated=true

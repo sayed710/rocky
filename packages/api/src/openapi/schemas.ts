@@ -2106,7 +2106,7 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
     additionalProperties: false,
   },
 
-  // Carries no statistics. The bundled dataset's figures are illustrative rather than measured, so
+  // Carries no statistics. There is no measured source for them, so
   // there is deliberately no field on the wire that a client could render as real data (ADR-0127).
   OpeningContinuationView: {
     type: 'object',
