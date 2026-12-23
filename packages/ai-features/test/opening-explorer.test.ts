@@ -151,6 +151,17 @@ describe('OpeningExplorer (hermetic)', () => {
     assert.equal(morphy!.eco, 'C70');
   });
 
+  test('past the last named move, no replies are offered: they belong to an earlier position', async () => {
+    const explorer = new OpeningExplorer({ database: new BundledOpeningDatabase() });
+
+    // 1.a3 a6 is still Anderssen's Opening, whose replies are Black's — and a7a5 is now illegal.
+    const result = await explorer.explore({ moves: ['a2a3', 'a7a6'] });
+
+    assert.equal(result.name, "Anderssen's Opening");
+    assert.equal(result.outOfBook, true);
+    assert.deepEqual(result.continuations, []);
+  });
+
   test('sequence that matches a prefix then diverges â†’ deepest match, outOfBook: true', async () => {
     const db = new BundledOpeningDatabase();
     const explorer = new OpeningExplorer({ database: db });

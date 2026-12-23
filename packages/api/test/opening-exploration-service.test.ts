@@ -77,6 +77,7 @@ test('play past the end of the identified line keeps the opening and reports out
   assert.equal(outcome.eco, 'C60', 'the line that was played is still the line that was played');
   assert.equal(outcome.matchedMoves, 5, 'the book covers five plies of the seven');
   assert.equal(outcome.outOfBook, true);
+  assert.deepEqual(outcome.continuations, [], 'replies to an earlier position are not offered');
 });
 
 /**

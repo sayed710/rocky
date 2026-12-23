@@ -172,7 +172,8 @@ port, the endpoint and its refusals are unchanged. What does change:
 - The deepest line is 36 plies, still under the ceiling of 60.
 - Every legal first move has a name, so `found: false` now means only that no move was made.
 - Continuations are the book replies with the most named lines behind them, at most six. A reply
-  without a name of its own carries a null `eco` and `name`.
+  without a name of its own carries a null `eco` and `name`. Past the identified line there are none:
+  its replies belong to an earlier position and could be illegal in this one.
 - Matching is still by move order. A transposed game is now named after the order it was played in
   (`1.Nf3 Nc6 2.e4 e5 3.Bb5` is a Zukertort line) instead of not being named.
 - The "book" moves of a finished-game review come from the same list, so more of them are marked.
