@@ -184,12 +184,18 @@
         </section>
 
         <div id="clock" class="clock" aria-label="Clocks" data-i18n-aria-label="game.clocks.aria">
-          <div id="clock-white" class="clock-side" data-active="true">
-            <span class="clock-label" data-i18n="game.metadata.white">White</span>
+          <div id="clock-white" class="clock-side">
+            <span class="clock-player">
+              <span class="clock-label" data-i18n="game.metadata.white">White</span>
+              <span id="player-white" class="player-identity" hidden></span>
+            </span>
             <span class="clock-time">10:00</span>
           </div>
           <div id="clock-black" class="clock-side">
-            <span class="clock-label" data-i18n="game.metadata.black">Black</span>
+            <span class="clock-player">
+              <span class="clock-label" data-i18n="game.metadata.black">Black</span>
+              <span id="player-black" class="player-identity" hidden></span>
+            </span>
             <span class="clock-time">10:00</span>
           </div>
         </div>
@@ -219,6 +225,20 @@
             <button id="action-decline-draw" type="button" class="button" data-i18n="game.actions.declineDraw">Decline</button>
           </div>
         </div>
+        <section id="game-rematch" class="game-rematch" aria-label="Rematch" data-i18n-aria-label="game.rematch.offer" hidden>
+          <p id="rematch-status" class="count" role="status" aria-live="polite"></p>
+          <div class="analysis-controls">
+            <button id="rematch-offer" type="button" class="button" data-i18n="game.rematch.offer">Rematch</button>
+            <button id="rematch-cancel" type="button" class="button" data-i18n="game.rematch.cancel" hidden>Cancel offer</button>
+            <button id="rematch-accept" type="button" class="button" data-i18n="game.rematch.accept" hidden>Accept rematch</button>
+            <button id="rematch-decline" type="button" class="button" data-i18n="game.rematch.decline" hidden>Decline</button>
+          </div>
+          <div id="rematch-error" class="error" role="alert" hidden></div>
+        </section>
+        <section id="game-moves" class="analysis-panel game-moves" aria-labelledby="game-moves-heading" hidden>
+          <h2 id="game-moves-heading" class="analysis-title" data-i18n="game.moves.title">Moves</h2>
+          <ol id="game-move-list" class="move-list" dir="ltr" tabindex="0" aria-labelledby="game-moves-heading"></ol>
+        </section>
         <div id="board-mark-tools"></div>
         <details id="daily-vacation" hidden>
           <summary data-i18n="game.vacation.title">Vacation</summary>

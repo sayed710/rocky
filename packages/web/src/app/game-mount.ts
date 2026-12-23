@@ -45,6 +45,7 @@ import type {
   MoveExplanationResponse,
   OpeningExplorationResponse,
   PuzzleGenerationResponse,
+  GameSummary,
 } from '../api/models.js';
 import {
   clearOpening,
@@ -108,6 +109,10 @@ import { playedPosition, tones } from './replay.js';
 import { GameReviewController } from './game-review-controller.js';
 import { mountGamePgnExport } from './game-pgn-export.js';
 import { mountGameLinkShare } from './game-link-share.js';
+import { mountGameMoveList } from './game-move-list.js';
+import { mountGamePlayers } from './game-players.js';
+import { mountGameRematch, REMATCH_ARCHIVED_AFTER_MS } from './game-rematch.js';
+import { routeToPath } from './router.js';
 import { isEngineBotUserId } from '@chess-platform/game';
 import { applyAutoDirection, applyLtrIsolation, renderInterpolatedText, renderGameStatusText } from '../i18n/bidi.js';
 import { createI18nManager } from '../i18n/manager.js';
@@ -239,6 +244,53 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
     requestPgn: (requestedGameId, signal) => deps.client.games.exportPgn(requestedGameId, signal),
   });
   const gameLinkShare = mountGameLinkShare({ doc, gameId, i18n });
+  const moveList = mountGameMoveList(doc);
+  const gamePlayers = mountGamePlayers({ doc, i18n });
+  const gameInfoAbort = new AbortController();
+  let gameInfo: Promise<GameSummary> | null = null;
+  /** Unknown until the lookup answers; an archived game offers no rematch and asks the server nothing. */
+  let endedRecently = false;
+  /** One lookup per mount; a failed one is forgotten so the next caller asks again. */
+  const loadGameInfo = (): Promise<GameSummary> => {
+    gameInfo ??= Promise.resolve().then(() => deps.client.games.byId(gameId, gameInfoAbort.signal)).then((info) => {
+      // The answer may have been on its way when this screen was left for another game.
+      if (analysisDisposed) return info;
+      gamePlayers.setInfo(info);
+      endedRecently = !info.endedAt || Date.now() - Date.parse(info.endedAt) < REMATCH_ARCHIVED_AFTER_MS;
+      syncRematch();
+      return info;
+    }).catch((error: unknown) => {
+      gameInfo = null;
+      throw error;
+    });
+    return gameInfo;
+  };
+  const rematchKey = `morphy-rematch:${gameId}`;
+  const rematch = mountGameRematch({
+    ownOffer: {
+      // Storage can be refused by the browser; the offer then just is not found again after a reload.
+      get: () => { try { return doc.defaultView?.sessionStorage.getItem(rematchKey) ?? null; } catch { return null; } },
+      set: (id) => {
+        try {
+          if (id) doc.defaultView?.sessionStorage.setItem(rematchKey, id);
+          else doc.defaultView?.sessionStorage.removeItem(rematchKey);
+        } catch { /* see above */ }
+      },
+    },
+    doc,
+    i18n,
+    loadInfo: loadGameInfo,
+    seeks: deps.client.seeks,
+    createVsBot: (body) => deps.client.games.createVsBot(body),
+    openGame: (nextGameId) => { doc.defaultView?.location.assign(routeToPath({ name: 'game', gameId: nextGameId })); },
+  });
+  const syncRematch = (): void => rematch.setGame({
+    finished: lastActionState?.isOver === true && endedRecently,
+    myColor: lastMetadataState?.myColor ?? null,
+    players: lastMetadataState?.players ?? null,
+    variant: lastMetadataState?.variant ?? null,
+    timeControl: lastMetadataState?.timeControl ?? null,
+  });
   let gameReviewCapabilities: unknown = null;
   let gameOver = false;
   let gameRouteActive = true;
@@ -1505,6 +1557,8 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
     }
     pgnExport.relocalize();
     gameLinkShare.relocalize();
+    gamePlayers.relocalize();
+    rematch.relocalize();
     if (lastMetadataState) {
       renderMetadata(lastMetadataState);
     }
@@ -1590,8 +1644,10 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         authoritativeGameTurn = myTurn;
         board.setTurn(myTurn);
       },
-      onClock: (whiteMs: number, blackMs: number, daily: boolean) => {
+      onClock: (whiteMs, blackMs, daily, active) => {
         clockPanel?.setAttribute('data-daily', String(daily));
+        doc.getElementById('clock-white')?.setAttribute('data-active', String(active === 'w'));
+        doc.getElementById('clock-black')?.setAttribute('data-active', String(active === 'b'));
         if (whiteClockTimeEl) {
           whiteClockTimeEl.textContent = formatClock(whiteMs, daily);
           applyLtrIsolation(whiteClockTimeEl);
@@ -1611,6 +1667,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         authoritativeLastMove = from !== null && to !== null ? [from, to] : null;
         board.setLastMove(from, to);
       },
+      onMoves: (moves) => moveList.setMoves(moves),
       onColor: (color) => {
         if (color !== null) board.setOrientation(color === 'b' ? 'black' : 'white');
         syncBoardOwnership();
@@ -1618,6 +1675,8 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
       onMetadata: (state) => {
         lastMetadataState = state;
         syncReply();
+        gamePlayers.setPlayers(state.players);
+        syncRematch();
         if (state.variant) {
           currentVariant = state.variant;
           refreshAnalysisControls();
@@ -1632,6 +1691,8 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
       },
       onActionState: (state) => {
         lastActionState = state;
+        if (state.isOver && !gameInfo) loadGameInfo().catch(() => {});
+        syncRematch();
         // A finished or spectated board takes no moves, premoves or rejections.
         syncBoardOwnership();
         renderActionState(state);
@@ -1949,6 +2010,8 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   }
 
   controller.start();
+  // Names are a courtesy beside the clocks; the game itself never waits for them.
+  loadGameInfo().catch(() => {});
 
   // Capability and auth gating for the analysis panel.
   //
@@ -2046,6 +2109,8 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
       coachController.dispose();
       pgnExport.dispose();
       gameLinkShare.dispose();
+      gameInfoAbort.abort();
+      rematch.dispose();
     },
   };
 

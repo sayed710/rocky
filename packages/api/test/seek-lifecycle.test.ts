@@ -34,6 +34,28 @@ test('only participants see a directed seek and only its target can accept', asy
   } finally { await h.close(); }
 });
 
+test('a recipient whose accept answer was lost gets the same game by accepting again', async () => {
+  const h = await startHarness();
+  try {
+    const a = await h.makeUser('again_creator');
+    const b = await h.makeUser('again_recipient');
+    const other = await h.makeUser('again_other');
+    const created = await h.json('POST', '/v1/seeks', { token: a.token, body: {
+      variant: 'standard', rated: false, opponent: 'again_recipient',
+      timeControl: { initialMs: 300000, incrementMs: 0, delayMs: 0, kind: 'sudden_death' },
+    } });
+    const path = `/v1/seeks/${created.body.id}/accept`;
+    const first = await h.json('POST', path, { token: b.token });
+    const again = await h.json('POST', path, { token: b.token });
+    assert.equal(first.status, 200);
+    assert.equal(again.status, 200);
+    assert.deepEqual(again.body, first.body);
+    assert.equal((await h.repos.games.recentForUser(b.userId, 10)).length, 1, 'no second game');
+    assert.equal((await h.json('POST', path, { token: other.token })).status, 404);
+    assert.equal((await h.json('POST', path, { token: a.token })).status, 404);
+  } finally { await h.close(); }
+});
+
 test('seek acceptance returns 503 when game-creation coordination is exhausted', async () => {
   const h = await startHarness();
   try {
