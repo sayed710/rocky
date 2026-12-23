@@ -114,6 +114,9 @@ for (const locale of ['en', 'ar'] as const) {
     await expect(soundToggle).toHaveAttribute('aria-pressed','true');
     await guide.locator('.rg-nav button').last().click();
     await expect(page.locator('[data-square=a6] .review-badge')).toHaveText('?');
+    const meter=(await page.locator('.review-edge').boundingBox())!;
+    const corner=(await page.locator('[data-square=h1]').boundingBox())!;
+    expect(meter.x).toBeGreaterThanOrEqual(corner.x+corner.width);
     await expect(page.locator('.review-suggestion')).toHaveCount(0);
     await page.locator('#flip').click();
     await expect(page.locator('[data-square=a6] .review-badge')).toBeVisible();

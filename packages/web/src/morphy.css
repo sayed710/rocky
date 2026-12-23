@@ -367,8 +367,9 @@ body:has(#blindfold-game[aria-pressed=true]) #board :is(.cb-legal,.cb-capture)::
 #game-review-summary .game-review-stat{background:var(--bg);padding:9px 12px}
 #game-review-moves .game-review-move{border-radius:8px}
 #board .review-square::before{background:var(--verdict);opacity:.55}
-#board .review-edge{position:absolute;inset:0 0 0 auto;width:clamp(4px,1%,9px);z-index:5;pointer-events:none;background:linear-gradient(to top,#fff var(--share),#222 var(--share));box-shadow:0 0 2px #0006}
-#board .review-square:last-child .review-badge{right:10%}
+/* The meter stands beside the board, never over the h-file; the clip keeps the board's own corners. */
+#board:has(.review-edge){overflow:visible;clip-path:inset(0 -12px 0 0 round 6px)}
+#board .review-edge{position:absolute;inset:0 -11px 0 auto;width:8px;border-radius:2px;pointer-events:none;background:linear-gradient(to top,#fff var(--share),#222 var(--share));box-shadow:0 0 2px #0006}
 #board .review-square .cb-piece{z-index:4}
 #board .review-badge{
   position:absolute;right:1%;top:1%;display:grid;place-items:center;direction:ltr;
