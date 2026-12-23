@@ -301,6 +301,16 @@ export const enMessages = {
   'game.actions.playComputer': 'Play computer',
 
   // Finished-game PGN export
+  'game.moves.title': 'Moves',
+  'game.rematch.offer': 'Rematch',
+  'game.rematch.cancel': 'Cancel offer',
+  'game.rematch.accept': 'Accept rematch',
+  'game.rematch.decline': 'Decline',
+  'game.rematch.waiting': 'Rematch offered. Waiting for {handle}…',
+  'game.rematch.received': '{handle} wants a rematch.',
+  'game.rematch.declined': 'The rematch was not accepted.',
+  'game.rematch.expired': 'No answer yet, so the offer was withdrawn.',
+  'game.rematch.error': 'That did not go through. Please try again.',
   'game.export.title': 'Export',
   'game.export.downloadPgn': 'Download PGN',
   'game.export.preparing': 'Preparing the PGN file…',

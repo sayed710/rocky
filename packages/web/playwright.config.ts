@@ -40,6 +40,7 @@ const backendSpecs = [
   'game-lifecycle.spec.ts',
   'game-presence.spec.ts',
   'game-responsive.spec.ts',
+  'game-screen.spec.ts',
   'game-vs-bot.spec.ts',
   'game-vs-human.spec.ts',
   'header-menus.spec.ts',

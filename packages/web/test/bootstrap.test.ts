@@ -782,7 +782,7 @@ test('action panel: disconnect while resign confirmation is open hides confirmat
 });
 
 test('action panel: game end while confirmation is open hides confirmation', () => {
-  const { doc, socket } = setupActionPanel();
+  const { doc, socket, result } = setupActionPanel();
   const btnResign = doc.getElementById('action-resign') as unknown as typeof FakeHTMLButtonElement.prototype;
   const confirmResignEl = doc.getElementById('confirm-resign') as HTMLElement;
 
@@ -803,6 +803,8 @@ test('action panel: game end while confirmation is open hides confirmation', () 
   assert.equal(btnResign.hidden, false);
   assert.equal(btnResign.disabled, true);
   assert.equal(confirmResignEl.hidden, true);
+  // A finished game keeps listening for a rematch until the route is left.
+  result.analysis?.dispose();
 });
 
 test('action panel: abort becoming unavailable at ply >= 2 while confirmation is open hides confirmation', () => {
