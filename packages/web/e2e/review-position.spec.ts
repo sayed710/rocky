@@ -1,7 +1,7 @@
 import { openSettings } from './open-settings.js';
 import { openReview, square } from './review-page.js';
 /** Browser-only review targeting contract; API/socket fixtures isolate keyboard and locale behavior. */
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import type { GameReviewMove, GameReviewResponse } from '../src/api/models.js';
 import { makeFinishedState, sampleAnalysisResponse } from '../test/support/analysis-fixtures.js';
 
@@ -348,6 +348,18 @@ for (const locale of ['en', 'ar'] as const) {
   });
 }
 
+/** On a phone the board stays on top; the summary's first line must sit under it, not behind it. */
+const verdictUnderBoard = (page: Page) => expect.poll(() => page.evaluate(() => {
+  const verdict = document.querySelector('.rs-coach')!.getBoundingClientRect();
+  return verdict.top >= document.querySelector('#board')!.getBoundingClientRect().bottom - 1 && verdict.bottom <= innerHeight;
+})).toBe(true);
+
+test('a phone opens the review at its first line', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await openReview(page, 'ar');
+  await verdictUnderBoard(page);
+});
+
 for (const locale of ['en', 'ar'] as const) {
   test(`the guided walk explains, shows and retries the key moments in ${locale}`, async ({ page }) => {
     const ar = locale === 'ar';
@@ -436,6 +448,7 @@ for (const locale of ['en', 'ar'] as const) {
     await next.click();
     await button('Summary', 'الملخص').click();
     await expect(guide.locator('.rs-table')).toBeVisible();
+    await verdictUnderBoard(page);
     await expect(page.locator('.review-badge')).toHaveCount(0);
     expect(await sticks()).toBe(true);
     expect(sent.slice(before)).toEqual([]);

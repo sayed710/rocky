@@ -1959,7 +1959,11 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
       onResult: result => {
         reviewedBoth = requestedBoth;
         renderGameReview(result);
-        if(guideEl && !guideEl.hidden)guideEl.scrollIntoView({block:'nearest'});
+        if(guideEl && !guideEl.hidden){
+          guideEl.scrollIntoView({block:'nearest'});
+          // The sheet is taller than a phone: "nearest" alone leaves its first line above the fold.
+          guideEl.querySelector('.rs-coach')?.scrollIntoView?.({block:'nearest'});
+        }
       },
       onFailure: () => {
         currentReviewErrorKey = 'game.review.unavailableError';

@@ -186,7 +186,7 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
   const key=button('','',()=>{
     const stop=moments.find(i=>i>current);
     if(stop!==undefined){jump(stop);return;}
-    finish();start.focus({preventScroll:true});
+    finish();summary.querySelector('.rs-coach')?.scrollIntoView?.({block:'nearest'});start.focus({preventScroll:true});
   });
   key.classList.add('primary');
   walk.append(key,progress);
