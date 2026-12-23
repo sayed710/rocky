@@ -372,8 +372,13 @@ body:has(#blindfold-game[aria-pressed=true]) #board :is(.cb-legal,.cb-capture)::
 @media(max-width:560px){.player-card{grid-template-columns:1fr;gap:12px}.card-photo{width:112px}}
 #game-review-moves .game-review-move{border-radius:8px}
 #board .review-square::before{content:'';position:absolute;inset:0;pointer-events:none;background:var(--verdict);opacity:.55}
-/* The meter stands beside the board, never over the h-file; the clip keeps the board's own corners. */
-#board:has(.review-edge){overflow:visible;clip-path:inset(0 -12px 0 0 round 6px)}
+/* The meter stands beside the board, never over the h-file, so the board cannot clip; its corner squares round themselves instead. */
+#board:has(.review-edge){overflow:visible}
+#board:has(.review-edge) .cb-row:first-child .cb-sq:first-child{border-top-left-radius:6px}
+#board:has(.review-edge) .cb-row:first-child .cb-sq:last-child{border-top-right-radius:6px}
+#board:has(.review-edge) .cb-row:nth-child(8) .cb-sq:first-child{border-bottom-left-radius:6px}
+#board:has(.review-edge) .cb-row:nth-child(8) .cb-sq:last-child{border-bottom-right-radius:6px}
+#board:has(.review-edge) .cb-sq::before{border-radius:inherit}
 #board .review-edge{position:absolute;inset:0 -11px 0 auto;width:8px;border-radius:2px;pointer-events:none;background:linear-gradient(to top,#fff var(--share),#222 var(--share));box-shadow:0 0 2px #0006}
 #board .review-square .cb-piece{z-index:4}
 #board .review-badge{
