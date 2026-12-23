@@ -110,7 +110,7 @@ import { mountGamePgnExport } from './game-pgn-export.js';
 import { mountGameLinkShare } from './game-link-share.js';
 import { mountGameMoveList } from './game-move-list.js';
 import { mountGamePlayers } from './game-players.js';
-import { mountGameRematch } from './game-rematch.js';
+import { mountGameRematch, REMATCH_ARCHIVED_AFTER_MS } from './game-rematch.js';
 import { routeToPath } from './router.js';
 import { isEngineBotUserId } from '@chess-platform/game';
 import { applyAutoDirection, applyLtrIsolation, renderInterpolatedText, renderGameStatusText } from '../i18n/bidi.js';
@@ -246,10 +246,16 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   const gamePlayers = mountGamePlayers({ doc, i18n });
   const gameInfoAbort = new AbortController();
   let gameInfo: Promise<GameSummary> | null = null;
+  /** Unknown until the lookup answers; an archived game offers no rematch and asks the server nothing. */
+  let endedRecently = false;
   /** One lookup per mount; a failed one is forgotten so the next caller asks again. */
   const loadGameInfo = (): Promise<GameSummary> => {
     gameInfo ??= Promise.resolve().then(() => deps.client.games.byId(gameId, gameInfoAbort.signal)).then((info) => {
+      // The answer may have been on its way when this screen was left for another game.
+      if (analysisDisposed) return info;
       gamePlayers.setInfo(info);
+      endedRecently = !info.endedAt || Date.now() - Date.parse(info.endedAt) < REMATCH_ARCHIVED_AFTER_MS;
+      syncRematch();
       return info;
     }).catch((error: unknown) => {
       gameInfo = null;
@@ -257,7 +263,18 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
     });
     return gameInfo;
   };
+  const rematchKey = `morphy-rematch:${gameId}`;
   const rematch = mountGameRematch({
+    ownOffer: {
+      // Storage can be refused by the browser; the offer then just is not found again after a reload.
+      get: () => { try { return doc.defaultView?.sessionStorage.getItem(rematchKey) ?? null; } catch { return null; } },
+      set: (id) => {
+        try {
+          if (id) doc.defaultView?.sessionStorage.setItem(rematchKey, id);
+          else doc.defaultView?.sessionStorage.removeItem(rematchKey);
+        } catch { /* see above */ }
+      },
+    },
     doc,
     i18n,
     loadInfo: loadGameInfo,
@@ -266,7 +283,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
     openGame: (nextGameId) => { doc.defaultView?.location.assign(routeToPath({ name: 'game', gameId: nextGameId })); },
   });
   const syncRematch = (): void => rematch.setGame({
-    finished: lastActionState?.isOver === true,
+    finished: lastActionState?.isOver === true && endedRecently,
     myColor: lastMetadataState?.myColor ?? null,
     players: lastMetadataState?.players ?? null,
     variant: lastMetadataState?.variant ?? null,
@@ -1670,6 +1687,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
       },
       onActionState: (state) => {
         lastActionState = state;
+        if (state.isOver && !gameInfo) loadGameInfo().catch(() => {});
         syncRematch();
         // A finished or spectated board takes no moves, premoves or rejections.
         syncBoardOwnership();

@@ -5,6 +5,7 @@ import {
   REMATCH_WINDOW_MS, mountGameRematch, type RematchGame, type RematchOptions,
 } from '../src/app/game-rematch.js';
 import type { CreateBotGameRequest, CreateSeekRequest, SeekView } from '../src/api/models.js';
+import { NetworkError } from '../src/net/errors.js';
 import { FakeElement } from './support/analysis-fixtures.js';
 import { createTestI18n } from './support/localization-dom.js';
 
@@ -29,6 +30,7 @@ function setup(over: Partial<RematchOptions> = {}, game: RematchGame = GAME) {
   const doc = { getElementById: (id: string) => elements.get(id) ?? null } as unknown as Document;
   const server = { seeks: [] as SeekView[], failList: false };
   const log = { created: [] as CreateSeekRequest[], cancelled: [] as string[], accepted: [] as string[], bots: [] as CreateBotGameRequest[], opened: [] as string[] };
+  const saved = { id: null as string | null };
   let tick: (() => void) | null = null;
   let now = 0;
   const i18n = createTestI18n();
@@ -43,6 +45,7 @@ function setup(over: Partial<RematchOptions> = {}, game: RematchGame = GAME) {
     },
     createVsBot: async (body) => { log.bots.push(body); return { id: 'bot-game' }; },
     openGame: (id) => { log.opened.push(id); },
+    ownOffer: { get: () => saved.id, set: (id) => { saved.id = id; } },
     setInterval: (fn) => { tick = fn; return 1 as unknown as ReturnType<typeof setInterval>; },
     clearInterval: () => { tick = null; },
     now: () => now,
@@ -50,7 +53,7 @@ function setup(over: Partial<RematchOptions> = {}, game: RematchGame = GAME) {
   });
   view.setGame(game);
   return {
-    server, log, view, i18n,
+    server, log, view, i18n, saved,
     el: (id: string) => elements.get(id)!,
     click: async (id: string) => { elements.get(id)!.click(); await settle(); },
     poll: async () => { tick?.(); await settle(); },
@@ -269,14 +272,57 @@ for (const [name, leave] of [
   });
 }
 
-test('the opponent’s offer is still seen after the window, and does not vanish from the screen', async () => {
+test('an idle screen stops asking after the window, and offering then takes the opponent’s offer', async () => {
   const t = setup();
   t.advance(REMATCH_WINDOW_MS + 1);
+  await t.poll();
+  assert.equal(t.polling(), false);
   t.server.seeks = [incoming()];
-  for (let i = 0; i < 5; i++) await t.poll();
+  await t.click('rematch-offer');
+  assert.deepEqual([t.log.created, t.log.accepted], [[], ['a']]);
+});
+
+test('an offer already on screen is watched past the window until it is gone', async () => {
+  const t = setup();
+  t.server.seeks = [incoming()];
+  await t.poll();
+  t.advance(REMATCH_WINDOW_MS + 1);
+  await t.poll();
   assert.equal(t.el('rematch-accept').hidden, false);
-  for (let i = 0; i < 5; i++) await t.poll();
-  assert.equal(t.el('rematch-accept').hidden, false);
+  t.server.seeks = [];
+  await t.poll();
+  await t.poll();
+  assert.equal(t.polling(), false);
+});
+
+test('an accept whose answer was lost is asked again and opens the game', async () => {
+  let online = false;
+  const asked: string[] = [];
+  const t = setup({ seeks: {
+    list: async () => (online ? [] : [incoming()]), create: async () => seek({}), cancel: async () => {},
+    accept: async (id) => { asked.push(id); if (!online) throw new NetworkError('offline'); return incoming({ gameId: 'next' }); },
+  } });
+  await t.poll();
+  await t.click('rematch-accept');
+  assert.equal(t.el('rematch-error').hidden, false);
+  await t.poll();
+  assert.deepEqual(t.log.opened, []);
+  online = true;
+  await t.poll();
+  assert.deepEqual(t.log.opened, ['next']);
+  assert.deepEqual(asked, ['a', 'a', 'a']);
+});
+
+test('an accept the server refused is not asked again', async () => {
+  let asked = 0;
+  const t = setup({ seeks: {
+    list: async () => [incoming()], create: async () => seek({}), cancel: async () => {},
+    accept: async () => { asked += 1; throw new Error('404'); },
+  } });
+  await t.poll();
+  await t.click('rematch-accept');
+  await t.poll();
+  assert.equal(asked, 1);
 });
 
 test('polling does not re-announce an unchanged status', async () => {
@@ -291,23 +337,33 @@ test('polling does not re-announce an unchanged status', async () => {
   assert.equal(writes, 0);
 });
 
-test('after a reload the standing offer is found again and opens its game once accepted', async () => {
-  const t = setup();
-  t.server.seeks = [seek({ color: 'white' }), seek({ recipientHandle: 'carol' })];
-  await t.poll();
-  assert.equal(t.el('rematch-cancel').hidden, true, 'other challenges are not this rematch');
-  t.server.seeks = [seek({})];
-  await t.poll();
-  assert.equal(t.el('rematch-cancel').hidden, false);
-  t.server.seeks = [seek({ gameId: 'next' })];
-  await t.poll();
-  assert.deepEqual(t.log.opened, ['next']);
+test('after a reload the offer sent from this screen is found again, even once accepted', async () => {
+  for (const matched of [false, true]) {
+    const t = setup();
+    t.saved.id = 'b';
+    t.server.seeks = [seek({ gameId: matched ? 'next' : null })];
+    await t.poll();
+    assert.equal(t.el('rematch-offer').hidden, true, 'the offer still stands');
+    assert.deepEqual(t.log.opened, matched ? ['next'] : []);
+  }
 });
 
-test('an earlier rematch the server still lists does not pull the viewer into an old game', async () => {
+test('a challenge sent from elsewhere is never taken over or withdrawn, whatever its terms', async () => {
+  for (const other of [seek({ id: 'lobby' }), seek({ id: 'lobby', gameId: 'old' })]) {
+    const t = setup();
+    t.server.seeks = [other];
+    await t.poll();
+    assert.equal(t.el('rematch-cancel').hidden, true);
+    t.view.dispose();
+    await settle();
+    assert.deepEqual([t.log.cancelled, t.log.opened], [[], []]);
+  }
+});
+
+test('the offer is remembered only while it stands', async () => {
   const t = setup();
-  t.server.seeks = [seek({ gameId: 'old' })];
-  await t.poll();
-  assert.deepEqual(t.log.opened, []);
-  assert.equal(t.el('rematch-offer').hidden, false);
+  await t.click('rematch-offer');
+  assert.equal(t.saved.id, 'b');
+  await t.click('rematch-cancel');
+  assert.equal(t.saved.id, null);
 });

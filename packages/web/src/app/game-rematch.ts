@@ -7,21 +7,21 @@
  * runs out. A reload finds it again and keeps waiting. Closing the tab cannot withdraw it reliably
  * (the service worker drops requests from a closing page), so it then lapses with the server's own
  * seek lifetime, like any challenge sent from the lobby.
- * The opponent's offers are watched for as long as the screen is open, only less often once that
- * window has passed.
+ * The opponent's offers are watched for the same window; after it, offering takes one still open.
  */
 import type {
   CreateBotGameRequest, CreateSeekRequest, GameSummary, SeekView, TimeControl, Variant,
 } from '../api/models.js';
 import { renderInterpolatedText } from '../i18n/bidi.js';
 import type { I18n, MessageKey } from '../i18n/index.js';
+import { HttpError, NetworkError, TimeoutError } from '../net/errors.js';
 import type { Players, WsColor } from '../net/ws-protocol.js';
 import { botLevelOf } from './game-players.js';
 
 export const REMATCH_POLL_MS = 3_000;
 export const REMATCH_WINDOW_MS = 5 * 60_000;
-/** After the window, only every fifth tick asks the server. */
-const IDLE_POLL_EVERY = 5;
+/** A game over for longer than a challenge can stand is one from the archive. */
+export const REMATCH_ARCHIVED_AFTER_MS = 10 * 60_000;
 
 export interface RematchGame {
   readonly finished: boolean;
@@ -44,6 +44,8 @@ export interface RematchOptions {
   };
   readonly createVsBot: (body: CreateBotGameRequest) => Promise<{ readonly id: string }>;
   readonly openGame: (gameId: string) => void;
+  /** Id of the offer sent from this screen; it outlives a reload, so no other challenge is mistaken for it. */
+  readonly ownOffer: { get(): string | null; set(id: string | null): void };
   readonly setInterval?: (fn: () => void, ms: number) => ReturnType<typeof setInterval>;
   readonly clearInterval?: (id: ReturnType<typeof setInterval>) => void;
   readonly now?: () => number;
@@ -79,6 +81,11 @@ function sameTime(a: TimeControl, b: TimeControl): boolean {
   return a.kind === b.kind && a.initialMs === b.initialMs && a.incrementMs === b.incrementMs && a.delayMs === b.delayMs;
 }
 
+/** No answer, or a server failure, says nothing about whether the game was created. */
+function isUnanswered(error: unknown): boolean {
+  return error instanceof NetworkError || error instanceof TimeoutError || (error instanceof HttpError && error.status >= 500);
+}
+
 export function mountGameRematch(options: RematchOptions): MountedGameRematch {
   const { doc, i18n, seeks } = options;
   const startInterval = options.setInterval ?? ((fn, ms) => setInterval(fn, ms));
@@ -96,6 +103,8 @@ export function mountGameRematch(options: RematchOptions): MountedGameRematch {
   let terms: Terms | null = null;
   let offer: SeekView | null = null;
   let incoming: SeekView | null = null;
+  /** An offer we accepted without hearing back: the game may already exist. */
+  let unanswered: SeekView | null = null;
   let opponent = '';
   let note: MessageKey | null = null;
   let failed = false;
@@ -106,7 +115,6 @@ export function mountGameRematch(options: RematchOptions): MountedGameRematch {
   /** Bumped by everything that makes an answer still in flight describe the past. */
   let generation = 0;
   let deadline = 0;
-  let ticks = 0;
   let timer: ReturnType<typeof setInterval> | null = null;
   let announced = '';
 
@@ -142,9 +150,13 @@ export function mountGameRematch(options: RematchOptions): MountedGameRematch {
   const watch = (): void => {
     deadline = now() + REMATCH_WINDOW_MS;
     timer ??= startInterval(() => {
-      ticks += 1;
-      if (now() <= deadline || offer || ticks % IDLE_POLL_EVERY === 0) void poll();
+      if (now() <= deadline || offer || incoming || unanswered) void poll();
+      else stopPolling();
     }, REMATCH_POLL_MS);
+  };
+  const setOffer = (next: SeekView | null): void => {
+    offer = next;
+    options.ownOffer.set(next?.id ?? null);
   };
   /** Withdrawing is best effort: a seek already gone needs no withdrawing. */
   const withdraw = async (seek: SeekView): Promise<void> => {
@@ -154,18 +166,18 @@ export function mountGameRematch(options: RematchOptions): MountedGameRematch {
     if (opened || disposed) return;
     opened = true;
     stopPolling();
+    options.ownOffer.set(null);
     options.openGame(gameId);
   };
   const accept = async (seek: SeekView): Promise<void> => {
-    const matched = await seeks.accept(seek.id);
+    unanswered = null;
+    const matched = await seeks.accept(seek.id).catch((error: unknown) => {
+      if (!disposed && isUnanswered(error)) unanswered = seek;
+      throw error;
+    });
     if (matched.gameId === null) throw new Error('accepted rematch has no game');
     open(matched.gameId);
   };
-  /** Our own offer from before a reload. Matched ones are skipped: the server lists past rematches too. */
-  const findOwn = (list: readonly SeekView[], wanted: Terms, handle: string, rated: boolean): SeekView | null =>
-    list.find((seek) => seek.gameId === null && seek.creatorId === wanted.myId && seek.recipientHandle === handle
-      && seek.variant === wanted.variant && seek.color === wanted.color
-      && seek.rated === rated && sameTime(seek.timeControl, wanted.timeControl)) ?? null;
   /** Only this opponent's private challenge on the terms just played, colours swapped, is a rematch. */
   const findIncoming = (list: readonly SeekView[], wanted: Terms, rated: boolean): SeekView | null =>
     list.find((seek) => seek.gameId === null && seek.recipientHandle !== undefined
@@ -208,18 +220,20 @@ export function mountGameRematch(options: RematchOptions): MountedGameRematch {
     const mine = generation;
     polling = true;
     try {
-      const { handle, rated } = await nameOpponent(wanted);
+      const { rated } = await nameOpponent(wanted);
+      if (unanswered) return await accept(unanswered);
       const list = await seeks.list();
       if (mine !== generation || disposed) return;
       if (!offer) {
-        offer = findOwn(list, wanted, handle, rated);
+        const own = options.ownOffer.get();
+        offer = (own && list.find((seek) => seek.id === own && seek.creatorId === wanted.myId)) || null;
         if (offer) watch();
       }
       const mineNow = offer && list.find((seek) => seek.id === offer!.id);
       if (mineNow?.gameId) return open(mineNow.gameId);
       incoming = findIncoming(list, wanted, rated);
       if (offer && !mineNow) {
-        offer = null;
+        setOffer(null);
         failed = false;
         note = 'game.rematch.declined';
       }
@@ -238,7 +252,7 @@ export function mountGameRematch(options: RematchOptions): MountedGameRematch {
     // A refusal here means the other side took ours first: the next poll opens that game.
     await seeks.cancel(own.id);
     if (!isCurrent()) return;
-    offer = null;
+    setOffer(null);
     await accept(theirs);
   }, 'offer');
 
@@ -247,7 +261,7 @@ export function mountGameRematch(options: RematchOptions): MountedGameRematch {
     const mine = generation;
     await seeks.cancel(own.id);
     if (mine !== generation) return;
-    offer = null;
+    setOffer(null);
     note = 'game.rematch.expired';
   };
 
@@ -260,13 +274,14 @@ export function mountGameRematch(options: RematchOptions): MountedGameRematch {
       if (isCurrent()) open(game.id);
       return;
     }
+    if (unanswered) return accept(unanswered);
     const { handle, rated } = await nameOpponent(wanted);
     const waiting = findIncoming(await seeks.list(), wanted, rated);
     if (!isCurrent()) return;
     if (waiting) return accept(waiting);
     const created = await seeks.create({ opponent: handle, variant, timeControl, rated, color });
     if (!isCurrent()) return withdraw(created);
-    offer = created;
+    setOffer(created);
     watch();
   }, 'cancel');
 
@@ -274,7 +289,7 @@ export function mountGameRematch(options: RematchOptions): MountedGameRematch {
     const own = offer;
     if (!own) return;
     await seeks.cancel(own.id);
-    offer = null;
+    setOffer(null);
   }, 'offer');
 
   const onAccept = (): Promise<void> => act(async () => {
@@ -301,9 +316,13 @@ export function mountGameRematch(options: RematchOptions): MountedGameRematch {
   const reset = (): void => {
     generation += 1;
     stopPolling();
-    if (offer && !opened) void withdraw(offer);
+    if (offer && !opened) {
+      void withdraw(offer);
+      setOffer(null);
+    }
     offer = null;
     incoming = null;
+    unanswered = null;
     note = null;
     failed = false;
   };

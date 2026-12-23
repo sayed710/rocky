@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { GameSummary } from '../src/api/models.js';
 import { createApp } from '../src/app/composition.js';
 import { mountGame } from '../src/app/game-mount.js';
 import { FakeSocketFactory } from './support/fake-socket.js';
@@ -974,3 +975,51 @@ test('the clock highlight follows the side to move and clears when the game ends
     app.dispose();
   }
 });
+
+for (const [name, endedMinutesAgo, offered] of [['just finished', 1, true], ['archived', 60, false], ['left', 1, false]] as const) {
+  test(`game lookup answer on a ${name} game: rematch ${offered ? 'offered' : 'not offered'}`, async () => {
+    const sockets = new FakeSocketFactory();
+    const app = createTestApp(sockets);
+    const { doc, elements } = createGameDocument();
+    let named = 0;
+    elements.set('game-rematch', new FakeElement('game-rematch'));
+    for (const id of ['player-white', 'player-black']) {
+      elements.set(id, Object.assign(new FakeElement(id), { replaceChildren: (...names: unknown[]) => { named += names.length; } }));
+    }
+    let answer: (info: GameSummary) => void = () => {};
+    app.api.games.byId = () => new Promise((resolve) => { answer = resolve; });
+    const mounted = mountGame({
+      doc, boardEl: elements.get('board')! as unknown as HTMLElement,
+      gameId: 'ended', ...gameServices(app), token: 'test-token',
+      restorePromise: Promise.resolve(null),
+    });
+    try {
+      sockets.last.open();
+      sockets.last.emit({
+        t: 'joined', gameId: 'ended', role: 'white',
+        state: {
+          gameId: 'ended', variant: 'standard', players: { white: 'u1', black: 'u2' },
+          timeControl: { initialMs: 600_000, incrementMs: 0, delayMs: 0, kind: 'sudden_death' },
+          fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+          fenHash: 'ended', ply: 0, turn: 'w', clock: { w: 60_000, b: 60_000 }, turnStartedAt: null,
+          status: { over: true, result: '1-0', reason: 'resignation' }, drawOffer: null, moves: [], legalMoves: {}, chess960StartId: null,
+        },
+      });
+      await new Promise((resolve) => setImmediate(resolve));
+      if (name === 'left') mounted.analysis.dispose();
+      answer({
+        whiteHandle: 'alice', blackHandle: 'bob', whiteRating: null, blackRating: null, rated: false,
+        endedAt: new Date(Date.now() - endedMinutesAgo * 60_000).toISOString(),
+      } as unknown as GameSummary);
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(elements.get('game-rematch')!.hidden, !offered);
+      assert.equal(named > 0, name !== 'left', 'a screen already left names nobody');
+    } finally {
+      mounted.controller.dispose();
+      mounted.board.dispose();
+      mounted.connectivity.dispose();
+      mounted.analysis.dispose();
+      app.dispose();
+    }
+  });
+}
