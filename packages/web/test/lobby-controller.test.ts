@@ -582,3 +582,12 @@ test('a server slower than the timer is still heard', async () => {
   await lobby.settle();
   assert.deepEqual(lobby.matched, ['g9']);
 });
+
+test('an open daily seek does not speed the lobby up', async () => {
+  const lobby = pacedLobby(async () => [
+    makeSeek({ creatorId: 'me', timeControl: { kind: 'daily', initialMs: 86_400_000, incrementMs: 0, delayMs: 0 } }),
+  ]);
+  lobby.ctrl.start();
+  await lobby.settle();
+  assert.deepEqual(lobby.paces, [10_000]);
+});

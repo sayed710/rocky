@@ -27,7 +27,7 @@ export type BotGameResult =
   | { readonly ok: true; readonly gameId: string }
   | { readonly ok: false; readonly message: string };
 
-/** How often to ask while the viewer's own seek is open: its acceptance is what they are waiting for. */
+/** How often to ask while the viewer's own live seek is open: its acceptance is what they are waiting for. */
 export const OWN_SEEK_REFRESH_MS = 2_000;
 
 /** Callbacks the bootstrap wires to DOM elements. */
@@ -125,7 +125,9 @@ export class LobbyController {
         (s.timeControl.kind !== 'daily' || this.seeks.some(old=>old.id===s.id && old.gameId===null)));
       this.seeks = seeks;
       // Once matched, the page is on its way to the game: asking fast would restart that navigation.
-      const waiting = !matched && viewer !== undefined && openSeeks.some((s) => s.creatorId === viewer);
+      // A daily game is played over days, so nobody waits on the page for it.
+      const waiting = !matched && viewer !== undefined
+        && openSeeks.some((s) => s.creatorId === viewer && s.timeControl.kind !== 'daily');
       if (this.timerId !== null) {
         this.schedule(waiting ? Math.min(OWN_SEEK_REFRESH_MS, this.refreshIntervalMs) : this.refreshIntervalMs);
       }

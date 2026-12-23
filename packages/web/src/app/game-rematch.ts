@@ -109,6 +109,7 @@ export function mountGameRematch(options: RematchOptions): MountedGameRematch {
   let incoming: SeekView | null = null;
   /** An offer we accepted without hearing back: the game may already exist. */
   let unanswered: SeekView | null = null;
+  let accepting: Promise<void> | null = null;
   let opponent = '';
   let note: MessageKey | null = null;
   let failed = false;
@@ -175,15 +176,18 @@ export function mountGameRematch(options: RematchOptions): MountedGameRematch {
     options.ownOffer.set(null);
     options.openGame(gameId);
   };
-  const accept = async (seek: SeekView): Promise<void> => {
-    unanswered = null;
+  const requestAccept = async (seek: SeekView): Promise<void> => {
     const matched = await seeks.accept(seek.id).catch((error: unknown) => {
-      if (!disposed && isUnanswered(error)) unanswered = seek;
+      unanswered = !disposed && isUnanswered(error) ? seek : null;
       throw error;
     });
+    unanswered = null;
     if (matched.gameId === null) throw new Error('accepted rematch has no game');
     open(matched.gameId);
   };
+  /** One acceptance at a time: a button pressed while the poll asks again shares that answer. */
+  const accept = (seek: SeekView): Promise<void> =>
+    accepting ??= requestAccept(seek).finally(() => { accepting = null; });
   /** Only this opponent's private challenge on the terms just played, colours swapped, is a rematch. */
   const findIncoming = (list: readonly SeekView[], wanted: Terms, rated: boolean): SeekView | null =>
     list.find((seek) => seek.gameId === null && seek.recipientHandle !== undefined
@@ -326,6 +330,7 @@ export function mountGameRematch(options: RematchOptions): MountedGameRematch {
     const standing = own && list.find((seek) => seek.id === own && seek.creatorId === myId);
     if (standing && standing.gameId) return open(standing.gameId);
     if (standing) await seeks.cancel(standing.id);
+    if (!isCurrent()) return;
     options.ownOffer.set(null);
     const theirs = findIncoming(list, wanted, rated);
     incoming = null;

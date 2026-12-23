@@ -492,3 +492,42 @@ test('an offer that arrived since the last poll is declined too', async () => {
   await t.click('new-opponent');
   assert.deepEqual(t.log.cancelled, ['a']);
 });
+
+for (const button of ['new-opponent', 'rematch-offer']) {
+  test(`${button} pressed while a lost accept is being asked again waits for that answer`, async () => {
+    let answer: (value: SeekView) => void = () => {};
+    const accepted: string[] = [];
+    const created: CreateSeekRequest[] = [];
+    const t = setup({ seeks: {
+      list: async () => (accepted.length ? [] : [incoming()]), cancel: async () => {},
+      create: async (body) => { created.push(body); return seek({}); },
+      accept: (id) => {
+        accepted.push(id);
+        return accepted.length === 1 ? Promise.reject(new NetworkError('offline')) : new Promise((resolve) => { answer = resolve; });
+      },
+    } });
+    await t.poll();
+    await t.click('rematch-accept');
+    await t.poll();
+    await t.click(button);
+    answer(incoming({ gameId: 'next' }));
+    await settle();
+    assert.deepEqual([accepted, created, t.log.opened, t.log.lobby], [['a', 'a'], [], ['next'], 0]);
+  });
+}
+
+test('leaving while a standing offer is withdrawn touches nothing afterwards', async () => {
+  let confirmCancel: () => void = () => {};
+  const cancelled: string[] = [];
+  const t = setup({ seeks: {
+    list: async () => [seek({}), incoming()], create: async () => seek({}), accept: async () => seek({}),
+    cancel: (id) => { cancelled.push(id); return new Promise((resolve) => { confirmCancel = resolve; }); },
+  } });
+  t.saved.id = 'b';
+  await t.click('new-opponent');
+  t.view.dispose();
+  t.saved.id = 'later';
+  confirmCancel();
+  await settle();
+  assert.deepEqual([cancelled, t.saved.id], [['b'], 'later']);
+});
