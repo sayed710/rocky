@@ -16,6 +16,14 @@ test('public profile saves, cancels and removes a photo across sessions',async({
   await card.locator('select').selectOption('♞');
   await card.locator('input[type=file]').setInputFiles('public/morphy/walnut-grain.png');
   await expect(card.locator('canvas')).toBeVisible({timeout:15000});
+  await page.click('#open-settings');
+  await page.selectOption('#locale-select','ar');
+  await page.keyboard.press('Escape');
+  await expect(card.locator('[name=bio]')).toHaveValue('Chess and coffee');
+  await expect(card.getByText('حفظ الملف')).toBeVisible();
+  await page.click('#open-settings');
+  await page.selectOption('#locale-select','en');
+  await page.keyboard.press('Escape');
   await card.getByText('Save profile').click();
   await expect(card.getByText('Saved')).toBeVisible({timeout:15000});
   await page.reload();
