@@ -937,3 +937,40 @@ test('disposing and remounting does not stack persistent game action handlers', 
   second.connectivity.dispose();
   secondApp.dispose();
 });
+
+test('the clock highlight follows the side to move and clears when the game ends', () => {
+  const sockets = new FakeSocketFactory();
+  const app = createTestApp(sockets);
+  const { doc, elements } = createGameDocument();
+  const mounted = mountGame({
+    doc, boardEl: elements.get('board')! as unknown as HTMLElement,
+    gameId: 'clock-turn', ...gameServices(app), token: 'test-token',
+    restorePromise: Promise.resolve(null),
+  });
+  const active = () => ['clock-white', 'clock-black'].map((id) => elements.get(id)!.getAttribute('data-active'));
+  const join = (turn: 'w' | 'b', status: object) => sockets.last.emit({
+    t: 'joined', gameId: 'clock-turn', role: 'white',
+    state: {
+      gameId: 'clock-turn', variant: 'standard', players: { white: 'u1', black: 'u2' },
+      timeControl: { initialMs: 600_000, incrementMs: 0, delayMs: 0, kind: 'sudden_death' },
+      fen: `rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR ${turn} KQkq - 0 1`,
+      fenHash: 'clock-turn', ply: 0, turn, clock: { w: 60_000, b: 60_000 }, turnStartedAt: null,
+      status, drawOffer: null, moves: [], legalMoves: {}, chess960StartId: null,
+    },
+  });
+  try {
+    sockets.last.open();
+    join('w', { over: false });
+    assert.deepEqual(active(), ['true', 'false']);
+    join('b', { over: false });
+    assert.deepEqual(active(), ['false', 'true']);
+    join('b', { over: true, result: '1-0', reason: 'resignation' });
+    assert.deepEqual(active(), ['false', 'false']);
+  } finally {
+    mounted.controller.dispose();
+    mounted.board.dispose();
+    mounted.connectivity.dispose();
+    mounted.analysis.dispose();
+    app.dispose();
+  }
+});

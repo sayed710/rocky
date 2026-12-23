@@ -671,8 +671,10 @@ export class GamesApi {
     this.execute = execute;
   }
 
-  byId(id: string): Promise<GameSummary> {
-    return this.execute<GameSummary>({ method: 'GET', path: `/v1/games/${encodeURIComponent(id)}` });
+  byId(id: string, signal?: AbortSignal): Promise<GameSummary> {
+    return this.execute<GameSummary>({
+      method: 'GET', path: `/v1/games/${encodeURIComponent(id)}`, ...(signal !== undefined ? { signal } : {}),
+    });
   }
 
   createVsBot(body: CreateBotGameRequest): Promise<GameSummary> {

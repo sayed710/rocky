@@ -24,6 +24,7 @@ import {
 } from '@chess-platform/persistence';
 import { moderationReportSummaryView, moderationReportView, playerReportReceiptView } from './moderation/report-presenters';
 import { AuthService } from './auth/service';
+import { gameSummaryWithPlayers } from './game-summary-players';
 import { seekViews } from './seek-views';
 import type { RequestMeta } from './auth/service';
 import { EMAIL_ADDRESS_PATTERN } from './email/address.js';
@@ -2209,7 +2210,7 @@ export function buildRouter(deps: RouteDeps): Router {
     async (ctx) => {
       const game = await repos.games.findById(ctx.params['id']!);
       if (!game) throw HttpError.notFound('game not found');
-      return json(200, gameSummaryView(game));
+      return json(200, await gameSummaryWithPlayers(game, repos));
     },
   );
 
