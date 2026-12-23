@@ -14,7 +14,7 @@
  * lands in a later increment.
  */
 import type { GameSync, GameSyncState, PresenceInfo } from '../net/game-sync.js';
-import type { WsColor, Role, Variant, TimeControl } from '../net/ws-protocol.js';
+import type { MoveView, WsColor, Role, Variant, TimeControl } from '../net/ws-protocol.js';
 import { applyMove } from '../core/mover.js';
 import type { PromotionRole } from '../core/interaction.js';
 import { interpolateRemaining } from '@chess-platform/realtime-gateway/latency';
@@ -81,7 +81,8 @@ export interface GameControllerCallbacks {
   onVacation?: (available:boolean, until:number|null)=>void;
   onConditionalTurn?: (ply:number|null) => void;
   /** Called when the clock values change (ms remaining for white / black). */
-  onClock: (whiteMs: number, blackMs: number, daily: boolean) => void;
+  /** `active` is the side to move, or null once the game is over. */
+  onClock: (whiteMs: number, blackMs: number, daily: boolean, active: WsColor | null) => void;
   /** Called when the game status changes (e.g. "playing", "checkmate 1-0"). */
   onStatus: (text: string) => void;
   /**
@@ -89,6 +90,8 @@ export interface GameControllerCallbacks {
    * highlight it. Called with `null` when there are no moves yet.
    */
   onLastMove?: (from: string | null, to: string | null) => void;
+  /** Called when the authoritative move ledger changes, by a move or by a new snapshot. */
+  onMoves?: (moves: readonly MoveView[]) => void;
   /**
    * Called when {@link GameController.lastReplayedMove} changes, including when it becomes `null`.
    *
@@ -155,6 +158,7 @@ export class GameController {
   private lastReplayed: { readonly fen: string; readonly uci: string } | null = null;
   private currentMyTurn: boolean | undefined = undefined;
   private currentLastMove: { from: string; to: string } | null | undefined = undefined;
+  private currentMoves: readonly MoveView[] = [];
   private currentClock: { w: number; b: number } | undefined = undefined;
   private lastEmittedSec: { w: number; b: number } | undefined = undefined;
   private currentActionState: GameActionState | undefined = undefined;
@@ -367,7 +371,8 @@ export class GameController {
     if (shouldEmit) {
       this.currentClock = { w: displayW, b: displayB };
       this.lastEmittedSec = { w: secW, b: secB };
-      this.callbacks.onClock(displayW, displayB, state.snapshot?.timeControl?.kind === 'daily');
+      this.callbacks.onClock(displayW, displayB, state.snapshot?.timeControl?.kind === 'daily',
+        state.status?.over === false ? state.turn : null);
     }
   }
 
@@ -481,6 +486,14 @@ export class GameController {
         this.currentLastMove = lastMove;
         this.callbacks.onLastMove(lastMove?.from ?? null, lastMove?.to ?? null);
       }
+    }
+
+    // --- Move ledger ---
+    const previousMoves = this.currentMoves;
+    if (state.moves.length !== previousMoves.length ||
+        state.moves.some((move, i) => move.ply !== previousMoves[i]!.ply || move.san !== previousMoves[i]!.san)) {
+      this.currentMoves = state.moves;
+      this.callbacks.onMoves?.(state.moves);
     }
 
     // --- Action State ---
