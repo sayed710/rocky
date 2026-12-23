@@ -35,7 +35,7 @@ function bestLine(move:GameReviewMove,variant:string):string[] {
 }
 
 export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar:boolean,
-    label:(value:string)=>string, visit:(index:number)=>void){
+    label:(value:string)=>string, visit:(index:number)=>void, onQuiz:()=>void=()=>{}){
   const doc=root.ownerDocument;
   const t=(en:string,arabic:string)=>ar?arabic:en;
   const el=<K extends keyof HTMLElementTagNameMap>(tag:K,text='',cls='')=>{
@@ -98,13 +98,24 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
   const title=el('strong'),detail=el('div'),evaluation=el('small');
   const mentor=el('div','','mentor-tip');
   const options=doc.getElementById('mentor-options');
-  const refreshMentor=()=>{
-    const m=moves[current];
-    if(m && review.variant==='standard')mentorTip(mentor,m,bestLine(m,review.variant),ar);
-    else{mentor.replaceChildren();mentor.hidden=true;}
-    detail.hidden=options?.dataset.coach==='nour' && !!m && !mentor.hidden && !!mentor.querySelector('button');
+  // An open quiz owns the answer: nothing else in the guide may show or say it until it is solved.
+  const solved=new Set<number>();
+  let quizzing=false;
+  const setQuizzing=(open:boolean)=>{
+    quizzing=open;
+    detail.hidden=open;
+    insight.hidden=open || !moves[current];
   };
-  options?.addEventListener('change',refreshMentor);
+  const refreshMentor=()=>{
+    const m=moves[current],index=current;
+    if(m && review.variant==='standard'){
+      setQuizzing(mentorTip(mentor,m,bestLine(m,review.variant),ar,solved.has(index)?undefined:()=>{
+        solved.add(index);silence();setQuizzing(false);onQuiz();
+      }));
+    }else{mentor.replaceChildren();mentor.hidden=true;setQuizzing(false);}
+  };
+  const changeMentor=()=>{silence();refreshMentor();onQuiz();};
+  options?.addEventListener('change',changeMentor);
   const coach=el('div','','rg-coach');coach.setAttribute('aria-live','polite');
   const insight=el('details'),reason=el('p'),variation=el('div');
   variation.dir='ltr';
@@ -156,7 +167,7 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
     }
     const m=moves[current]!;
     const narration=[white(m)?t('White','الأبيض'):t('Black','الأسود'),m.san,
-      label(gameReviewAnnotation(m.classification).label),detail.hidden?'':detail.textContent,mentor.querySelector('span')?.textContent,reason.textContent];
+      label(gameReviewAnnotation(m.classification).label),...(quizzing?[]:[detail.textContent]),mentor.querySelector('span')?.textContent,...(quizzing?[]:[reason.textContent])];
     const utterance=new win.SpeechSynthesisUtterance(narration.join('. ').replace(/[\u2066-\u2069]/g,''));
     utterance.voice=voice;
     utterance.lang=voice.lang;
@@ -253,7 +264,6 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
       balance.title=played?t('After move · White’s perspective','بعد النقلة · من منظور الأبيض'):t('Position before the move · White’s perspective','قبل النقلة · من منظور الأبيض');
       value.setAttribute('aria-label',balance.title+' '+value.textContent);
     }
-    insight.hidden=!m;
     if(!m){
       title.textContent=review.isPartial?t('Partial review','مراجعة جزئية'):t('Game overview','ملخص المباراة');
       detail.textContent=moments.length?t('Select a point to explore a move.','اختار نقطة على المنحنى عشان تراجع النقلة.'):t('No flagged mistakes in these moves.','مفيش أخطاء مسجّلة في النقلات دي.');
@@ -295,8 +305,8 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
   root.addEventListener('keydown',navigate);
   root.replaceChildren(scores,graph,balance,coach,mentor,start,bar,tools,key,explanation);
   root.hidden=false;select(-1);
-  return {select,get played(){return played;},dispose(){
-    options?.removeEventListener('change',refreshMentor);
+  return {select,get played(){return played;},get quizzing(){return quizzing;},dispose(){
+    options?.removeEventListener('change',changeMentor);
     sounds.close();root.classList.remove('rg-playing');root.removeEventListener('keydown',navigate);
     silence();stop();root.replaceChildren();root.hidden=true;
   }};

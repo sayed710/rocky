@@ -124,10 +124,21 @@ for (const locale of ['en', 'ar'] as const) {
       if(mentor==='off')await expect(tip).toBeHidden();
       else await expect(tip.locator('img')).toHaveAttribute('src','/morphy/'+mentor+'.svg');
       if(mentor==='nour'){
+        // An open quiz keeps its answer off the arrow, the status line and the explanation.
+        await guide.locator('.rg-tools button').first().click();
+        await expect(page.locator('.review-suggestion')).toHaveCount(0);
+        await expect(status).not.toContainText('e7e5');
+        await expect(guide.locator('.rg-coach summary')).toBeHidden();
+        await expect(guide.locator('.rg-coach')).not.toContainText('e5',{useInnerText:true});
         await tip.getByText('a6',{exact:true}).click();
+        await expect(page.locator('.review-suggestion')).toHaveCount(0);
         await expect(tip).toContainText(locale==='ar'?'جرّب':'Try again');
         await tip.getByText('e5',{exact:true}).click();
         await expect(tip).toContainText('✓');
+        await expect(page.locator('.review-suggestion')).toHaveCount(1);
+        await expect(status).toContainText('e7e5');
+        await expect(guide.locator('.rg-coach summary')).toBeVisible();
+        await guide.locator('.rg-tools button').first().click();
       }
     }
     const meter=(await page.locator('.review-edge').boundingBox())!;
@@ -167,6 +178,13 @@ for (const locale of ['en', 'ar'] as const) {
     await audio.click();
     await page.evaluate(()=>window.dispatchEvent(new Event('voiceschanged')));
     await expect(page.locator('body')).toHaveAttribute('data-spoken',new RegExp('^'+locale+'.*e5.*1\\.50'));
+    // Another coach never leaves the previous one talking.
+    await page.click('#open-settings');
+    await page.click('#mentor-options button[value=omar]');
+    await expect(page.locator('body')).not.toHaveAttribute('data-spoken');
+    await page.keyboard.press('Escape');
+    await audio.click();
+    await expect(page.locator('body')).toHaveAttribute('data-spoken');
     await audio.press('ArrowLeft');
     await expect(page.locator('body')).not.toHaveAttribute('data-spoken');
     await expect(rows.first()).toHaveAttribute('aria-current','step');

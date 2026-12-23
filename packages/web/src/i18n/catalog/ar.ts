@@ -711,6 +711,7 @@ export const arMessages = {
   "game.review.noteSignedIn": "راجع نقلاتك بعد المباراة.",
   "game.review.noteSignedOut": "سجّل الدخول لمراجعة مباراتك.",
   "game.review.statusReviewing": "جارٍ مراجعة {san}. أفضل نقلة: {bestMove}.",
+  'game.review.statusQuiz': 'جارٍ مراجعة {san}. تقدر تلاقي النقلة الأفضل؟',
   "game.review.bestMoveNotAvailable": "غير متاح",
   "game.review.partialNote": "مراجعة جزئية: حُلّلت أول {analyzed} نقلة من أصل {total} من نقلات اللاعب بسبب حد النقلات. اختر نقلة لعرض الوضعية قبل لعبها.",
   "game.review.historicalNote": "مراجعة جزئية: حُلّلت {analyzed} نقلة من أصل {total} من نقلات اللاعب. سُجّلت نقلتك الأخيرة وفق قواعد سابقة للشطرنج الذري لم تعد تسمح بها، لذا لا يمكن تحليلها. اختر نقلة لعرض الوضعية قبل لعبها.",

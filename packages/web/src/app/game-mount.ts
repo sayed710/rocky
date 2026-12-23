@@ -45,6 +45,7 @@ import type {
   MoveExplanationResponse,
   OpeningExplorationResponse,
   PuzzleGenerationResponse,
+  GameReviewMove,
   GameSummary,
 } from '../api/models.js';
 import {
@@ -1569,10 +1570,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
       renderGameReview(lastReviewResult);
     }
     if (statusEl && selectedReviewPresentation !== null) {
-      renderInterpolatedText(statusEl, i18n.t('game.review.statusReviewing'), {
-        san: selectedReviewPresentation.san,
-        bestMove: selectedReviewPresentation.bestMove ?? i18n.t('game.review.bestMoveNotAvailable'),
-      });
+      renderReviewStatus();
     }
     refreshAnalysisControls();
     refreshPuzzleControls();
@@ -1738,6 +1736,24 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
     }
   };
 
+  /** Name the move under review, and its better alternative unless a quiz is asking for it. */
+  const renderReviewStatus = (): void => {
+    if (!statusEl || !selectedReviewPresentation) return;
+    const { san, bestMove } = selectedReviewPresentation;
+    if (guide?.quizzing) renderInterpolatedText(statusEl, i18n.t('game.review.statusQuiz'), { san });
+    else renderInterpolatedText(statusEl, i18n.t('game.review.statusReviewing'), {
+      san, bestMove: bestMove ?? i18n.t('game.review.bestMoveNotAvailable'),
+    });
+  };
+
+  /** Draw the arrow that belongs to the reviewed move; an open quiz withholds it. */
+  const renderReviewArrow = (move: GameReviewMove): void => {
+    const reply = move.classification === 'brilliant' && move.assessment.bestLine[0] === move.move
+      ? move.assessment.bestLine[1] ?? null : null;
+    board.view.setReviewSuggestion(showingPlayed ? (move.assessment.bestMove === move.move ? reply : null)
+      : guide?.quizzing ? null : move.assessment.bestMove);
+  };
+
   /** Render a controller-approved review and its navigable pre-move positions. */
   const renderGameReview = (review: Awaited<ReturnType<GambitClient['games']['review']>>): void => {
     guide?.dispose();
@@ -1837,24 +1853,22 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
           board.setTurn(false);
           if (move.move.length >= 4) board.setLastMove(move.move.slice(0, 2), move.move.slice(2, 4));
           if(guideEl){
-            const reply=move.classification==='brilliant' && move.assessment.bestLine[0]===move.move
-              ? move.assessment.bestLine[1]??null : null;
-            board.view.setReviewSuggestion(showingPlayed?(move.assessment.bestMove===move.move?reply:null):move.assessment.bestMove);
+            renderReviewArrow(move);
             if(showingPlayed)board.view.showVerdict(move.move,annotation.symbol,tones[annotation.tone]??'#888',move.san.startsWith('O-O'),whiteScore(move));
           }
-          if (statusEl) {
-            renderInterpolatedText(statusEl, i18n.t('game.review.statusReviewing'), {
-              san: move.san,
-              bestMove: move.assessment.bestMove ?? i18n.t('game.review.bestMoveNotAvailable'),
-            });
-          }
+          renderReviewStatus();
           refreshReturnFinalVisibility();
         });
         return row;
       }));
       if(guideEl && review.moves.length){
         const rowAt=(index:number)=>gameReviewMovesEl.children[index] as HTMLButtonElement|undefined;
-        guide=mountReviewGuide(guideEl,review,i18n.locale==='ar',classificationLabel,i=>rowAt(i)?.click());
+        guide=mountReviewGuide(guideEl,review,i18n.locale==='ar',classificationLabel,i=>rowAt(i)?.click(),()=>{
+          const move=review.moves[activeReviewIndex];
+          if(!move)return;
+          renderReviewArrow(move);
+          renderReviewStatus();
+        });
         if(activeReviewIndex<0)guideEl.closest?.('.sidebar')?.scrollTo?.({top:0});
         activeReviewButton=rowAt(activeReviewIndex);
         activeReviewButton?.setAttribute('aria-current','step');
