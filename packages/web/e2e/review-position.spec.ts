@@ -117,6 +117,9 @@ for (const locale of ['en', 'ar'] as const) {
     const meter=(await page.locator('.review-edge').boundingBox())!;
     const corner=(await page.locator('[data-square=h1]').boundingBox())!;
     expect(meter.x).toBeGreaterThanOrEqual(corner.x+corner.width);
+    // A clipped meter keeps its box, so ask the browser how much of it is really shown.
+    await expect(page.locator('.review-edge')).toBeInViewport({ratio:.95});
+    await expect(page.locator('[data-square=h1]')).toHaveCSS('border-bottom-right-radius','6px');
     await expect(page.locator('.review-suggestion')).toHaveCount(0);
     await page.locator('#flip').click();
     await expect(page.locator('[data-square=a6] .review-badge')).toBeVisible();
