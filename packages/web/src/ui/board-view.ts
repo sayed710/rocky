@@ -116,6 +116,7 @@ export class BoardView {
   private readonly onFeedback: (feedback: MoveFeedback) => void;
   private orientation: Color;
   private suggestion: string | null = null;
+  private verdict: {move:string;symbol:string;color:string;score:number}|null=null;
   private pieces = new Map<Square, Piece>();
 
   private dragFrom: Square | null = null;
@@ -199,6 +200,7 @@ export class BoardView {
   /** Set the position: updates both the rendered pieces and the interaction. */
   setPosition(fen: string): void {
     this.suggestion=null;
+    this.verdict=null;
     const nextPieces = parsePlacement(fen);
     this.markFen=fen;
     const restorePromotionFocus = this.overlay !== null;
@@ -220,6 +222,45 @@ export class BoardView {
     this.root.querySelector('.review-suggestion')?.remove();
     this.suggestion=uci && /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(uci)?uci:null;
     this.drawSuggestion();
+  }
+
+  showVerdict(move:string,symbol:string,color:string,castle:boolean,score:number):void {
+    this.verdict={move,symbol,color,score};
+    this.drawVerdict();
+    if(this.root.ownerDocument.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+    const slide=(from:string,to:string)=>{
+      const find=(sq:string)=>this.root.querySelector<HTMLElement>('[data-square="'+sq+'"]');
+      const a=find(from)?.getBoundingClientRect(),cell=find(to),b=cell?.getBoundingClientRect();
+      if(a&&b)cell?.querySelector('.cb-piece')?.animate?.([
+        {transform:'translate('+(a.left-b.left)+'px,'+(a.top-b.top)+'px)'},{transform:'translate(0,0)'}
+      ],{duration:195,easing:'cubic-bezier(.2,.7,.3,1)'});
+    };
+    slide(move.slice(0,2),move.slice(2,4));
+    const rank=move[1];
+    if(rank && castle)slide((move[2]==='g'?'h':'a')+rank,(move[2]==='g'?'f':'d')+rank);
+  }
+
+  private drawVerdict():void {
+    if(!this.verdict)return;
+    const {move,symbol,color}=this.verdict;
+    const meter=this.root.ownerDocument.createElement('span');
+    meter.className='review-edge';
+    meter.setAttribute('aria-hidden','true');
+    meter.style.setProperty('--share',String(50+50*this.verdict.score)+'%');
+    if(this.orientation==='black')meter.style.transform='rotate(180deg)';
+    this.root.append(meter);
+    for(const offset of [0,2]){
+      const cell=this.root.querySelector<HTMLElement>('[data-square="'+move.slice(offset,offset+2)+'"]');
+      if(!cell)continue;
+      cell.classList.add('review-square');
+      cell.style.setProperty('--verdict',color);
+      if(offset===0)continue;
+      const badge=this.root.ownerDocument.createElement('span');
+      badge.className='review-badge';
+      badge.setAttribute('aria-hidden','true');
+      badge.textContent=symbol;
+      cell.append(badge);
+    }
   }
 
   private drawSuggestion():void {
@@ -771,6 +812,7 @@ export class BoardView {
     }
     // Preserve the overlay across re-renders.
     this.root.innerHTML = rowElements.join('');
+    this.drawVerdict();
     this.drawSuggestion();
     this.marks?.render(this.orientation==='black',this.markFen);
     if (this.overlay) this.root.appendChild(this.overlay);

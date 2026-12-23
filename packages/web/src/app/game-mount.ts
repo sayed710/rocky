@@ -104,7 +104,8 @@ import { renderConditionalReply } from './conditional-reply.js';
 import { formatClock, formatTimeControl } from './render-helpers.js';
 import type { AuthSession } from './auth-controller.js';
 import { gameReviewAnnotation } from './game-review-annotation.js';
-import { mountReviewGuide } from './review-guide.js';
+import { mountReviewGuide, whiteScore } from './review-guide.js';
+import { playedPosition, tones } from './replay.js';
 import { GameReviewController } from './game-review-controller.js';
 import { mountGamePgnExport } from './game-pgn-export.js';
 import { mountGameLinkShare } from './game-link-share.js';
@@ -229,6 +230,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   const guideEl = doc.getElementById('review-guide');
   let guide: ReturnType<typeof mountReviewGuide> | undefined;
   let activeReviewIndex = -1;
+  let showingPlayed = false;
   let activeReviewButton: HTMLButtonElement | undefined;
   const reviewTotal = doc.getElementById('review-total');
   const gameReviewMovesEl = doc.getElementById('game-review-moves');
@@ -392,6 +394,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
 
   /** Remove all private review nodes from persistent route DOM. */
   const clearGameReview = (): void => {
+    showingPlayed=false;
     guide?.dispose();
     guide=undefined;
     activeReviewIndex=-1;
@@ -1312,6 +1315,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   /** End borrowed review ownership even when its FEN matches the restored authoritative position. */
   const clearReviewSelection = (): void => {
     guide?.select(-1);
+    showingPlayed=false;
     activeReviewIndex=-1;
     activeReviewButton?.removeAttribute('aria-current');
     activeReviewButton=undefined;
@@ -1784,6 +1788,10 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         const row = doc.createElement('button');
         row.type = 'button';
         const annotation = gameReviewAnnotation(move.classification);
+        if(guideEl){
+          row.style.setProperty('--verdict',tones[annotation.tone]??'#999');
+          row.dataset.grade=annotation.symbol;
+        }
         row.className = `panel-row game-review-move game-review-${annotation.tone}`;
         const moveLabel = doc.createElement('span');
         moveLabel.textContent = reviewedBoth
@@ -1808,19 +1816,32 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
             row.setAttribute('aria-current','step');
             activeReviewButton=row;
             activeReviewIndex=index;
-            guide?.select(index);
+            const after=guide?.played && review.variant==='standard'?playedPosition(move):null;
+            showingPlayed=!!after;
+            guide?.select(index,showingPlayed,true);
+            selectedReviewFen=after??move.fenBefore;
+            if(showingPlayed){
+              const offset=row.getBoundingClientRect().top-gameReviewMovesEl.getBoundingClientRect().top;
+              gameReviewMovesEl.scrollTop+=offset-gameReviewMovesEl.clientHeight/2+row.clientHeight/2;
+            }
+          }else{
+            selectedReviewFen=move.fenBefore;
           }
-          selectedReviewFen = move.fenBefore;
           selectedReviewPresentation = {
             san: move.san,
             bestMove: move.assessment.bestMove ?? null,
           };
-          analysisController.positionChanged(move.fenBefore);
-          if (currentVariant) puzzleController.positionChanged({ fen: move.fenBefore, variant: currentVariant });
-          board.setPosition(move.fenBefore);
+          analysisController.positionChanged(selectedReviewFen);
+          if (currentVariant) puzzleController.positionChanged({ fen:selectedReviewFen, variant: currentVariant });
+          board.setPosition(selectedReviewFen);
           board.setTurn(false);
           if (move.move.length >= 4) board.setLastMove(move.move.slice(0, 2), move.move.slice(2, 4));
-          if(guideEl)board.view.setReviewSuggestion(move.assessment.bestMove);
+          if(guideEl){
+            const reply=move.classification==='brilliant' && move.assessment.bestLine[0]===move.move
+              ? move.assessment.bestLine[1]??null : null;
+            board.view.setReviewSuggestion(showingPlayed?(move.assessment.bestMove===move.move?reply:null):move.assessment.bestMove);
+            if(showingPlayed)board.view.showVerdict(move.move,annotation.symbol,tones[annotation.tone]??'#888',move.san.startsWith('O-O'),whiteScore(move));
+          }
           if (statusEl) {
             renderInterpolatedText(statusEl, i18n.t('game.review.statusReviewing'), {
               san: move.san,
@@ -1837,7 +1858,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         if(activeReviewIndex<0)guideEl.closest?.('.sidebar')?.scrollTo?.({top:0});
         activeReviewButton=rowAt(activeReviewIndex);
         activeReviewButton?.setAttribute('aria-current','step');
-        guide.select(activeReviewIndex);
+        guide.select(activeReviewIndex,activeReviewIndex>=0 && showingPlayed);
       }
     }
     if (gameReviewNoteEl) {
@@ -2106,7 +2127,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
     if (practiceReviewBtn) {
       practiceReviewBtn.textContent = i18n.t('game.review.practice');
       practiceReviewBtn.hidden = !canReturnToFinal() || lastReviewResult?.variant !== 'standard'
-        || !selectedReviewPresentation?.bestMove || !deps.rehearse;
+        || showingPlayed || !selectedReviewPresentation?.bestMove || !deps.rehearse;
     }
     if (gameReviewReturnFinalBtn) {
       gameReviewReturnFinalBtn.hidden = !canReturnToFinal();
