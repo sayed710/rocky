@@ -52,6 +52,9 @@ test('players see each other, the moves, and can rematch with colours swapped', 
     for (const { page } of [a, b]) {
       await expect(page.locator('#game-move-list li')).toHaveText([/1\.\s*e4\s*d5/, /2\.\s*exd5/]);
       await expect(page.locator('#game-move-list [aria-current]')).toHaveText('exd5');
+      await expect(page.locator('#captured-white')).toHaveAttribute('aria-label', 'Captured: pawn ×1. Ahead by 1');
+      await expect(page.locator('#captured-white .cb-p-bp')).toBeVisible();
+      await expect(page.locator('#captured-black')).toBeEmpty();
     }
     // The ledger comes from the server, so joining late shows all of it.
     await black.page.reload();
@@ -119,5 +122,36 @@ test('the Arabic phone layout names the computer, keeps moves left to right, and
     await expect(page.locator('#board')).toBeVisible();
   } finally {
     await page.context().close();
+  }
+});
+
+test('after a game, new opponent waits in the lobby and pairs the next player within seconds', async ({ browser, baseURL }) => {
+  test.setTimeout(110_000);
+  const [a, b, c] = await Promise.all([signUp(browser, baseURL), signUp(browser, baseURL), signUp(browser, baseURL)]);
+  try {
+    await a.page.click('#create-seek');
+    await a.page.fill('#cg-opponent', b.name);
+    await a.page.click('.cg-submit');
+    await b.page.locator('.seek-row').filter({ hasText: a.name }).locator('.seek-accept').click({ timeout: 15_000 });
+    // The creator is told by the lobby's fast refresh, not by its ten-second one.
+    await expect(a.page).toHaveURL(/\/game\//, { timeout: 7_000 });
+    await expect(a.page.locator('#status')).toHaveText(/your move|to move/i, { timeout: 15_000 });
+    const first = a.page.url();
+    await a.page.setViewportSize({ width: 360, height: 780 });
+    await a.page.click('#action-resign');
+    await a.page.click('#confirm-resign-yes');
+
+    await a.page.click('#new-opponent');
+    const waiting = a.page.locator('.seek-row-own');
+    await expect(waiting).toBeVisible({ timeout: 15_000 });
+    await expect(waiting).toBeInViewport();
+
+    await c.page.goto('/');
+    await c.page.locator('.seek-row').filter({ hasText: a.name }).locator('.seek-accept').click({ timeout: 15_000 });
+    await expect(a.page).toHaveURL(/\/game\//, { timeout: 7_000 });
+    expect(a.page.url()).not.toBe(first);
+    await expect(a.page.locator('.player-name').filter({ hasText: c.name })).toBeVisible({ timeout: 15_000 });
+  } finally {
+    for (const { page } of [a, b, c]) await page.context().close();
   }
 });

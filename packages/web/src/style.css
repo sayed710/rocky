@@ -487,6 +487,28 @@ html[lang="ar"] body { line-height: 1.6; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Height is held while empty, so the first capture does not move the clocks. */
+.captured {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 4px;
+  min-height: 20px;
+  max-width: 100%;
+}
+.captured-group { display: inline-flex; }
+.captured-piece {
+  width: 20px;
+  height: 20px;
+  /* Outlined in the text colour, or dark pieces vanish into a dark panel and overlaps into each other. */
+  filter: drop-shadow(0 0 0.5px var(--fg)) drop-shadow(0 0 0.5px var(--fg));
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: contain;
+}
+.captured-piece + .captured-piece { margin-inline-start: -12px; }
+.clock:not([data-daily="true"]) .clock-side:last-child .captured { justify-content: flex-end; }
+.captured-lead { font-size: 0.75rem; font-weight: 400; }
 .clock-side[data-active="true"] {
   color: var(--sel);
 }

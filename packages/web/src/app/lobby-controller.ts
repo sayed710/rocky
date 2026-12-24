@@ -27,6 +27,9 @@ export type BotGameResult =
   | { readonly ok: true; readonly gameId: string }
   | { readonly ok: false; readonly message: string };
 
+/** How often to ask while the viewer's own live seek is open: its acceptance is what they are waiting for. */
+export const OWN_SEEK_REFRESH_MS = 2_000;
+
 /** Callbacks the bootstrap wires to DOM elements. */
 export interface LobbyCallbacks {
   /** Called when the seek list is refreshed (full replacement). */
@@ -70,6 +73,8 @@ export class LobbyController {
   private readonly _setInterval: (fn: () => void, ms: number) => ReturnType<typeof setInterval>;
   private readonly _clearInterval: (id: ReturnType<typeof setInterval>) => void;
   private timerId: ReturnType<typeof setInterval> | null = null;
+  private timerMs = 0;
+  private listsInFlight = 0;
   private seeks: readonly SeekView[] = [];
   private requestGeneration = 0;
   private disposed = false;
@@ -101,7 +106,8 @@ export class LobbyController {
     const generation = ++this.requestGeneration;
     const viewer = this.client.session?.current?.user.id;
     try {
-      const seeks = await this.client.seeks.list();
+      this.listsInFlight += 1;
+      const seeks = await this.client.seeks.list().finally(() => { this.listsInFlight -= 1; });
       if (!this.isCurrent(generation) || viewer !== this.client.session?.current?.user.id) return;
 
       const openSeeks = seeks.filter((s) => s.gameId === null);
@@ -118,6 +124,13 @@ export class LobbyController {
       const matched = seeks.find(s => s.gameId !== null &&
         (s.timeControl.kind !== 'daily' || this.seeks.some(old=>old.id===s.id && old.gameId===null)));
       this.seeks = seeks;
+      // Once matched, the page is on its way to the game: asking fast would restart that navigation.
+      // A daily game is played over days, so nobody waits on the page for it.
+      const waiting = !matched && viewer !== undefined
+        && openSeeks.some((s) => s.creatorId === viewer && s.timeControl.kind !== 'daily');
+      if (this.timerId !== null) {
+        this.schedule(waiting ? Math.min(OWN_SEEK_REFRESH_MS, this.refreshIntervalMs) : this.refreshIntervalMs);
+      }
       if (matched && this.callbacks.onGameMatched) {
         this.callbacks.onGameMatched(matched.gameId!);
       }
@@ -164,8 +177,20 @@ export class LobbyController {
     if (this.disposed || this.timerId !== null) return;
     void this.refresh();
     if (this.refreshIntervalMs > 0) {
-      this.timerId = this._setInterval(() => void this.refresh(), this.refreshIntervalMs);
+      this.schedule(this.refreshIntervalMs);
     }
+  }
+
+  /** (Re)start the refresh timer at `ms`, leaving one already running at that pace alone. */
+  private schedule(ms: number): void {
+    if (this.timerId !== null && this.timerMs === ms) return;
+    this.stop();
+    this.timerMs = ms;
+    this.timerId = this._setInterval(() => {
+      // A newer request discards the answer of the one before it, so a server slower than the timer
+      // would never be heard at all.
+      if (this.listsInFlight === 0) void this.refresh();
+    }, ms);
   }
 
   /** Stop the auto-refresh timer. */

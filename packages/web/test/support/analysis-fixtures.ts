@@ -73,6 +73,10 @@ export class FakeElement {
     return this.attributes.get(name) ?? null;
   };
 
+  removeAttribute = (name: string) => {
+    this.attributes.delete(name);
+  };
+
   appendChild = (child: FakeElement) => {
     this.children.push(child);
     return child;
