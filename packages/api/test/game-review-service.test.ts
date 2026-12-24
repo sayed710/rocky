@@ -620,10 +620,13 @@ test('a ratings read that never answers is given up on, reported, and leaves the
   const warnings: string[] = [];
   const logger: Logger = Object.assign(new NullLogger(), { warn: (message: string) => { warnings.push(message); } });
   const archive = { async finishedGameForReview() { return game(); } };
+  let reads = 0;
+  let answer!: (rows: []) => void;
   const stalled = createGameReview(reviewAnalysis, archive, {
     getMany() {
+      reads += 1;
       setImmediate(() => t.mock.timers.tick(RATINGS_DEADLINE_MS));
-      return new Promise(() => {});
+      return new Promise((resolve) => { answer = resolve; });
     },
   }, logger)!;
 
@@ -632,6 +635,16 @@ test('a ratings read that never answers is given up on, reported, and leaves the
   assert.equal(result.players.white?.rating, null);
   assert.equal(typeof result.players.white?.accuracy, 'number');
   assert.equal(warnings.length, 1);
+
+  // While that read still holds its connection, later reviews must not pile more behind it.
+  assert.equal((await reviewWhite(stalled)).players.white?.rating, null);
+  assert.equal(reads, 1);
+  assert.equal(warnings.length, 2);
+
+  answer([]);
+  await new Promise(setImmediate);
+  await reviewWhite(stalled);
+  assert.equal(reads, 2, 'reading resumes once the database has answered');
 });
 
 test('a checkpoint stored before accuracy existed resumes under today\'s policy and one rating', async () => {

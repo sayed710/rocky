@@ -109,9 +109,10 @@ export function summarizeGameReview(
  * required: https://support.chess.com/en/articles/8572705
  */
 function isBrilliant(input: GameReviewClassificationEvidence, loss: number): boolean {
-  // Only when the sacrifice is the first choice does the runner-up tell what happens without it.
-  const winWithout = input.isBest && input.winAlternative !== null ? input.winAlternative : input.winBefore;
-  return input.offeredMaterial
+  // Without the first choice the mover had the runner-up; without any other move, the first choice.
+  const winWithout = input.isBest ? input.winAlternative : input.winBefore;
+  return winWithout !== null
+    && input.offeredMaterial
     && loss < EXCELLENT_LOSS
     && input.winAfter >= BRILLIANT_MIN_WIN
     && winWithout < COMPLETELY_WINNING;
