@@ -5,7 +5,7 @@ import {
   REMATCH_WINDOW_MS, mountGameRematch, type RematchGame, type RematchOptions,
 } from '../src/app/game-rematch.js';
 import type { CreateBotGameRequest, CreateSeekRequest, SeekView } from '../src/api/models.js';
-import { NetworkError } from '../src/net/errors.js';
+import { HttpError, NetworkError } from '../src/net/errors.js';
 import { FakeElement } from './support/analysis-fixtures.js';
 import { createTestI18n } from './support/localization-dom.js';
 
@@ -14,7 +14,7 @@ const GAME: RematchGame = {
   finished: true, myColor: 'w', players: { white: 'me', black: 'them' }, variant: 'standard', timeControl: TIME,
 };
 const INFO = { whiteHandle: 'alice', whiteRating: null, blackHandle: 'bob', blackRating: null, rated: true };
-const IDS = ['game-rematch', 'rematch-status', 'rematch-offer', 'rematch-cancel', 'rematch-accept', 'rematch-decline', 'rematch-error'];
+const IDS = ['game-rematch', 'rematch-status', 'rematch-offer', 'rematch-cancel', 'rematch-accept', 'rematch-decline', 'rematch-error', 'new-opponent'];
 
 const seek = (over: Partial<SeekView>): SeekView => ({
   id: 'b', creatorId: 'me', creatorHandle: 'alice', creatorRating: null, recipientHandle: 'bob', variant: 'standard',
@@ -29,7 +29,7 @@ function setup(over: Partial<RematchOptions> = {}, game: RematchGame = GAME) {
   const elements = new Map(IDS.map((id) => [id, new FakeElement(id)]));
   const doc = { getElementById: (id: string) => elements.get(id) ?? null } as unknown as Document;
   const server = { seeks: [] as SeekView[], failList: false };
-  const log = { created: [] as CreateSeekRequest[], cancelled: [] as string[], accepted: [] as string[], bots: [] as CreateBotGameRequest[], opened: [] as string[] };
+  const log = { created: [] as CreateSeekRequest[], cancelled: [] as string[], accepted: [] as string[], bots: [] as CreateBotGameRequest[], opened: [] as string[], lobby: 0 };
   const saved = { id: null as string | null };
   let tick: (() => void) | null = null;
   let now = 0;
@@ -45,6 +45,7 @@ function setup(over: Partial<RematchOptions> = {}, game: RematchGame = GAME) {
     },
     createVsBot: async (body) => { log.bots.push(body); return { id: 'bot-game' }; },
     openGame: (id) => { log.opened.push(id); },
+    openLobby: () => { log.lobby += 1; },
     ownOffer: { get: () => saved.id, set: (id) => { saved.id = id; } },
     setInterval: (fn) => { tick = fn; return 1 as unknown as ReturnType<typeof setInterval>; },
     clearInterval: () => { tick = null; },
@@ -366,4 +367,167 @@ test('the offer is remembered only while it stands', async () => {
   assert.equal(t.saved.id, 'b');
   await t.click('rematch-cancel');
   assert.equal(t.saved.id, null);
+});
+
+/** An open seek anyone may take, on the terms just played. */
+const publicSeek = (over: Partial<SeekView> = {}): SeekView => {
+  const { recipientHandle: _private, ...rest } = seek({ id: 'p', creatorId: 'stranger', creatorHandle: 'carol', color: 'random', ...over });
+  return rest;
+};
+
+test('a new opponent is the first other player already waiting on the same terms', async () => {
+  const t = setup();
+  t.server.seeks = [
+    seek({ id: 'x1', creatorId: 'stranger' }), publicSeek({ id: 'x2', creatorId: 'them' }), publicSeek({ id: 'x3', rated: false }),
+    publicSeek({ id: 'x4', variant: 'atomic' }), publicSeek({ id: 'x5', timeControl: { ...TIME, initialMs: 60_000 } }), publicSeek(),
+  ];
+  await t.click('new-opponent');
+  assert.deepEqual([t.log.accepted, t.log.opened, t.log.created], [['p'], ['next'], []]);
+});
+
+test('with nobody waiting, a public seek is posted once and the lobby does the waiting', async () => {
+  const t = setup();
+  t.el('new-opponent').click();
+  await t.click('new-opponent');
+  assert.deepEqual(t.log.created, [{ variant: 'standard', timeControl: TIME, rated: true, color: 'random' }]);
+  assert.equal(t.log.lobby, 1);
+  assert.equal(t.polling(), false);
+  t.view.dispose();
+  await settle();
+  assert.deepEqual(t.log.cancelled, [], 'going to the lobby keeps the seek');
+
+  const again = setup();
+  again.server.seeks = [publicSeek({ creatorId: 'me' })];
+  await again.click('new-opponent');
+  assert.deepEqual([again.log.created, again.log.lobby], [[], 1], 'a seek already standing is not doubled');
+});
+
+test('a waiting player who was just taken is replaced by an own seek, but a lost answer is not', async () => {
+  for (const [error, created] of [[new HttpError({ message: 'gone', status: 404, retryable: false, code: 'not_found' }), 1], [new NetworkError('offline'), 0]] as const) {
+    let made = 0;
+    const t = setup({ seeks: {
+      list: async () => [publicSeek()], create: async () => { made += 1; return publicSeek(); }, cancel: async () => {},
+      accept: async () => { throw error; },
+    } });
+    await t.click('new-opponent');
+    assert.deepEqual([made, t.log.lobby], [created, created]);
+    assert.equal(t.el('rematch-error').hidden, created === 1);
+  }
+});
+
+test('looking elsewhere declines the opponent who is waiting for an answer', async () => {
+  const t = setup();
+  t.server.seeks = [incoming()];
+  await t.poll();
+  await t.click('new-opponent');
+  assert.deepEqual(t.log.cancelled, ['a']);
+  assert.equal(t.log.lobby, 1);
+});
+
+test('new opponent is not offered against the computer or while an offer stands', async () => {
+  assert.equal(setup({}, { ...GAME, players: { white: 'me', black: ENGINE_BOT_USER_IDS.master } }).el('new-opponent').hidden, true);
+  const t = setup();
+  assert.equal(t.el('new-opponent').hidden, false);
+  await t.click('rematch-offer');
+  assert.equal(t.el('new-opponent').hidden, true);
+});
+
+test('leaving while a public seek is being posted withdraws it', async () => {
+  let land: (value: SeekView) => void = () => {};
+  const cancelled: string[] = [];
+  const t = setup({ seeks: {
+    list: async () => [], accept: async () => seek({}), cancel: async (id) => { cancelled.push(id); },
+    create: () => new Promise((resolve) => { land = resolve; }),
+  } });
+  await t.click('new-opponent');
+  t.view.dispose();
+  land(publicSeek());
+  await settle();
+  assert.deepEqual([cancelled, t.log.lobby], [['p'], 0]);
+});
+
+test('an accept left unanswered is settled before a new opponent is looked for', async () => {
+  let online = false;
+  const accepted: string[] = [];
+  const created: CreateSeekRequest[] = [];
+  const t = setup({ seeks: {
+    list: async () => (online ? [] : [publicSeek()]), cancel: async () => {},
+    create: async (body) => { created.push(body); return publicSeek(); },
+    accept: async (id) => { accepted.push(id); if (!online) throw new NetworkError('offline'); return publicSeek({ gameId: 'next' }); },
+  } });
+  t.advance(REMATCH_WINDOW_MS + 1);
+  await t.poll();
+  await t.click('new-opponent');
+  assert.equal(t.polling(), true, 'the lost answer is asked for again');
+  online = true;
+  await t.click('new-opponent');
+  assert.deepEqual([accepted, created, t.log.opened], [['p', 'p'], [], ['next']]);
+});
+
+test('an offer standing from before a reload is withdrawn, or its game opened, before looking elsewhere', async () => {
+  const t = setup();
+  t.saved.id = 'b';
+  t.server.seeks = [seek({})];
+  await t.click('new-opponent');
+  assert.deepEqual([t.log.cancelled, t.saved.id, t.log.lobby], [['b'], null, 1]);
+
+  const taken = setup();
+  taken.saved.id = 'b';
+  taken.server.seeks = [seek({ gameId: 'next' })];
+  await taken.click('new-opponent');
+  assert.deepEqual([taken.log.opened, taken.log.created], [['next'], []]);
+
+  const refused = setup({ seeks: {
+    list: async () => [seek({})], create: async () => seek({}), accept: async () => seek({}),
+    cancel: async () => { throw new Error('404: already accepted'); },
+  } });
+  refused.saved.id = 'b';
+  await refused.click('new-opponent');
+  assert.deepEqual([refused.saved.id, refused.log.lobby, refused.el('rematch-error').hidden], ['b', 0, false]);
+});
+
+test('an offer that arrived since the last poll is declined too', async () => {
+  const t = setup();
+  t.server.seeks = [incoming()];
+  await t.click('new-opponent');
+  assert.deepEqual(t.log.cancelled, ['a']);
+});
+
+for (const button of ['new-opponent', 'rematch-offer']) {
+  test(`${button} pressed while a lost accept is being asked again waits for that answer`, async () => {
+    let answer: (value: SeekView) => void = () => {};
+    const accepted: string[] = [];
+    const created: CreateSeekRequest[] = [];
+    const t = setup({ seeks: {
+      list: async () => (accepted.length ? [] : [incoming()]), cancel: async () => {},
+      create: async (body) => { created.push(body); return seek({}); },
+      accept: (id) => {
+        accepted.push(id);
+        return accepted.length === 1 ? Promise.reject(new NetworkError('offline')) : new Promise((resolve) => { answer = resolve; });
+      },
+    } });
+    await t.poll();
+    await t.click('rematch-accept');
+    await t.poll();
+    await t.click(button);
+    answer(incoming({ gameId: 'next' }));
+    await settle();
+    assert.deepEqual([accepted, created, t.log.opened, t.log.lobby], [['a', 'a'], [], ['next'], 0]);
+  });
+}
+
+test('leaving while a standing offer is withdrawn touches nothing afterwards', async () => {
+  let confirmCancel: () => void = () => {};
+  const cancelled: string[] = [];
+  const t = setup({ seeks: {
+    list: async () => [seek({}), incoming()], create: async () => seek({}), accept: async () => seek({}),
+    cancel: (id) => { cancelled.push(id); return new Promise((resolve) => { confirmCancel = resolve; }); },
+  } });
+  t.saved.id = 'b';
+  await t.click('new-opponent');
+  t.view.dispose();
+  t.saved.id = 'later';
+  confirmCancel();
+  await settle();
+  assert.deepEqual([cancelled, t.saved.id], [['b'], 'later']);
 });

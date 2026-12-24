@@ -26,7 +26,7 @@ test('daily vacation and a private multi-turn line survive reload and offline pl
     await expect(black.locator('#auth-logout')).toBeVisible();
     await black.locator(`.seek-row[data-seek-id="${id}"] .seek-accept`).click();
     await black.waitForURL(/\/game\/.+/);
-    await white.goto(black.url());
+    await white.waitForURL(black.url());
     await expect(white.locator('#status')).toHaveText(/your move/i);
     await expect(white.locator('#daily-reply')).toBeHidden();
     const panel=black.locator('#daily-reply');
@@ -130,7 +130,8 @@ test('settings pause both an active and an upcoming daily turn for one account',
     await expect(black.locator('#auth-logout')).toBeVisible();
     await black.locator(`.seek-row[data-seek-id="${id}"] .seek-accept`).click();
     await black.waitForURL(/\/game\/.+/);
-    await white.goto(black.url());
+    // The creator's lobby opens the game by itself; navigating there too would interrupt it.
+    await white.waitForURL(black.url());
     await expect(white.locator('#status')).toHaveText(/your move/i);
 
       return white.url();

@@ -34,14 +34,14 @@ test('only participants see a directed seek and only its target can accept', asy
   } finally { await h.close(); }
 });
 
-test('a recipient whose accept answer was lost gets the same game by accepting again', async () => {
+for (const kind of ['private', 'public']) test(`a player whose accept answer was lost gets the same game by accepting a ${kind} seek again`, async () => {
   const h = await startHarness();
   try {
     const a = await h.makeUser('again_creator');
     const b = await h.makeUser('again_recipient');
     const other = await h.makeUser('again_other');
     const created = await h.json('POST', '/v1/seeks', { token: a.token, body: {
-      variant: 'standard', rated: false, opponent: 'again_recipient',
+      variant: 'standard', rated: false, ...(kind === 'private' ? { opponent: 'again_recipient' } : {}),
       timeControl: { initialMs: 300000, incrementMs: 0, delayMs: 0, kind: 'sudden_death' },
     } });
     const path = `/v1/seeks/${created.body.id}/accept`;

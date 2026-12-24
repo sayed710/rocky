@@ -12,6 +12,9 @@ import { applyAutoDirection, applyLtrIsolation } from '../i18n/bidi.js';
 import { getSpeedLabel, getVariantLabel } from './variant-labels.js';
 import type { I18nManager } from '../i18n/manager.js';
 
+/** Opens the lobby at the seek list, which a phone otherwise leaves below the fold. */
+export const SEEK_LIST_HASH = '#seek-list';
+
 /**
  * Render a seek list into a DOM element. Each seek is a row with variant,
  * speed, time control, opponent handle (derived directly from seek.creatorHandle
@@ -512,8 +515,11 @@ export function mountLobby(deps: LobbyMountDependencies): MountedLobby {
       onSeeks: (seeks, names) => {
         renderedSeeks = seeks;
         renderedNames = names;
+        const first = !hasReceivedSeeks;
         hasReceivedSeeks = true;
         renderCurrentSeeks();
+        // The browser looks for the anchor before the lobby is shown, so it is honoured here.
+        if (first && doc.defaultView?.location.hash === SEEK_LIST_HASH) seekListEl?.scrollIntoView({ block: 'center' });
       },
       onCreatePending: (pending) => {
         panel?.setPending(pending);
