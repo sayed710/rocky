@@ -577,8 +577,8 @@ test('a review carries both ratings, the opening it followed and the book moves 
   assert.deepEqual(requested, [game().gameId]);
   assert.equal(result.players.white?.rating, 1480.5);
   assert.equal(result.players.black?.rating, null);
-  assert.deepEqual(result.opening, { eco: 'B20', name: 'Sicilian Defense', ply: 2 });
-  assert.deepEqual(result.moves.map((move) => move.classification), ['book', 'book', 'mistake']);
+  assert.deepEqual(result.opening, { eco: 'B27', name: 'Sicilian Defense', ply: 3 });
+  assert.deepEqual(result.moves.map((move) => move.classification), ['book', 'book', 'book']);
 });
 
 test('a review without readable ratings is still complete, with the ratings unknown', async () => {
