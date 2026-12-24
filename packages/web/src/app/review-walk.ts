@@ -41,27 +41,28 @@ export function moveReason(review:GameReviewResponse,index:number,ar:boolean):st
   if(m.classification==='book')return review.opening&&index===lastBook(review.moves)?
     t('Opening: ','الافتتاح: ')+'\u2066'+review.opening.name+' ('+review.opening.eco+')\u2069':
     t('A known opening move.','نقلة معروفة في الافتتاح.');
+  const deed=review.variant==='standard'?moveDeed(m,review.moves[index-1],ar):'';
+  const say=(why:string)=>deed?deed+' '+why:why;
   if(reviewErrors.has(m.classification)){
     if(before.evalKind==='mate'&&before.evalValue>0&&!(after.evalKind==='mate'&&after.evalValue>0))
-      return t('The engine no longer sees the forced mate.','المحرك ما بقاش شايف المات الإجباري بعد النقلة.');
+      return say(t('The engine no longer sees the forced mate.','المحرك ما بقاش شايف المات الإجباري بعد النقلة.'));
     if(after.evalKind==='mate'&&after.evalValue<0)
-      return t('The opponent now has forced mate.','الخصم عنده مات إجباري بعد النقلة.');
+      return say(t('The opponent now has forced mate.','الخصم عنده مات إجباري بعد النقلة.'));
     const lost=Math.round(((m.winBefore??0)-(m.winAfter??0))*100);
     if(m.winBefore!==undefined&&m.winAfter!==undefined&&lost>0){
       const from=standings[standing(m.winBefore)]!,to=standings[standing(m.winAfter)]!;
-      return from!==to?
+      return say(from!==to?
         t(side+' was '+from[0]+' and is now '+to[0]+'.',side+' كان '+from[1]+' وبقى '+to[1]+'.'):
         t(side+' is still '+to[0]+', but gave up \u2066'+lost+'%\u2069 of the winning chances.',
-          side+' لسه '+to[1]+'، بس خسر \u2066'+lost+'%\u2069 من فرص الفوز.');
+          side+' لسه '+to[1]+'، بس خسر \u2066'+lost+'%\u2069 من فرص الفوز.'));
     }
   }
-  const deed=review.variant==='standard'&&!reviewErrors.has(m.classification)?moveDeed(m,review.moves[index-1],ar):'';
-  const say=(why:string)=>deed?deed+' '+why:why;
   if(m.classification==='brilliant')return t('Offers material and keeps the advantage.','بتعرض قطعة وبتحافظ على الأفضلية.');
   if(m.classification==='great')return say(t('Every other move here is clearly weaker.','أي نقلة تانية هنا أضعف بكتير.'));
   if(m.assessment.bestMove===m.move)return say(t('The engine’s first choice.','النقلة دي اختيار المحرك الأول.'));
   if(m.classification==='excellent')return say(t('Almost as good as the engine’s choice.','قريبة جدًا من اختيار المحرك.'));
-  return deed||(loss!==null&&loss>0?t('The evaluation fell by '+(loss/100).toFixed(2)+' pawns for the moving side.',
+  if(deed&&!reviewErrors.has(m.classification))return deed;
+  return say(loss!==null&&loss>0?t('The evaluation fell by '+(loss/100).toFixed(2)+' pawns for the moving side.',
     'التقييم قلّ بمقدار '+(loss/100).toFixed(2)+' بيدق للطرف اللي لعب.'):
     t('Compare the position before and after this move.','قارن الوضع قبل النقلة وبعدها.'));
 }

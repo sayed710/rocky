@@ -387,7 +387,7 @@ for (const locale of ['en', 'ar'] as const) {
     await expect(guide.locator('.rg-actions').first()).toBeHidden();
     await next.click();
     await expect(guide.locator('.rg-head')).toContainText('Nf6');
-    await expect(guide.locator('.rg-coach p').first()).toHaveText(ar ? 'الخصم عنده مات إجباري بعد النقلة.' : 'The opponent now has forced mate.');
+    await expect(guide.locator('.rg-coach p').first()).toHaveText(ar ? 'الحصان دخل اللعب. الخصم عنده مات إجباري بعد النقلة.' : 'Brings the knight into the game. The opponent now has forced mate.');
     await expect(square(page, 'f6')).toHaveCount(1);
 
     // Explain: step by step on the board, then back to the reviewed move.

@@ -14,6 +14,11 @@ test('a capture says what was taken and whether anything defended it', () => {
   assert.equal(said('4k3/8/4p3/3p4/8/2N5/8/4K3 w - - 0 1', 'c3d5', 'Nxd5'), 'Takes the pawn on d5.');
 });
 
+test('an en passant capture names the pawn on the square it stood on', () => {
+  assert.equal(said('4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1', 'e5d6', 'exd6'), 'Takes a pawn that nothing defends.');
+  assert.equal(said('4k3/2p5/8/3pP3/8/8/8/4K3 w - d6 0 1', 'e5d6', 'exd6'), 'Takes the pawn on d5.');
+});
+
 test('a capture on the square just captured on is a recapture', () => {
   const previous = move('4k3/8/8/3n4/8/2N5/8/3RK3 w - - 0 1', 'c3d5', 'Nxd5', 8);
   assert.equal(said('3rk3/8/8/3N4/8/8/8/3RK3 b - - 0 1', 'd8d5', 'Rxd5', previous), 'Takes back on d5.');

@@ -19,18 +19,22 @@ export function moveDeed(move: GameReviewMove, previous: GameReviewMove | undefi
     const square = move.move.slice(2, 4), to = squareFromName(square), from = squareFromName(move.move.slice(0, 2));
     const before = position.snapshot(), next = position.play(legal), after = next.snapshot();
     const foe = opposite(position.turn);
-    const mover = before.board[from], taken = before.board[to];
+    const mover = before.board[from];
     if (!mover) return '';
     const piece = typeOf(mover), [name, , the] = NAMES[piece];
-    const at = `\u2066${square}\u2069`;
+    // A pawn changing file onto an empty square takes the pawn beside it, en passant.
+    const passing = piece === 'p' && move.move[0] !== square[0] && !before.board[to];
+    const prey = passing ? square[0]! + move.move[1]! : square;
+    const taken = before.board[squareFromName(prey)];
+    const at = `\u2066${prey}\u2069`;
 
     if (move.san.startsWith('O-O')) return t('Castles, tucking the king away and bringing out a rook.', 'بيّت: الملك استخبى والطابية دخلت اللعب.');
     if (taken) {
-      const victim = typeOf(taken), [prey, arPrey] = NAMES[victim];
+      const victim = typeOf(taken), [theirs, arTheirs] = NAMES[victim];
       if (previous?.san.includes('x') && previous.move.slice(2, 4) === square) return t(`Takes back on ${at}.`, `رجّع القطعة اللي اتاخدت على ${at}.`);
-      if (!isSquareAttacked(after, to, foe)) return t(`Takes a ${prey} that nothing defends.`, `أخد ${arPrey} محدش بيحميه.`);
-      if (VALUE[victim] > VALUE[piece] && piece !== 'k') return t(`Takes a ${prey} with a ${name}.`, `أخد ${arPrey} بـ${NAMES[piece][1]}.`);
-      return t(`Takes the ${prey} on ${at}.`, `أخد ${NAMES[victim][2]} اللي على ${at}.`);
+      if (!isSquareAttacked(after, to, foe)) return t(`Takes a ${theirs} that nothing defends.`, `أخد ${arTheirs} محدش بيحميه.`);
+      if (VALUE[victim] > VALUE[piece] && piece !== 'k') return t(`Takes a ${theirs} with a ${name}.`, `أخد ${arTheirs} بـ${NAMES[piece][1]}.`);
+      return t(`Takes the ${theirs} on ${at}.`, `أخد ${NAMES[victim][2]} اللي على ${at}.`);
     }
     if (next.isCheck()) return t('Gives check.', 'كش ملك.');
     if (piece !== 'p' && piece !== 'k' && isSquareAttacked(before, from, foe) && !isSquareAttacked(after, to, foe)) {

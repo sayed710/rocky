@@ -58,6 +58,17 @@ test('an error is explained by the change in standing when the API sends winning
   assert.match(said(0.5, 0.5), /fell by 1\.50 pawns/);
 });
 
+test('an error still says what the move did on the board', () => {
+  const older = move('blunder', { move: 'd1d5', san: 'Rxd5', fenBefore: '4k3/8/4p3/3p4/8/8/8/3RK3 w - - 0 1' });
+  const takes = { ...older, winBefore: 0.9, winAfter: 0.5 };
+  assert.equal(moveReason(review([takes]), 0, false).replace(/[\u2066\u2069]/g, ''),
+    'Takes the pawn on d5. White was winning and is now equal.');
+  assert.equal(moveReason(review([older]), 0, false).replace(/[\u2066\u2069]/g, ''),
+    'Takes the pawn on d5. The evaluation fell by 1.50 pawns for the moving side.');
+  // Chess960 and the variants keep the evaluation alone: the deed only reads standard positions.
+  assert.equal(moveReason(review([takes], { variant: 'atomic' }), 0, false), 'White was winning and is now equal.');
+});
+
 test('an older API keeps the pawn wording', () => {
   assert.equal(moveReason(review([move('mistake')]), 0, false), 'The evaluation fell by 1.50 pawns for the moving side.');
 });
