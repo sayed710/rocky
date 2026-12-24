@@ -1,11 +1,12 @@
 import { mentorTip } from './mentor.js';
-import { moveAudio, tones } from './replay.js';
+import { moveAudio } from './move-sounds.js';
+import { GRADE_COLORS, NEUTRAL_GRADE, gradeMark } from '../ui/grade-mark.js';
 import type { GameReviewMove, GameReviewResponse } from '../api/models.js';
 import { gameReviewAnnotation } from './game-review-annotation.js';
 import { reviewActions, type ReviewStage } from './review-actions.js';
 import { reviewSummary } from './review-summary.js';
 import { lineSteps } from './review-tactics.js';
-import { keyMoments, moveReason, reviewErrors, whiteEvaluation, whiteToMove as white } from './review-walk.js';
+import { keyClasses, keyMoments, moveReason, reviewErrors, whiteEvaluation, whiteToMove as white } from './review-walk.js';
 
 function bestLine(move:GameReviewMove,variant:string):string[] {
   const {bestMove:best,bestLine:line}=move.assessment;
@@ -41,18 +42,24 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
     return n;
   };
   const plot=svg('svg',{viewBox:'0 0 300 80',preserveAspectRatio:'none','aria-hidden':'true'});
-  const x=(i:number)=>last===0?150:4+i*292/last;
-  const y=(i:number)=>40-whiteEvaluation(moves[i]!,true).score*35;
+  // Insets keep the first, last and winning dots whole inside the 300 by 80 plot.
+  const EDGE=7,SPAN=300-2*EDGE,SWING=33;
+  const x=(i:number)=>last===0?150:EDGE+i*SPAN/last;
+  const y=(i:number)=>40-whiteEvaluation(moves[i]!,true).score*SWING;
   const points=moves.map((_,i)=>x(i)+','+y(i)).join(' ');
-  plot.append(svg('polygon',{points:'0,80 0,'+y(0)+' '+points+' 300,'+y(last)+' 300,80',fill:'#f7e9ca'}),
-    svg('path',{d:'M0 40 H300',stroke:'#978e7e','stroke-dasharray':'3 3'}),
-    svg('polyline',{points,fill:'none',stroke:'#61bba0','stroke-width':'2'}));
+  // A zero-length round stroke that ignores the plot's stretching stays a true circle at any width.
+  const spot=(cls:string,colour:string)=>svg('path',{class:cls,stroke:colour,'stroke-linecap':'round','vector-effect':'non-scaling-stroke'});
+  const place=(i:number)=>'M'+x(i)+' '+y(i)+'h0';
+  const colourOf=(i:number)=>GRADE_COLORS[moves[i]!.classification]??NEUTRAL_GRADE;
+  const marker=svg('path',{class:'rg-marker','vector-effect':'non-scaling-stroke'});
+  plot.append(svg('polygon',{class:'rg-white',points:'0,80 0,'+y(0)+' '+points+' 300,'+y(last)+' 300,80'}),
+    svg('path',{class:'rg-level',d:'M0 40H300','vector-effect':'non-scaling-stroke'}),marker);
   moves.forEach((m,i)=>{
-    if(['good','excellent'].includes(m.classification))return;
-    plot.append(svg('circle',{cx:String(x(i)),cy:String(y(i)),r:'3.2',fill:tones[m.classification]??'#aaa',stroke:'#412418'}));
+    if(!keyClasses.has(m.classification))return;
+    const node=spot('rg-dot',colourOf(i));node.setAttribute('d',place(i));plot.append(node);
   });
-  const marker=svg('path',{stroke:'#e29e36','stroke-width':'2.5'});
-  plot.append(marker);
+  const halo=spot('rg-halo','#fff'),here=spot('rg-here','');
+  plot.append(halo,here);
   const scrub=el('input');scrub.type='range';scrub.min='0';scrub.max=String(last);scrub.value='0';
   scrub.setAttribute('aria-label',t('Explore evaluations','تصفّح تقييم النقلات'));
   graph.append(plot,scrub);
@@ -71,7 +78,8 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
   };
   const refreshMentor=()=>{
     const m=moves[current],index=current;
-    if(m && review.variant==='standard'){
+    // A brilliant or great move is praised, never answered with another candidate.
+    if(m && review.variant==='standard' && !(keyClasses.has(m.classification)&&!reviewErrors.has(m.classification))){
       setQuizzing(mentorTip(mentor,m,bestLine(m,review.variant),ar,solved.has(index)?undefined:()=>{
         solved.add(index);silence();setQuizzing(false);onQuiz();
       }));
@@ -216,7 +224,7 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
   scrub.oninput=()=>jump(scrub.valueAsNumber);
   graph.onclick=e=>{
     const rect=graph.getBoundingClientRect();
-    jump(Math.max(0,Math.min(last,Math.round(((e.clientX-rect.left)/rect.width*300-4)*last/292))));
+    jump(Math.max(0,Math.min(last,Math.round(((e.clientX-rect.left)/rect.width*300-EDGE)*last/SPAN))));
   };
   function showEvaluation(after:boolean,best=false){
     const m=moves[current];
@@ -251,15 +259,16 @@ export function mountReviewGuide(root:HTMLElement, review:GameReviewResponse, ar
     key.textContent=done?t('Summary','الملخص'):t('Next','التالي');
     key.setAttribute('aria-label',done?t('Summary','الملخص'):t('Next key moment','التالي، النقلة المهمة الجاية'));
     progress.textContent=t('Key moments ','النقلات المهمة ')+'\u2066'+moments.filter(i=>i<=index).length+' / '+moments.length+'\u2069';
-    marker.setAttribute('d',index<0?'':('M'+x(index)+' 0 v80'));
+    marker.setAttribute('d',index<0?'':('M'+x(index)+' 0v80'));
+    for(const node of [halo,here])node.setAttribute('d',index<0?'':place(index));
+    for(const node of [marker,here])node.setAttribute('stroke',index<0?'none':colourOf(index));
     scrub.value=String(Math.max(index,0));
     const m=moves[index];
     if(!m){scrub.setAttribute('aria-valuetext',t('Game overview','ملخص المباراة'));return;}
     if(emit && played && sound.getAttribute('aria-pressed')==='true')sounds.play(m.san,m.classification);
     showEvaluation(played);
     const a=gameReviewAnnotation(m.classification);
-    badge.textContent=a.symbol;
-    badge.style.setProperty('--verdict',tones[a.tone]??'#999');
+    badge.replaceChildren(gradeMark(doc,a.tone));
     title.textContent='\u2066'+Math.ceil(m.ply/2)+(white(m)?'. ':'... ')+m.san+'\u2069 · '+label(a.label);
     scrub.setAttribute('aria-valuetext',title.textContent);
     sentence.textContent=moveReason(review,index,ar);

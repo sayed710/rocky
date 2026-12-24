@@ -12,6 +12,7 @@ import type { AnalysisResponse } from '../src/api/models.js';
 import {
   AsyncTransport,
   createGameDocument,
+  makeFinishedState,
   makeState,
   sampleAnalysisResponse,
 } from './support/analysis-fixtures.js';
@@ -751,3 +752,96 @@ test('signing in while a game is open enables the control and clears the sign-in
   mounted.analysis.dispose();
 });
 
+
+test('a decided position says there is nothing to analyse instead of showing only the limits', async () => {
+  const mated = 'rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3';
+  const transport = new FakeTransport().onEach((req: HttpRequest) => {
+    if (req.url.includes('/v1/capabilities')) return json(200, { capabilities: { analysis: true } });
+    if (req.url.includes('/v1/analysis')) {
+      return json(200, { ...sampleAnalysisResponse(), fen: mated, lines: [], terminal: { reason: 'checkmate', result: '0-1' } });
+    }
+    return json(200, {});
+  });
+  const { sockets, elements, mounted, app } = setupMountedGame({ transport });
+  await new Promise((r) => setTimeout(r, 0));
+  sockets.last.open();
+  sockets.last.emit({ t: 'joined', gameId: 'g-test-1', role: 'white', state: makeState(mated) });
+  elements.get('analysis-run')!.click();
+  await new Promise((r) => setTimeout(r, 0));
+
+  const note = elements.get('analysis-note')!;
+  assert.equal(note.hidden, false);
+  assert.equal(note.textContent, app.i18n.t('game.analysis.decided'));
+  assert.equal(elements.get('analysis-limits')!.hidden, true, 'no engine ran, so no limits applied');
+
+  mounted.controller.dispose();
+  mounted.analysis.dispose();
+});
+
+const MATED = 'rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3';
+const BEFORE_MATE = 'rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq g3 0 2';
+const FOOLS_MATE = [
+  { ply: 1, uci: 'f2f3', san: 'f3', by: 'w' }, { ply: 2, uci: 'e7e5', san: 'e5', by: 'b' },
+  { ply: 3, uci: 'g2g4', san: 'g4', by: 'w' }, { ply: 4, uci: 'd8h4', san: 'Qh4#', by: 'b' },
+] as const;
+const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+
+/** A finished game whose moves replay to its final position. */
+function mountFinished() {
+  const analysed: string[] = [];
+  const transport = new FakeTransport().onEach((req: HttpRequest) => {
+    if (req.url.includes('/v1/capabilities')) return json(200, { capabilities: { analysis: true } });
+    if (req.url.includes('/v1/analysis')) {
+      const { fen } = JSON.parse(req.body!) as { fen: string };
+      analysed.push(fen);
+      return json(200, fen === MATED
+        ? { ...sampleAnalysisResponse(), fen, lines: [], terminal: { reason: 'checkmate', result: '0-1' } }
+        : { ...sampleAnalysisResponse(), fen });
+    }
+    return json(200, {});
+  });
+  const g = setupMountedGame({ transport });
+  return { ...g, analysed };
+}
+
+test('analysing a checkmated game analyses the position before the last move, and says so', async () => {
+  const { sockets, elements, mounted, app, analysed } = mountFinished();
+  await tick();
+  sockets.last.open();
+  sockets.last.emit({ t: 'joined', gameId: 'g-test-1', role: 'white', state: makeFinishedState(MATED, 4, 'w', FOOLS_MATE) });
+  elements.get('analysis-run')!.click();
+  await tick();
+  await tick();
+
+  assert.equal(analysed.length, 2);
+  assert.equal(analysed[0], MATED);
+  assert.notEqual(analysed[1], MATED);
+  assert.equal(analysed[1]!.split(' ')[0], BEFORE_MATE.split(' ')[0]);
+  assert.equal(elements.get('analysis-note')!.textContent, app.i18n.t('game.analysis.beforeEnd'));
+  assert.equal(elements.get('analysis-results')!.childElementCount > 0, true, 'the panel shows engine lines');
+
+  mounted.controller.dispose();
+  mounted.analysis.dispose();
+});
+
+test('a finished game can be stepped through, and the engine follows the board', async () => {
+  const { sockets, elements, mounted, analysed } = mountFinished();
+  await tick();
+  sockets.last.open();
+  sockets.last.emit({ t: 'joined', gameId: 'g-test-1', role: 'spectator', state: makeState(MATED, 4, 'w', FOOLS_MATE) });
+  assert.equal(elements.get('move-nav')!.hidden, true, 'a live board is not stepped through');
+  sockets.last.emit({ t: 'state', gameId: 'g-test-1', state: makeFinishedState(MATED, 4, 'w', FOOLS_MATE) });
+  assert.equal(elements.get('move-nav')!.hidden, false);
+
+  elements.get('move-first')!.click();
+  assert.equal(elements.get('move-previous')!.getAttribute('aria-disabled'), 'true');
+  elements.get('analysis-run')!.click();
+  await tick();
+  assert.equal(analysed.at(-1), 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');
+
+  elements.get('move-last')!.click();
+  assert.equal(elements.get('move-next')!.getAttribute('aria-disabled'), 'true');
+
+  mounted.controller.dispose();
+  mounted.analysis.dispose();
+});

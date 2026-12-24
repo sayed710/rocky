@@ -286,3 +286,11 @@ test('an open quiz leaves only Retry without hints, and solving it there solves 
     g.assertNothingSent();
   } finally { g.dispose(); }
 });
+
+test('every move in the list wears its grade, quiet ones too', async () => {
+  const g = await setup();
+  try {
+    const marks = g.rows.children.map((row) => row.querySelector('.grade-mark')?.getAttribute('data-grade'));
+    assert.deepEqual(marks, ['good', 'mistake']);
+  } finally { g.dispose(); }
+});

@@ -1,0 +1,153 @@
+/* The game screen. The board leads, each player sits at their own edge of it with their clock, and
+   one quiet panel beside it holds the state of the game, its moves and what can be done next. */
+#game-main{
+  /* Opaque, so the sticky button inside the panel can cover what scrolls under it. */
+  --surface:color-mix(in srgb,var(--fg) 6%,var(--bg));
+  --seat:48px;--gap:8px;--pad:12px;--side:clamp(290px,35vw,430px);
+  width:100%;max-width:none;padding:var(--pad);gap:var(--gap);
+}
+#board{grid-area:board;order:2}
+#game-main .sidebar{grid-area:side;order:4}
+.clock{display:contents}
+/* The board says which way it is turned; the players follow it. */
+#clock-black{grid-area:top;order:1}
+#clock-white{grid-area:bottom;order:3}
+#board[data-orientation=black]~.clock #clock-white{grid-area:top;order:1}
+#board[data-orientation=black]~.clock #clock-black{grid-area:bottom;order:3}
+
+@media(max-width:719px){
+  #game-main{display:flex;flex-direction:column}
+  #game-main>*,.clock-side{flex:none}
+}
+@media(min-width:720px){
+  #game-main{
+    justify-content:center;column-gap:20px;
+    grid-template:
+      "top side" var(--seat)
+      "board side" auto
+      "bottom side" var(--seat)
+      ". side" minmax(0,1fr)
+      / min(100cqw - 2*var(--pad) - 20px - var(--side),100cqh - 2*var(--pad) - 2*var(--seat) - 3*var(--gap)) var(--side);
+  }
+}
+/* A short window, such as a phone on its side: the board takes the height and the players join the panel. */
+@media(min-width:720px) and (max-height:560px){
+  body.route-game{height:auto}
+  body.route-game #app-main{container-type:normal}
+  #game-main{
+    flex:none;
+    grid-template:"board top" var(--seat) "board bottom" var(--seat) "board side" 1fr
+      / min(100vw - 2*var(--pad) - 20px - var(--side),max(300px,100dvh - 2*var(--pad))) var(--side);
+  }
+  #board{position:sticky;top:var(--pad);align-self:start}
+  #game-main .sidebar{overflow:visible}
+}
+
+/* --- A player's seat --- */
+.clock-side{display:grid;grid-template:"seat who time" 24px "seat taken time" 20px / 44px minmax(0,1fr) auto;column-gap:10px;align-content:center;align-items:center;min-width:0}
+.seat{grid-area:seat;width:44px;height:44px;border-radius:8px;background-color:var(--dark);background-size:86%;background-position:center;background-repeat:no-repeat}
+#clock-black .seat{background-color:var(--light)}
+.clock-player{grid-area:who;display:flex;align-items:baseline;gap:8px;min-width:0;line-height:1.3}
+.clock-player:has(.player-identity:not([hidden])) .clock-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.clock-label{font-weight:600}
+.clock-side:has(>.captured:empty)>.clock-player{grid-row:seat}
+.player-identity{display:flex;align-items:baseline;gap:8px;min-width:0}
+.player-identity[hidden]{display:none}
+.player-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650}
+.player-rating{color:var(--muted);font-size:.875rem;font-variant-numeric:tabular-nums}
+.player-presence{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:.75rem;white-space:nowrap}
+.presence-dot{display:inline-block;box-sizing:border-box;width:8px;height:8px;border-radius:50%}
+.presence-dot[hidden]{display:none}
+.presence-dot.online{background-color:var(--sel)}
+.presence-dot.offline{border:1.5px solid var(--muted)}
+/* The dot is enough while someone is here, and the computer's name already says what it is. */
+:is(.presence-dot.online,.presence-dot[hidden])+.presence-text{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.captured{grid-area:taken;display:flex;align-items:center;gap:0 4px;min-width:0;height:20px;overflow:hidden}
+.captured-group{display:inline-flex}
+/* Outlined in the text colour, or dark pieces vanish into a dark page and overlaps into each other. */
+.captured-piece{width:20px;height:20px;background-position:center;background-size:contain;background-repeat:no-repeat;filter:drop-shadow(0 0 .5px var(--fg)) drop-shadow(0 0 .5px var(--fg))}
+.captured-piece+.captured-piece{margin-inline-start:-12px}
+.captured-lead{font-size:.75rem;color:var(--muted)}
+.clock-time{grid-area:time;padding:6px 14px;border-radius:8px;background:var(--panel-strong);color:var(--muted);font-size:1.5rem;font-weight:600;line-height:1.25;font-variant-numeric:tabular-nums;white-space:nowrap}
+.clock[data-daily=true] .clock-time{font-size:1.125rem}
+/* The one bright thing on the screen besides the board: whose time is running. */
+.clock-side[data-active=true] .clock-time{background:var(--fg);color:var(--bg)}
+.clock-side[data-low=true] .clock-time{background:var(--ember);color:var(--bg)}
+@media(prefers-reduced-motion:no-preference){.clock-time{transition:background-color 150ms ease,color 150ms ease}}
+
+/* --- The panel --- */
+#game-main .sidebar{display:flex;flex-direction:column;gap:14px;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--surface);position:relative;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+#game-main .sidebar>*{flex:none;margin:0}
+/* Live regions stay in the page while empty, without leaving a gap. */
+#game-main .sidebar>:is(p,div):empty{margin-block-end:-14px}
+.game-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px}
+#game-main #status{flex:1 1 10rem;min-width:0;margin:0;font-size:1.2rem;font-weight:700;line-height:1.35}
+.game-connection{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:.8rem}
+.metadata-panel{color:var(--muted);font-size:.875rem}
+.metadata-panel summary,.game-tools summary{cursor:pointer}
+.metadata-panel summary span:not(.sr-only){margin-inline-end:8px}
+.metadata-panel :is(#meta-time,#meta-variant){color:var(--fg)}
+.metadata-row{display:flex;justify-content:space-between;gap:12px;padding-block-start:6px}
+.metadata-value{color:var(--fg)}
+:is(.metadata-panel,.game-tools) summary:focus-visible{outline:3px solid var(--sel);outline-offset:3px;border-radius:6px}
+#game-main .sidebar .button:not(.primary,.destructive){border-color:var(--line)}
+
+.game-actions:not([hidden]),.board-tools,.game-rematch .analysis-controls{display:flex;flex-wrap:wrap;gap:8px}
+:is(.game-actions,.board-tools,.game-rematch .analysis-controls)>.button,.action-row{flex:1 1 auto}
+:is(.game-actions,.game-rematch) .button{min-height:44px}
+.action-row{display:flex}
+.action-row>.button{flex:1}
+.action-row:has(>.button[hidden]):has(>.confirm-inline[hidden]),.board-tools:not(:has(>.button:not([hidden]))){display:none}
+.confirm-inline:not([hidden]){display:flex;flex:1;align-items:center;gap:8px}
+.confirm-inline .button{flex:1}
+.draw-offer-banner:not([hidden]){order:-1;flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px;border-radius:8px;background:color-mix(in srgb,var(--sel) 15%,var(--panel))}
+.draw-offer-banner span{flex:1 1 100%}
+.draw-offer-banner .button{flex:1}
+.game-rematch .count{margin:0 0 8px}
+.game-rematch .count:empty{display:none}
+
+/* --- Moves --- */
+#game-main .sidebar>.game-moves:not([hidden]){flex:1 1 auto;min-height:14rem;display:flex;flex-direction:column}
+.move-list{position:relative;flex:1 1 0;min-height:0;overflow-y:auto;margin:0;padding:0;list-style:none;font-size:.95rem;font-variant-numeric:tabular-nums}
+.move-list li{display:grid;grid-template-columns:2.75rem 1fr 1fr;align-items:center;column-gap:4px}
+.move-number{color:var(--muted);padding-inline-start:4px}
+#game-move-list .move-san{min-height:0;padding:4px 8px;border:0;border-radius:6px;font-weight:550;text-align:start}
+#game-move-list .move-san[aria-current]{background-color:var(--fg);color:var(--bg);font-weight:700}
+.move-list:focus-visible{outline:3px solid var(--sel);outline-offset:2px;border-radius:6px}
+.move-nav:not([hidden]){display:flex;gap:6px;margin-block-start:10px}
+.move-nav .button{flex:1;min-width:0;min-height:44px;padding:4px;font-size:1.2rem}
+.move-nav [aria-disabled=true]{opacity:.5;cursor:default}
+@media(max-width:719px),(max-height:560px){.move-list{flex:none;max-height:10.5rem}}
+
+/* --- After the game: one obvious next step --- */
+#game-review-run{width:100%;min-height:50px;font-size:1.05rem;font-weight:700}
+#game-review-heading{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#game-review{position:relative;min-width:0;outline:none}
+#game-review-note{margin:0}
+#game-review-note:not(:empty){margin-block-start:8px}
+#game-review-progress{width:100%;height:10px;margin-block-start:8px;accent-color:var(--brand)}
+/* An open review leads the panel, and lists the same moves with their verdicts. */
+#game-main:has(#review-guide:not([hidden])) :is(#game-moves,#game-metadata,.game-connection){display:none}
+#game-main:has(#review-guide:not([hidden])) #status{font-size:1rem}
+#game-main #review-guide:not([hidden]){margin:0}
+#review-guide .rg-start{box-shadow:0 0 0 10px var(--surface)}
+#game-review-moves .game-review-move{border-color:var(--line)}
+
+/* --- Engine and the rest --- */
+#analysis-note{margin:10px 0 0}
+#analysis-note:empty{display:none}
+#game-main .sidebar>:is(#analysis,.board-tools){padding-block-start:14px;border-block-start:1px solid var(--line)}
+.game-tools[open]>:not(summary){margin-block-start:12px}
+.game-tools summary{font-weight:600}
+.game-tools :is(#game-pgn-status,#game-link-status):empty{display:none}
+
+/* --- The page header steps back while a game is open --- */
+body.route-game .topbar{padding-block:8px}
+body.route-game .nav-search{display:none}
+body:has(#focus-game[aria-pressed=true]) .topbar{display:none}
+#focus-game[aria-pressed=true]{background:var(--fg);color:var(--bg)}
+@media(max-width:719px){
+  body.route-game .topbar :is(#auth-status,#auth-logout){display:none}
+  body.route-game .topbar .brand{margin-inline-end:auto}
+  body.route-game .topbar .nav{flex-wrap:nowrap;justify-content:start;overflow-x:auto;scrollbar-width:none}
+}

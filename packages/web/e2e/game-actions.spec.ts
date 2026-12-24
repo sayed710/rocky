@@ -63,6 +63,7 @@ test.describe('Game actions flow', () => {
       await expect(page1.locator('#game-actions')).toBeVisible();
       await expect(page2.locator('#game-actions')).toBeVisible();
 
+      await page1.locator('#game-tools summary').click();
       await page1.getByRole('button',{name:'Draw on board'}).click();
       await page1.locator('#board [data-square=e2]').click();
       await page1.locator('#board [data-square=e4]').click();
@@ -301,6 +302,7 @@ test.describe('Game actions flow', () => {
       await expect(page3.locator('#status')).toHaveText(/white to move/i, { timeout: 15_000 });
 
       // A live game offers no PGN control at all, to players or spectators, and the API refuses it.
+      for (const page of [page1, page3]) await page.locator('#game-tools summary').click();
       const download1 = page1.getByRole('button', { name: 'Download PGN' });
       const download3 = page3.getByRole('button', { name: 'Download PGN' });
       const copy1 = page1.getByRole('button', { name: 'Copy PGN' });

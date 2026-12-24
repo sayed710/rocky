@@ -111,6 +111,7 @@ export class FakeElement {
   get ownerDocument() {
     return {
       createElement: (_tag: string) => new FakeElement(),
+      createElementNS: () => new FakeElement(),
     } as unknown as Document;
   }
 }
@@ -169,6 +170,13 @@ export const GAME_ELEMENT_IDS = [
   'game-pgn-error',
   'game-review',
   'game-review-run',
+  'game-moves',
+  'game-move-list',
+  'move-nav',
+  'move-first',
+  'move-previous',
+  'move-next',
+  'move-last',
   'game-review-note',
   'game-review-error',
   'game-review-summary',

@@ -1,4 +1,4 @@
-import { tones } from './replay.js';
+import { gradeMark } from '../ui/grade-mark.js';
 import type { GameReviewClassification, GameReviewMove, GameReviewPlayer, GameReviewResponse } from '../api/models.js';
 import { gameReviewAnnotation } from './game-review-annotation.js';
 
@@ -212,7 +212,7 @@ export function reviewSummary(doc: Document, review: GameReviewResponse, ar: boo
     else row.append(middle, ...cells);
     return row;
   };
-  const dataRow = (id: string, title: readonly HTMLElement[], cell: (column: Column) => HTMLElement) => {
+  const dataRow = (id: string, title: readonly Element[], cell: (column: Column) => HTMLElement) => {
     const name = el('th'); name.id = `rs-${id}`; name.setAttribute('scope', 'row'); name.setAttribute('colspan', span); name.append(...title);
     const row = arrange(name, columns.map((column) => {
       const node = cell(column);
@@ -266,9 +266,7 @@ export function reviewSummary(doc: Document, review: GameReviewResponse, ar: boo
     const quietRows: HTMLElement[] = [];
     for (const { id, quiet } of CLASSES) {
       const grade = gameReviewAnnotation(id);
-      const mark = el('span', grade.symbol, 'rs-mark');
-      mark.setAttribute('aria-hidden', 'true'); mark.style.background = tones[id] ?? '';
-      const row = dataRow(id, [mark, el('span', label(grade.label))], ({ counts }) => {
+      const row = dataRow(id, [gradeMark(doc, id), el('span', label(grade.label))], ({ counts }) => {
         const count = (counts[id] ?? 0) + (id === 'miss' ? counts.missed_win ?? 0 : 0);
         return el('td', String(count), count ? '' : 'rs-zero');
       });

@@ -1,12 +1,11 @@
 import { Position } from '@chess-platform/core';
 import type { GameReviewMove, GameReviewResponse } from '../api/models.js';
+import { moveDeed } from './move-deed.js';
 
 /** Classes with something better to show. */
 export const reviewErrors:ReadonlySet<string>=new Set(['inaccuracy','mistake','miss','missed_win','blunder']);
 /** Where the guided walk stops. Inaccuracies are left to the one-move-at-a-time controls. */
-const stops:ReadonlySet<string>=new Set(['brilliant','great','mistake','miss','missed_win','blunder']);
-/** Classes the move list marks with a coloured grade; the rest stay plain. */
-export const gradedClasses:ReadonlySet<string>=new Set([...stops,'inaccuracy','best','book']);
+export const keyClasses:ReadonlySet<string>=new Set(['brilliant','great','mistake','miss','missed_win','blunder']);
 
 export const whiteToMove=(move:GameReviewMove)=>move.fenBefore.split(' ')[1]==='w';
 const lastBook=(moves:readonly GameReviewMove[])=>moves.map(m=>m.classification).lastIndexOf('book');
@@ -15,7 +14,7 @@ const lastBook=(moves:readonly GameReviewMove[])=>moves.map(m=>m.classification)
 export function keyMoments(moves:readonly GameReviewMove[]):number[]{
   if(!moves.length)return [];
   const book=lastBook(moves);
-  const found=moves.flatMap((m,i)=>i===book||stops.has(m.classification)?[i]:[]);
+  const found=moves.flatMap((m,i)=>i===book||keyClasses.has(m.classification)?[i]:[]);
   return [...new Set([...(found.length?found:[0]),moves.length-1])];
 }
 
@@ -56,13 +55,15 @@ export function moveReason(review:GameReviewResponse,index:number,ar:boolean):st
           side+' لسه '+to[1]+'، بس خسر \u2066'+lost+'%\u2069 من فرص الفوز.');
     }
   }
+  const deed=review.variant==='standard'&&!reviewErrors.has(m.classification)?moveDeed(m,review.moves[index-1],ar):'';
+  const say=(why:string)=>deed?deed+' '+why:why;
   if(m.classification==='brilliant')return t('Offers material and keeps the advantage.','بتعرض قطعة وبتحافظ على الأفضلية.');
-  if(m.classification==='great')return t('Every other move here is clearly weaker.','أي نقلة تانية هنا أضعف بكتير.');
-  if(m.assessment.bestMove===m.move)return t('The engine’s first choice.','النقلة دي اختيار المحرك الأول.');
-  if(m.classification==='excellent')return t('Almost as good as the engine’s choice.','قريبة جدًا من اختيار المحرك.');
-  return loss!==null&&loss>0?t('The evaluation fell by '+(loss/100).toFixed(2)+' pawns for the moving side.',
+  if(m.classification==='great')return say(t('Every other move here is clearly weaker.','أي نقلة تانية هنا أضعف بكتير.'));
+  if(m.assessment.bestMove===m.move)return say(t('The engine’s first choice.','النقلة دي اختيار المحرك الأول.'));
+  if(m.classification==='excellent')return say(t('Almost as good as the engine’s choice.','قريبة جدًا من اختيار المحرك.'));
+  return deed||(loss!==null&&loss>0?t('The evaluation fell by '+(loss/100).toFixed(2)+' pawns for the moving side.',
     'التقييم قلّ بمقدار '+(loss/100).toFixed(2)+' بيدق للطرف اللي لعب.'):
-    t('Compare the position before and after this move.','قارن الوضع قبل النقلة وبعدها.');
+    t('Compare the position before and after this move.','قارن الوضع قبل النقلة وبعدها.'));
 }
 
 /** Legal destinations by origin square, for the board's own move input. */

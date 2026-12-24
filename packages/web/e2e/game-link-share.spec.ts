@@ -55,6 +55,7 @@ test.describe('CopyGameLink offline sharing', () => {
         expect(hasOverflow).toBe(false);
       }
 
+      await page.locator('#game-tools summary').click();
       const copyButton = page.locator('#game-link-copy');
       await expect(copyButton).toBeVisible();
       await expect(copyButton).toHaveText(buttonText);

@@ -55,9 +55,9 @@ test('compares both sides and merges the two kinds of missed chance', () => {
   assert.equal(root.className, 'rs');
   assert.equal(root.children[0]?.textContent, coachSummary(review({ players: { white: player(), black: player() } }), false));
   assert.deepEqual(row(root, 'accuracy'), ['87.4', 'Accuracy', '60.0']);
-  assert.deepEqual(row(root, 'best'), ['7', '★Best move', '0']);
-  assert.deepEqual(row(root, 'miss'), ['3', '×Miss', '0']);
-  assert.deepEqual(row(root, 'blunder'), ['0', '??Blunder', '3']);
+  assert.deepEqual(row(root, 'best'), ['7', 'Best move', '0']);
+  assert.deepEqual(row(root, 'miss'), ['3', 'Miss', '0']);
+  assert.deepEqual(row(root, 'blunder'), ['0', 'Blunder', '3']);
   assert.equal(row(root, 'missed_win'), undefined);
   assert.deepEqual(row(root, 'rating'), ['1650', 'Game ratingestimate', '1650']);
 });
@@ -83,20 +83,20 @@ test('a side that was not reviewed gets no column and no zeros', () => {
   const root = render(review({ players: { white: null, black: player() }, playerColor: 'black' }));
   assert.equal(root.querySelector('#rs-white'), null);
   assert.deepEqual(row(root, 'accuracy'), ['Accuracy', '87.4']);
-  assert.deepEqual(row(root, 'best'), ['★Best move', '7']);
+  assert.deepEqual(row(root, 'best'), ['Best move', '7']);
   assert.equal(render(review({ players: { white: null, black: null } })).querySelector('table'), null);
 });
 
 test('an older API shows counts from the moves and no accuracy', () => {
   const root = render(review({ moves: [move(1, undefined, 'best'), move(2, undefined, 'blunder'), move(3, undefined, 'missed_win')] }));
-  assert.deepEqual(row(root, 'best'), ['1', '★Best move', '0']);
-  assert.deepEqual(row(root, 'miss'), ['1', '×Miss', '0']);
-  assert.deepEqual(row(root, 'blunder'), ['0', '??Blunder', '1']);
+  assert.deepEqual(row(root, 'best'), ['1', 'Best move', '0']);
+  assert.deepEqual(row(root, 'miss'), ['1', 'Miss', '0']);
+  assert.deepEqual(row(root, 'blunder'), ['0', 'Blunder', '1']);
   assert.equal(root.querySelector('#rs-accuracy'), null);
   assert.equal(root.querySelector('details'), null);
 
   const one = render(review({ moves: [move(1, undefined, 'best')] }));
-  assert.deepEqual(row(one, 'best'), ['★Best move', '1']);
+  assert.deepEqual(row(one, 'best'), ['Best move', '1']);
   const empty = render(review());
   assert.equal(empty.children.length, 1);
 });

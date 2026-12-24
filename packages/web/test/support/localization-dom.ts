@@ -359,6 +359,7 @@ export function createFakeDoc(elementMap = new Map<string, FakeElement>()): Docu
   const docObj: Record<string, unknown> = {
     documentElement: new FakeElement('html'),
     body: new FakeElement('body'),
+    createElementNS: (_ns: string, tag: string) => (docObj['createElement'] as (tag: string) => unknown)(tag),
     createElement(tag: string) {
       const lower = tag.toLowerCase();
       let el: FakeElement;

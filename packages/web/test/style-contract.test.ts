@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 // Two levels up: the suite runs from `dist-test/test/`, not from source. Same as `a11y.test.ts`.
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CSS = readFileSync(resolve(PACKAGE_ROOT, 'src/style.css'), 'utf8');
+const GAME_CSS = readFileSync(resolve(PACKAGE_ROOT, 'src/game-screen.css'), 'utf8');
 
 const REVIEW_TONES = [
   'brilliant',
@@ -443,20 +444,21 @@ test('the board fits the window without estimating the chrome height', () => {
     'the game route needs a definite `height` on the column, not just `min-height` — '
       + 'a `max-height: 100%` child resolves to nothing against a parent that can grow',
   );
-  const desktopGame = desktop.find((rule) => rule.selectors.includes('.game'));
-  assert.ok(desktopGame, 'the desktop breakpoint must define the board sizing container');
-  assert.ok(
-    /container-type\s*:\s*size/.test(desktopGame.body),
-    'the game grid must expose both available axes so the board can use the smaller one',
+  const container = desktop.find((rule) => rule.selectors.includes('body.route-game #app-main'));
+  assert.ok(container, 'the desktop breakpoint must define the board sizing container');
+  assert.match(
+    container.body,
+    /container-type\s*:\s*size/,
+    'the space under the topbar must expose both axes so the board can use the smaller one',
   );
-  const desktopBoard = desktop.find((rule) => rule.selectors.includes('.cb-board'));
-  assert.ok(desktopBoard, 'the desktop breakpoint must size the board against its container');
-  assert.ok(
-    /(^|[;\s])width\s*:\s*min\(\s*100%\s*,\s*100cqh\s*\)/.test(desktopBoard.body)
-      && /(^|[;\s])height\s*:\s*auto/.test(desktopBoard.body)
-      && /align-self\s*:\s*start/.test(desktopBoard.body),
-    'desktop must keep the board square using the smaller of its column width and available height',
+  const grid = rules(atRuleBody('@media(min-width:720px)', GAME_CSS)).find((rule) => rule.selectors.includes('#game-main'));
+  assert.ok(grid, 'the desktop breakpoint must lay out the game grid');
+  assert.match(
+    grid.body,
+    /\/\s*min\(100cqw[^,]*,\s*100cqh[^)]*(\([^)]*\)[^)]*)*\)\s+var\(--side\)/,
+    'the board column must be the smaller of the width beside the panel and the height left by the player rows',
   );
+  assert.doesNotMatch(grid.body, /100d?vh/, 'the height must be measured, never estimated from the viewport');
 });
 
 test('keyboard focus on a board square has a visible board-safe indicator', () => {
@@ -702,4 +704,18 @@ test('semantic alignment and indentation rules use logical properties', () => {
   for (const selector of ['.opening-value', '.puzzle-value', '.explain-value', '.coach-value', '.assess-value', '.endgame-value']) {
     assert.match(all.find((rule) => rule.selectors.includes(selector))!.body, /text-align\s*:\s*end/);
   }
+});
+
+test('every native dropdown list paints its own background under the theme text', () => {
+  const morphy = rules(readFileSync(resolve(PACKAGE_ROOT, 'src/morphy.css'), 'utf8'));
+  const option = morphy.find((rule) => rule.selectors.join(',') === 'select :is(option,optgroup)');
+  assert.ok(option, 'dropdown options have no global rule');
+  assert.match(option.body, /background-color\s*:\s*var\(--bg\)/);
+  assert.match(option.body, /color\s*:\s*var\(--fg\)/);
+});
+
+test('captured pieces never reset the artwork their piece-set class supplies', () => {
+  const piece = rules(GAME_CSS).filter((rule) => rule.selectors.some((selector) => /\.(captured-piece|seat)\b/.test(selector)));
+  assert.ok(piece.length > 0);
+  for (const rule of piece) assert.doesNotMatch(rule.body, USES_BACKGROUND_SHORTHAND, rule.selectors.join(','));
 });

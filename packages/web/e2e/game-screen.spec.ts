@@ -36,7 +36,7 @@ test('players see each other, the moves, and can rematch with colours swapped', 
       await expect(page.locator('#status')).toHaveText(/your move|to move/i, { timeout: 15_000 });
     }
     const first = a.page.url();
-    const aIsWhite = /playing as white/i.test(await a.page.locator('#meta-role').innerText());
+    const aIsWhite = /playing as white/i.test(await a.page.locator('#meta-role').textContent() ?? '');
     const [white, black] = aIsWhite ? [a, b] : [b, a];
 
     for (const { page } of [a, b]) {

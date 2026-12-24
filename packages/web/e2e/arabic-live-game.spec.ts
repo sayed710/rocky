@@ -101,6 +101,8 @@ test('EN/AR live game, lobby/create game and profile remain contained at all rel
       await expect(page.locator('#action-offer-draw')).toHaveText('عرض التعادل');
       const focus=page.locator('#focus-game');
       await expect(focus).toHaveText('وضع التركيز');
+      const tools=page.locator('#game-tools');
+      if(!await tools.evaluate((el:HTMLDetailsElement)=>el.open))await tools.locator('summary').click();
       await page.getByRole('button',{name:'اللعب من الذاكرة'}).click();
       await expect(page.locator('#board .cb-piece:visible')).toHaveCount(0);
       await page.getByRole('button',{name:'إظهار القطع'}).click();
@@ -109,7 +111,7 @@ test('EN/AR live game, lobby/create game and profile remain contained at all rel
       await expect(focus).toHaveText('إنهاء التركيز');
       await expect(page.locator('.topbar .nav')).toBeHidden();
       await expect(page.locator('#game-sharing')).toBeHidden();
-      for(const id of ['flip','clock','meta-connection','action-resign','action-offer-draw']){
+      for(const id of ['flip','clock-white','clock-black','meta-connection','action-resign','action-offer-draw']){
         await expect(page.locator('#'+id)).toBeVisible();
       }
       expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);

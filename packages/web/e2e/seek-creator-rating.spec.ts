@@ -180,6 +180,8 @@ for (const { locale, width } of [{ locale: 'en', width: 768 }, { locale: 'ar', w
     const snap1 = await snapshot();
     await filterSelect.focus();
     await expect(filterSelect).toBeFocused();
+    // The site's own list opens first; the arrows then move inside it.
+    await page.keyboard.press('Space');
     await page.keyboard.press('Home');
     for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
@@ -371,6 +373,8 @@ test('lobby variant filter survives live EN->AR->EN locale switching', async ({ 
   await expect(localeSelect).toBeVisible();
 
   await filterSelect.focus();
+  // The site's own list opens first; the arrows then move inside it.
+  await page.keyboard.press('Space');
   await page.keyboard.press('Home');
   for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');

@@ -12,6 +12,8 @@ import { applyLtrIsolation, renderInterpolatedText } from '../i18n/bidi.js';
 
 export const ANALYSIS_MESSAGES = {
   idle: enMessages['game.analysis.idle'],
+  decided: enMessages['game.analysis.decided'],
+  beforeEnd: enMessages['game.analysis.beforeEnd'],
   loading: enMessages['game.analysis.loading'],
   positionChanged: enMessages['game.analysis.positionChanged'],
   signedOut: enMessages['game.analysis.signedOut'],
@@ -29,6 +31,8 @@ export type AnalysisMessageKey = keyof typeof ANALYSIS_MESSAGES;
 export function getAnalysisMessage(key: AnalysisMessageKey, i18n: I18nManager): string {
   switch (key) {
     case 'idle': return i18n.t('game.analysis.idle');
+    case 'decided': return i18n.t('game.analysis.decided');
+    case 'beforeEnd': return i18n.t('game.analysis.beforeEnd');
     case 'loading': return i18n.t('game.analysis.loading');
     case 'positionChanged': return i18n.t('game.analysis.positionChanged');
     case 'signedOut': return i18n.t('game.analysis.signedOut');
@@ -99,8 +103,14 @@ export function renderReached(el: HTMLElement, result: AnalysisResponse, i18n: I
 /**
  * Render the applied limits from `result.applied`.
  * Applied limits represent what was requested and enforced, distinct from reached depth.
+ * Hidden for a decided position: no engine ran, so nothing was limited.
  */
 export function renderLimits(el: HTMLElement, result: AnalysisResponse, i18n: I18nManager): void {
+  if (result.terminal) {
+    el.hidden = true;
+    el.textContent = '';
+    return;
+  }
   const linesCount = result.applied.multiPv;
   const linesLabel = linesCount === 1 ? i18n.t('game.analysis.oneLine') : i18n.t('game.analysis.lineCount', { count: String(linesCount) });
   renderInterpolatedText(el, i18n.t('game.analysis.limits'), {
