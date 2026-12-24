@@ -44,12 +44,17 @@ test('brilliant is a sound sacrifice by a mover who was not completely winning w
   const sacrifice = { isBest: true, offeredMaterial: true, winBefore: 0.75, winAfter: 0.75 };
   assert.equal(classify(sacrifice), 'brilliant');
   assert.equal(classify({ ...sacrifice, offeredMaterial: false }), 'best');
-  assert.equal(classify({ ...sacrifice, isBest: false, winAfter: 0.74 }), 'excellent', 'the engine preferred another move');
+  assert.equal(classify({ ...sacrifice, isBest: false, winAfter: 0.74 }), 'brilliant', 'nearly best is enough');
   assert.equal(classify({ ...sacrifice, isBest: false, winAfter: 0.72 }), 'good');
   assert.equal(classify({ ...sacrifice, winBefore: 0.49, winAfter: 0.49 }), 'best', 'still in a bad position');
   assert.equal(classify({ ...sacrifice, winBefore: 1, winAfter: 1, winAlternative: 0.96 }), 'brilliant');
   assert.equal(classify({ ...sacrifice, winBefore: 1, winAfter: 1, winAlternative: 0.98 }), 'best');
   assert.equal(classify({ ...sacrifice, winBefore: 1, winAfter: 1 }), 'best', 'without a runner-up, the position itself decides');
+  assert.equal(
+    classify({ ...sacrifice, isBest: false, winBefore: 0.98, winAfter: 0.98, winAlternative: 0.8 }),
+    'excellent',
+    'the engine had a completely winning first choice without this sacrifice',
+  );
 });
 
 test('great is the only move that keeps or reaches a better outcome', () => {

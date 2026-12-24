@@ -103,13 +103,15 @@ export function summarizeGameReview(
 }
 
 /**
- * A sound sacrifice, the engine's own first choice, that was needed: without it the mover was not
- * completely winning anyway.
+ * A sound sacrifice that was needed: without it the mover was not completely winning anyway.
+ *
+ * Nearly best is enough on purpose, as in Chess.com's published definition, so `isBest` is not
+ * required: https://support.chess.com/en/articles/8572705
  */
 function isBrilliant(input: GameReviewClassificationEvidence, loss: number): boolean {
-  const winWithout = input.winAlternative ?? input.winBefore;
-  return input.isBest
-    && input.offeredMaterial
+  // Only when the sacrifice is the first choice does the runner-up tell what happens without it.
+  const winWithout = input.isBest && input.winAlternative !== null ? input.winAlternative : input.winBefore;
+  return input.offeredMaterial
     && loss < EXCELLENT_LOSS
     && input.winAfter >= BRILLIANT_MIN_WIN
     && winWithout < COMPLETELY_WINNING;
