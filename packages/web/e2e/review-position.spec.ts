@@ -384,6 +384,8 @@ for (const locale of ['en', 'ar'] as const) {
     await expect(next).toBeFocused();
     await expect(guide.locator('.rg-coach')).toContainText('Bishop’s Opening (C23)');
     await expect(guide.locator('.rg-walk')).toContainText('1 / 5');
+    // The review steps the board itself, so the plain move list and its buttons are out of the way.
+    await expect(page.locator('#game-moves')).toBeHidden();
     await expect(guide.locator('.rg-actions').first()).toBeHidden();
     await next.click();
     await expect(guide.locator('.rg-head')).toContainText('Nf6');
