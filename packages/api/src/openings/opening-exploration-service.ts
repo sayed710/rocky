@@ -38,7 +38,7 @@ export const STANDARD_START_FEN = Position.initial().fen();
  * Two independent jobs. It bounds the work: every ply is replayed through `Position.play`, which
  * generates legal moves, so an unbounded array is a CPU-amplification surface on an endpoint that
  * otherwise has none. And it keeps the endpoint honest about what it is — an opening tool. The
- * deepest bundled line is 10 plies, so this leaves a wide margin in which `outOfBook` is still a
+ * deepest bundled line is 36 plies, so this leaves a wide margin in which `outOfBook` is still a
  * measured answer rather than an artefact of truncation.
  *
  * A sequence longer than this is refused, never truncated: answering about a prefix of what was
@@ -174,10 +174,10 @@ export class OpeningExplorationService {
       matchedMoves: result.matchedMoves,
       outOfBook: result.outOfBook,
       // `stats` is dropped here, and this is the point of the projection rather than an omission.
-      // The bundled dataset's own header says its figures "are approximate aggregate figures for
-      // illustration; they are not sourced from a specific database" — publishing `games: 50000`
-      // through a production API would present invented numbers as measured ones. Real statistics
-      // need a real corpus; until there is one the field does not exist on the wire.
+      // The database port allows statistics but nothing requires them to be measured, and publishing
+      // an authored `games: 50000` through a production API would present an invented number as a
+      // real one. Real statistics need a real corpus; until there is one the field does not exist
+      // on the wire. The bundled book carries none.
       continuations: result.continuations.map((continuation) => ({
         move: continuation.move,
         san: continuation.san ?? null,

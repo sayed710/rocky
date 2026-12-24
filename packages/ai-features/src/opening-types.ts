@@ -61,7 +61,7 @@ export interface ExplorationResult {
   readonly eco: string | null;
   /** Name of the identified opening, or `null` if not found. */
   readonly name: string | null;
-  /** Main continuations from the current position (from the DB), or empty if not found. */
+  /** Main continuations from the current position (from the DB), or empty if not found or out of book. */
   readonly continuations: readonly OpeningContinuation[];
   /** Aggregate stats for the opening, or `null` if not available. */
   readonly stats: OpeningStats | null;

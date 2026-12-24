@@ -1,11 +1,10 @@
 /**
  * The opening exploration service: what it identifies, what it refuses, and what it never publishes.
  *
- * The last of those is the reason the increment exists. `BundledOpeningDatabase` carries figures
- * like `{ games: 50000, whiteWins: 0.39 }` that its own header calls "approximate aggregate figures
- * for illustration … not sourced from a specific database" (ADR-0127). Nothing but the service's
- * projection stands between them and a client that would render them as measured win rates, so the
- * tests below assert their absence structurally rather than by inspecting one field.
+ * The last of those is the reason the increment exists. An `OpeningEntry` may carry statistics, and
+ * nothing but the service's projection stands between unsourced figures and a client that would
+ * render them as measured win rates (ADR-0127), so the tests below assert their absence
+ * structurally rather than by inspecting one field.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,6 +18,13 @@ import {
 
 /** 1.e4 e5 2.Nf3 Nc6 3.Bb5 — the deepest bundled top-level entry reachable in five plies. */
 const RUY_LOPEZ = ['e2e4', 'e7e5', 'g1f3', 'b8c6', 'f1b5'] as const;
+
+const STATS = { games: 50000, whiteWins: 0.39, draws: 0.36, blackWins: 0.25 };
+/** An entry with statistics, which the bundled dataset does not have. */
+const RUY_WITH_STATS = {
+  eco: 'C60', name: 'Ruy Lopez', moves: RUY_LOPEZ, stats: STATS,
+  continuations: [{ move: 'a7a6', san: 'a6', eco: 'C70', name: 'Ruy Lopez: Morphy Defense', stats: STATS }],
+};
 
 /** @returns a service over the real bundled dataset — the thing production composes. */
 function service(): OpeningExplorationService {
@@ -56,21 +62,22 @@ test('a known move sequence is identified by ECO code and name', async () => {
   const outcome = await service().explore({ variant: 'standard', moves: [...RUY_LOPEZ] });
   assert.equal(outcome.found, true);
   assert.equal(outcome.eco, 'C60');
-  assert.equal(outcome.name, 'Ruy Lopez (Spanish Opening)');
+  assert.equal(outcome.name, 'Ruy Lopez');
   assert.equal(outcome.matchedMoves, 5);
   assert.equal(outcome.outOfBook, false);
-  assert.equal(outcome.continuations.length, 3);
+  assert.ok(outcome.continuations.length > 0);
   assert.deepEqual(outcome.moves, [...RUY_LOPEZ]);
 });
 
 test('play past the end of the identified line keeps the opening and reports out of book', async () => {
   const outcome = await service().explore({
     variant: 'standard',
-    moves: [...RUY_LOPEZ, 'g8f6', 'e1g1'],
+    moves: [...RUY_LOPEZ, 'a8b8', 'e1g1'],
   });
   assert.equal(outcome.eco, 'C60', 'the line that was played is still the line that was played');
   assert.equal(outcome.matchedMoves, 5, 'the book covers five plies of the seven');
   assert.equal(outcome.outOfBook, true);
+  assert.deepEqual(outcome.continuations, [], 'replies to an earlier position are not offered');
 });
 
 /**
@@ -78,23 +85,24 @@ test('play past the end of the identified line keeps the opening and reports out
  *
  * `BundledOpeningDatabase.lookup` matches an entry whose moves are a *prefix of the submitted
  * sequence*; it never looks at the resulting position. The two sequences below reach an identical
- * board and get opposite answers. Recognising transpositions means a position-keyed index over a
+ * board and get different names. Recognising transpositions means a position-keyed index over a
  * real corpus, which is deferred with the statistics (ADR-0127) — so this test exists to make a
  * silent widening of the matcher visible, not to bless the limitation.
  */
-test('a transposition into a known position is not identified, because lookup keys on the sequence', async () => {
+test('a transposition is named by the order it was played in, because lookup keys on the sequence', async () => {
   const direct = await service().explore({ variant: 'standard', moves: [...RUY_LOPEZ] });
   const transposed = await service().explore({
     variant: 'standard',
     moves: ['g1f3', 'b8c6', 'e2e4', 'e7e5', 'f1b5'],
   });
-  assert.equal(direct.found, true, 'the book move order is identified');
-  assert.equal(transposed.found, false, 'the same position by another order is not');
-  assert.equal(transposed.eco, null);
+  assert.equal(direct.name, 'Ruy Lopez', 'the book move order is identified');
+  assert.match(transposed.name ?? '', /^Zukertort Opening/, 'the same position by another order is not');
 });
 
 test('an unknown opening returns a clean no-match rather than a nearest guess', async () => {
-  const outcome = await service().explore({
+  // The bundled book names every first move, so only a smaller book can fail to match.
+  const over = new OpeningExplorationService({ database: new BundledOpeningDatabase([RUY_WITH_STATS]) });
+  const outcome = await over.explore({
     variant: 'standard',
     moves: ['a2a3', 'a7a6', 'h2h3'],
   });
@@ -120,12 +128,14 @@ test('the starting position itself is a no-match, not an error', async () => {
  *
  * Three assertions rather than one, because each alone is weak. The string check catches a field
  * renamed into the payload; the key check catches a field added under another name; and the last
- * one proves the other two are evidence rather than tautology — the source entry for this exact
- * opening *does* carry `stats`, so if the projection stopped dropping them the first two would
- * start failing instead of continuing to pass over data that was never there.
+ * one proves the bundled book itself holds none. The projection is exercised over a database that
+ * *does* carry `stats`, so if it stopped dropping them the first two would start failing instead of
+ * continuing to pass over data that was never there.
  */
-test('bundled opening statistics are dropped, and the source proves they were there to drop', async () => {
-  const outcome = await service().explore({ variant: 'standard', moves: [...RUY_LOPEZ] });
+test('opening statistics are dropped by the projection, and the bundled book carries none', async () => {
+  const over = new OpeningExplorationService({ database: new BundledOpeningDatabase([RUY_WITH_STATS]) });
+  const outcome = await over.explore({ variant: 'standard', moves: [...RUY_LOPEZ] });
+  assert.equal(outcome.continuations.length, 1);
 
   assert.doesNotMatch(JSON.stringify(outcome), /stats|games|whiteWins|draws|blackWins/);
 
@@ -136,13 +146,7 @@ test('bundled opening statistics are dropped, and the source proves they were th
     assert.deepEqual(Object.keys(continuation).sort(), ['eco', 'move', 'name', 'san']);
   }
 
-  const source = new BundledOpeningDatabase().allEntries.find((entry) => entry.eco === 'C60');
-  assert.ok(source, 'the bundled dataset still carries the entry this test projects');
-  assert.ok(source.stats, 'and it still carries the illustrative statistics being withheld');
-  assert.ok(
-    source.continuations.some((continuation) => continuation.stats !== undefined),
-    'including on its continuations, which is the shape the projection has to strip',
-  );
+  assert.ok(new BundledOpeningDatabase().allEntries.every((entry) => entry.stats === undefined));
 });
 
 test('a variant other than standard is refused rather than answered from the standard book', async () => {
