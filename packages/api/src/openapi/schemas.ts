@@ -50,6 +50,17 @@ function gameReviewSummarySchema(): JsonSchema {
   };
 }
 
+/** Both sides of a reviewed game; a side whose moves were not reviewed is null. */
+function gameReviewPlayersSchema(): JsonSchema {
+  const player = nullable({ $ref: '#/components/schemas/GameReviewPlayer' });
+  return {
+    type: 'object',
+    required: ['white', 'black'],
+    properties: { white: player, black: player },
+    additionalProperties: false,
+  };
+}
+
 /** Shared shape for a decided position's outcome. */
 const terminalOutcomeSchema: JsonSchema = {
   type: 'object',
@@ -61,6 +72,7 @@ const terminalOutcomeSchema: JsonSchema = {
   additionalProperties: false,
 };
 const nullableInt: JsonSchema = nullable({ type: 'integer' });
+const nullableAccuracy: JsonSchema = nullable({ type: 'number', minimum: 0, maximum: 100 });
 
 const timeControl: JsonSchema = {
   type: 'object',
@@ -2404,6 +2416,53 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
       total: { type: 'integer', minimum: 1 },
     },
   },
+  GameReviewMove: {
+    type: 'object',
+    required: ['ply', 'san', 'move', 'fenBefore', 'assessment', 'classification', 'accuracy', 'winBefore', 'winAfter'],
+    properties: {
+      ply: { type: 'integer', minimum: 1 },
+      san: { type: 'string' },
+      move: { type: 'string' },
+      fenBefore: { type: 'string' },
+      assessment: { $ref: '#/components/schemas/MistakePredictionResponse' },
+      classification: { type: 'string', enum: [...GAME_REVIEW_CLASSIFICATIONS] },
+      accuracy: { type: 'number', minimum: 0, maximum: 100, description: "How much of the mover's winning chances the move kept." },
+      winBefore: { type: 'number', minimum: 0, maximum: 1, description: "The mover's expected points before the move." },
+      winAfter: { type: 'number', minimum: 0, maximum: 1, description: "The mover's expected points after the move." },
+    },
+    additionalProperties: false,
+  },
+  GameReviewPlayer: {
+    type: 'object',
+    required: ['rating', 'accuracy', 'gameRating', 'phases', 'summary'],
+    properties: {
+      rating: { type: ['number', 'null'], description: "Current rating in this game's variant and speed pool. Null when unrated there." },
+      accuracy: nullableAccuracy,
+      gameRating: {
+        ...nullable({ type: 'integer', minimum: 100, maximum: 3200 }),
+        description: 'Estimated playing strength in this one game, rounded to 50. Null when the player is unrated, the review is partial, or fewer than 10 moves were reviewed.',
+      },
+      phases: {
+        type: 'object',
+        description: 'Accuracy by phase of the game; null for a phase without a reviewed move.',
+        required: ['opening', 'middlegame', 'endgame'],
+        properties: { opening: nullableAccuracy, middlegame: nullableAccuracy, endgame: nullableAccuracy },
+        additionalProperties: false,
+      },
+      summary: gameReviewSummarySchema(),
+    },
+    additionalProperties: false,
+  },
+  GameReviewOpening: {
+    type: 'object',
+    required: ['eco', 'name', 'ply'],
+    properties: {
+      eco: { type: 'string' },
+      name: { type: 'string' },
+      ply: { type: 'integer', minimum: 1, description: 'The last ply that was still known theory.' },
+    },
+    additionalProperties: false,
+  },
   GameReviewResponse: {
     oneOf: [
       {
@@ -2416,6 +2475,8 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
           'termination',
           'moves',
           'summary',
+          'players',
+          'opening',
           'isPartial',
           'totalPlayerMoves',
           'analyzedPlayerMoves',
@@ -2428,21 +2489,11 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
           termination: { type: 'string' },
           moves: {
             type: 'array',
-            items: {
-              type: 'object',
-              required: ['ply', 'san', 'move', 'fenBefore', 'assessment', 'classification'],
-              properties: {
-                ply: { type: 'integer', minimum: 1 },
-                san: { type: 'string' },
-                move: { type: 'string' },
-                fenBefore: { type: 'string' },
-                assessment: { $ref: '#/components/schemas/MistakePredictionResponse' },
-                classification: { type: 'string', enum: [...GAME_REVIEW_CLASSIFICATIONS] },
-              },
-              additionalProperties: false,
-            },
+            items: { $ref: '#/components/schemas/GameReviewMove' },
           },
           summary: gameReviewSummarySchema(),
+          players: gameReviewPlayersSchema(),
+          opening: nullable({ $ref: '#/components/schemas/GameReviewOpening' }),
           isPartial: { type: 'boolean', enum: [false] },
           totalPlayerMoves: { type: 'integer', minimum: 0 },
           analyzedPlayerMoves: { type: 'integer', minimum: 0 },
@@ -2459,6 +2510,8 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
           'termination',
           'moves',
           'summary',
+          'players',
+          'opening',
           'isPartial',
           'totalPlayerMoves',
           'analyzedPlayerMoves',
@@ -2472,21 +2525,11 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
           termination: { type: 'string' },
           moves: {
             type: 'array',
-            items: {
-              type: 'object',
-              required: ['ply', 'san', 'move', 'fenBefore', 'assessment', 'classification'],
-              properties: {
-                ply: { type: 'integer', minimum: 1 },
-                san: { type: 'string' },
-                move: { type: 'string' },
-                fenBefore: { type: 'string' },
-                assessment: { $ref: '#/components/schemas/MistakePredictionResponse' },
-                classification: { type: 'string', enum: [...GAME_REVIEW_CLASSIFICATIONS] },
-              },
-              additionalProperties: false,
-            },
+            items: { $ref: '#/components/schemas/GameReviewMove' },
           },
           summary: gameReviewSummarySchema(),
+          players: gameReviewPlayersSchema(),
+          opening: nullable({ $ref: '#/components/schemas/GameReviewOpening' }),
           isPartial: { type: 'boolean', enum: [true] },
           totalPlayerMoves: { type: 'integer', minimum: 0 },
           analyzedPlayerMoves: { type: 'integer', minimum: 0 },

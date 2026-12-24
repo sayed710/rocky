@@ -1,6 +1,7 @@
 import { replayStoredHistory } from '@chess-platform/game/stored-history';
+import { classifySpeed } from '@chess-platform/game';
 import type { Color, Variant } from '@chess-platform/core';
-import type { EventStore } from '@chess-platform/persistence';
+import type { EventStore, RatingRow } from '@chess-platform/persistence';
 
 /** One durable move together with the position it was played from. */
 export interface FinishedGameReviewMove {
@@ -17,6 +18,8 @@ export interface FinishedGameReviewMove {
 export interface FinishedGameForReview {
   readonly gameId: string;
   readonly variant: Variant;
+  /** With the variant, names the rating pool the game belongs to. */
+  readonly speed: RatingRow['speed'];
   readonly white: string;
   readonly black: string;
   readonly result: '1-0' | '0-1' | '1/2-1/2';
@@ -58,6 +61,7 @@ export class DurableFinishedGameReviewArchive implements FinishedGameReviewArchi
     return {
       gameId,
       variant: state.variant,
+      speed: classifySpeed(state.timeControl),
       white: state.players.white,
       black: state.players.black,
       result: state.status.result,

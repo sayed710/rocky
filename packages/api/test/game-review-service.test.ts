@@ -1,13 +1,19 @@
 import test from 'node:test';
 import { ReviewBatches } from '../src/game-review/batches.js';
 import assert from 'node:assert/strict';
+import { BundledOpeningDatabase } from '@chess-platform/ai-features';
 import type { AnalysisPort } from '../src/analysis/service.js';
 import type { MistakePredictionInput, MistakePredictionOutcome } from '../src/analysis/mistake-prediction-service.js';
 import type { FinishedGameForReview } from '../src/game-review/finished-game-review.js';
-import { createGameReview } from '../src/game-review/composition.js';
+import { createGameReview, RATINGS_DEADLINE_MS } from '../src/game-review/composition.js';
 import {
   GameReviewService,
+  type GameReviewOutcome,
+  type GameReviewServiceOptions,
 } from '../src/game-review/service.js';
+import type { ReviewCheckpointStore } from '../src/game-review/batches.js';
+import type { JsonSchema } from '../src/openapi/types.js';
+import { NullLogger, type Logger } from '../src/ports/logger.js';
 import { startHarness } from './helpers.js';
 
 const FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -18,6 +24,7 @@ const AFTER_E4_E5_FEN = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq 
 const game = (overrides: Partial<FinishedGameForReview> = {}): FinishedGameForReview => ({
   gameId: '00000000-0000-4000-8000-000000000001',
   variant: 'standard',
+  speed: 'blitz',
   white: 'white-player',
   black: 'black-player',
   result: '1-0',
@@ -30,6 +37,9 @@ const game = (overrides: Partial<FinishedGameForReview> = {}): FinishedGameForRe
   ...overrides,
 });
 
+/** What a move of each verdict leaves of an even +0.20 position. */
+const AFTER_CP = { ok: 10, inaccuracy: -50, mistake: -100, blunder: -300 } as const;
+
 /** Echo assessment identity while selecting the base mistake-prediction verdict. */
 const outcome = (input: MistakePredictionInput, classification: MistakePredictionOutcome['classification']): MistakePredictionOutcome => ({
   fen: input.fen,
@@ -37,9 +47,9 @@ const outcome = (input: MistakePredictionInput, classification: MistakePredictio
   move: input.move,
   classification,
   before: { evalKind: 'cp', evalValue: 20, evalLabel: '+0.20' },
-  after: { kind: 'evaluation', evalKind: 'cp', evalValue: 10, evalLabel: '+0.10' },
-  centipawnLoss: 10,
-  bestMove: input.move,
+  after: { kind: 'evaluation', evalKind: 'cp', evalValue: AFTER_CP[classification], evalLabel: '' },
+  centipawnLoss: 20 - AFTER_CP[classification],
+  bestMove: classification === 'ok' ? input.move : 'a2a3',
   bestLine: [input.move],
   depth: 16,
 });
@@ -60,7 +70,7 @@ const reviewAnalysis: AnalysisPort = {
 };
 
 /** Compose the service with a fixed archive result and capture every assessment input. */
-function build(source: FinishedGameForReview | undefined) {
+function build(source: FinishedGameForReview | undefined, options: Partial<GameReviewServiceOptions> = {}) {
   const assessed: MistakePredictionInput[] = [];
   const service = new GameReviewService({
     archive: { async finishedGameForReview() { return source; } },
@@ -71,6 +81,7 @@ function build(source: FinishedGameForReview | undefined) {
         return outcome(input, input.move === 'g1f3' ? 'mistake' : 'ok');
       },
     }),
+    ...options,
   });
   return { service, assessed };
 }
@@ -412,13 +423,45 @@ test('Game Review composition stays absent unless one variant can honor its exac
     supportsMultiPv: (variant, count) => variant === 'standard' && count === 2,
   };
 
-  assert.equal(createGameReview(insufficientLimits, archive), undefined);
-  assert.equal(createGameReview(noMultiPv, archive), undefined);
-  const composed = createGameReview(standardOnly, archive);
+  const ratings = { async getMany() { return []; } };
+  const logger = new NullLogger();
+  assert.equal(createGameReview(insufficientLimits, archive, ratings, logger), undefined);
+  assert.equal(createGameReview(noMultiPv, archive, ratings, logger), undefined);
+  const composed = createGameReview(standardOnly, archive, ratings, logger);
   assert.ok(composed);
   assert.equal(composed.supportsVariant('standard'), true);
   assert.equal(composed.supportsVariant('atomic'), false);
 });
+
+/** Every way `value` breaks `schema`, for the part of JSON Schema this API publishes. */
+function schemaErrors(value: any, schema: JsonSchema, schemas: Record<string, JsonSchema>, path = '$'): string[] {
+  if (schema.$ref) return schemaErrors(value, schemas[schema.$ref.split('/').at(-1)!]!, schemas, path);
+  const branches = schema.oneOf ?? schema.anyOf;
+  if (branches) {
+    const failures = branches.map((branch) => schemaErrors(value, branch, schemas, path));
+    const matching = failures.filter((errors) => errors.length === 0).length;
+    return matching === 1 || (schema.anyOf && matching > 0) ? [] : [`${path}: matches ${matching} branches`, ...failures.flat()];
+  }
+  const actual = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
+  const types = [schema.type ?? []].flat() as string[];
+  if (!types.includes(actual) && !(types.includes('integer') && Number.isInteger(value))) {
+    return [`${path}: ${actual} is not ${types.join('|')}`];
+  }
+  const errors: string[] = [];
+  if (schema.enum && !schema.enum.includes(value)) errors.push(`${path}: ${value} is not allowed`);
+  if (actual === 'number' && (value < (schema.minimum ?? -Infinity) || value > (schema.maximum ?? Infinity))) errors.push(`${path}: ${value} is out of range`);
+  if (actual === 'array') return [...errors, ...value.flatMap((item: unknown, index: number) => schemaErrors(item, schema.items!, schemas, `${path}[${index}]`))];
+  if (actual !== 'object') return errors;
+  const properties = schema.properties ?? {};
+  return [
+    ...errors,
+    ...(schema.required ?? []).filter((key) => !(key in value)).map((key) => `${path}.${key}: missing`),
+    ...Object.keys(value).flatMap((key) => {
+      if (properties[key]) return schemaErrors(value[key], properties[key], schemas, `${path}.${key}`);
+      return schema.additionalProperties === false ? [`${path}.${key}: unexpected`] : [];
+    }),
+  ];
+}
 
 test('POST /v1/games/:id/review requires a player token and presents only that player\'s review', async () => {
   let source: FinishedGameForReview | undefined;
@@ -453,6 +496,18 @@ test('POST /v1/games/:id/review requires a player token and presents only that p
     assert.equal(response.body.moves[0].assessment.classification, 'blunder');
     assert.equal(response.body.moves[0].classification, 'blunder');
     assert.equal(response.body.summary.blunder, 2);
+    assert.equal(response.body.players.white.summary.blunder, 2);
+    assert.equal(response.body.players.black, null);
+    assert.equal(response.body.opening, null);
+    const { schemas } = (h.server.openapiDocument() as { components: { schemas: Record<string, JsonSchema> } }).components;
+    assert.deepEqual(schemaErrors(response.body, schemas['GameReviewResponse']!, schemas), []);
+
+    const both = await h.json('POST', `/v1/games/${source.gameId}/review?scope=both`, { token: white.token });
+    assert.equal(both.status, 200);
+    assert.equal(both.body.players.black.summary.blunder, 1);
+    assert.deepEqual(schemaErrors(both.body, schemas['GameReviewResponse']!, schemas), []);
+    const { players: _players, ...withoutPlayers } = both.body;
+    assert.notDeepEqual(schemaErrors(withoutPlayers, schemas['GameReviewResponse']!, schemas), [], 'the check itself can fail');
   } finally {
     await h.close();
   }
@@ -498,4 +553,146 @@ test('legacy atomic cutoff is independent of the length of the game', async () =
     assert.equal(result.analyzedPlayerMoves, reviewable);
     assert.ok(!assessed.some((input) => input.move === 'g1f3'), 'the historical move is never assessed');
   }
+});
+
+/** Review White's moves of `source` in one request. */
+const reviewWhite = (service: GameReviewService, both = false) => service.review({
+  gameId: game().gameId, userId: 'white-player', both, signal: new AbortController().signal,
+}, async () => undefined);
+
+test('a review carries both ratings, the opening it followed and the book moves it contains', async () => {
+  const requested: string[] = [];
+  const sicilian = game({
+    moves: game().moves.map((move) => move.ply === 2 ? { ...move, uci: 'c7c5', san: 'c5' } : move),
+  });
+  const { service } = build(sicilian, {
+    openingDatabase: new BundledOpeningDatabase(),
+    playerRatings: async (source) => {
+      requested.push(source.gameId);
+      return { white: 1480.5, black: null };
+    },
+  });
+  const result = await reviewWhite(service, true);
+
+  assert.deepEqual(requested, [game().gameId]);
+  assert.equal(result.players.white?.rating, 1480.5);
+  assert.equal(result.players.black?.rating, null);
+  assert.deepEqual(result.opening, { eco: 'B27', name: 'Sicilian Defense', ply: 3 });
+  assert.deepEqual(result.moves.map((move) => move.classification), ['book', 'book', 'book']);
+});
+
+test('a review without readable ratings is still complete, with the ratings unknown', async () => {
+  const { service } = build(game(), { playerRatings: async () => { throw new Error('database is down'); } });
+  const result = await reviewWhite(service);
+  assert.equal(result.isPartial, false);
+  assert.equal(result.players.white?.rating, null);
+  assert.equal(typeof result.players.white?.accuracy, 'number');
+});
+
+test('Game Review composition reads the ratings of the game\'s own pool and reports a failed read', async () => {
+  const pools: unknown[] = [];
+  const warnings: string[] = [];
+  const logger: Logger = Object.assign(new NullLogger(), { warn: (message: string) => { warnings.push(message); } });
+  const archive = { async finishedGameForReview() { return game({ speed: 'rapid' }); } };
+  const row = { variant: 'standard' as const, speed: 'rapid' as const, rd: 50, vol: 0.06, updatedAt: new Date(0) };
+  const rated = createGameReview(reviewAnalysis, archive, {
+    async getMany(requested) {
+      pools.push(...requested);
+      return [{ ...row, userId: 'black-player', rating: 1700 }];
+    },
+  }, logger)!;
+
+  const result = await reviewWhite(rated, true);
+  assert.deepEqual(pools, [
+    { userId: 'white-player', variant: 'standard', speed: 'rapid' },
+    { userId: 'black-player', variant: 'standard', speed: 'rapid' },
+  ]);
+  assert.deepEqual([result.players.white?.rating, result.players.black?.rating], [null, 1700]);
+  assert.deepEqual(warnings, []);
+
+  const failing = createGameReview(reviewAnalysis, archive, { async getMany() { throw new Error('down'); } }, logger)!;
+  assert.equal((await reviewWhite(failing)).players.white?.rating, null);
+  assert.equal(warnings.length, 1);
+});
+
+test('a ratings read that never answers is given up on, reported, and leaves the review complete', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const warnings: string[] = [];
+  const logger: Logger = Object.assign(new NullLogger(), { warn: (message: string) => { warnings.push(message); } });
+  const archive = { async finishedGameForReview() { return game(); } };
+  let reads = 0;
+  let answer!: (rows: []) => void;
+  const stalled = createGameReview(reviewAnalysis, archive, {
+    getMany() {
+      reads += 1;
+      setImmediate(() => t.mock.timers.tick(RATINGS_DEADLINE_MS));
+      return new Promise((resolve) => { answer = resolve; });
+    },
+  }, logger)!;
+
+  const result = await reviewWhite(stalled);
+  assert.equal(result.isPartial, false);
+  assert.equal(result.players.white?.rating, null);
+  assert.equal(typeof result.players.white?.accuracy, 'number');
+  assert.equal(warnings.length, 1);
+
+  // While that read still holds its connection, later reviews must not pile more behind it.
+  assert.equal((await reviewWhite(stalled)).players.white?.rating, null);
+  assert.equal(reads, 1);
+  assert.equal(warnings.length, 2);
+
+  answer([]);
+  await new Promise(setImmediate);
+  await reviewWhite(stalled);
+  assert.equal(reads, 2, 'reading resumes once the database has answered');
+});
+
+test('a checkpoint stored before accuracy existed resumes under today\'s policy and one rating', async () => {
+  const moves = Array.from({ length: 20 }, (_, index) => ({
+    ply: index * 2 + 1, uci: index === 3 ? 'g1f3' : 'e2e4', san: 'e4', by: 'w' as const, fenBefore: FEN,
+  }));
+  let rating = 1200;
+  const { service, assessed } = build(game({ moves }), { playerRatings: async () => ({ white: rating, black: null }) });
+  let stored: GameReviewOutcome | null = null;
+  const store: ReviewCheckpointStore = {
+    async claim() { return stored; },
+    async save(_owner, _lease, _next, result) {
+      // Exactly what the previous release kept: no runner-up, no accuracy, no players, no opening.
+      const { players: _players, opening: _opening, ...old } = JSON.parse(JSON.stringify(result));
+      stored = {
+        ...old,
+        moves: old.moves.map(({ ply, san, move, fenBefore, assessment }: GameReviewOutcome['moves'][number]) =>
+          ({ ply, san, move, fenBefore, assessment, classification: 'great' })),
+        summary: { ...old.summary, great: old.moves.length },
+      };
+      return true;
+    },
+    async release() {},
+  };
+  const batches = new ReviewBatches(store);
+  let ids = 0;
+  const run = (cursor: string) => batches.run(service, {
+    gameId: game().gameId, userId: 'white-player', signal: new AbortController().signal,
+  }, cursor, async () => {}, () => String(++ids));
+
+  const progress = await run('start');
+  assert.ok('next' in progress);
+  rating = 1900;
+  const resumed = await run(progress.next);
+  assert.ok(!('next' in resumed));
+  assert.equal(assessed.length, 20, 'stored moves are not searched again');
+
+  const fresh = await reviewWhite(service);
+  // Without the runner-up line there is no evidence for great, so those moves are plain best.
+  assert.deepEqual(resumed.moves.map((move) => move.classification),
+    fresh.moves.map((move, index) => index < 16 && move.classification === 'great' ? 'best' : move.classification));
+  assert.deepEqual(resumed.moves.map((move) => [move.accuracy, move.winBefore, move.winAfter]),
+    fresh.moves.map((move) => [move.accuracy, move.winBefore, move.winAfter]));
+  assert.equal(resumed.moves[3]!.classification, 'mistake');
+  assert.equal(resumed.summary.great, 4);
+  assert.deepEqual(resumed.players.white?.summary, resumed.summary);
+  assert.deepEqual(
+    [resumed.players.white?.rating, resumed.players.white?.accuracy, resumed.players.white?.gameRating],
+    [1900, fresh.players.white?.accuracy, fresh.players.white?.gameRating],
+  );
 });

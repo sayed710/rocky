@@ -20874,6 +20874,231 @@
           }
         }
       },
+      "GameReviewMove": {
+        "type": "object",
+        "required": [
+          "ply",
+          "san",
+          "move",
+          "fenBefore",
+          "assessment",
+          "classification",
+          "accuracy",
+          "winBefore",
+          "winAfter"
+        ],
+        "properties": {
+          "ply": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "san": {
+            "type": "string"
+          },
+          "move": {
+            "type": "string"
+          },
+          "fenBefore": {
+            "type": "string"
+          },
+          "assessment": {
+            "$ref": "#/components/schemas/MistakePredictionResponse"
+          },
+          "classification": {
+            "type": "string",
+            "enum": [
+              "brilliant",
+              "great",
+              "best",
+              "excellent",
+              "good",
+              "book",
+              "inaccuracy",
+              "mistake",
+              "miss",
+              "blunder",
+              "missed_win"
+            ]
+          },
+          "accuracy": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "How much of the mover's winning chances the move kept."
+          },
+          "winBefore": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "The mover's expected points before the move."
+          },
+          "winAfter": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "The mover's expected points after the move."
+          }
+        },
+        "additionalProperties": false
+      },
+      "GameReviewPlayer": {
+        "type": "object",
+        "required": [
+          "rating",
+          "accuracy",
+          "gameRating",
+          "phases",
+          "summary"
+        ],
+        "properties": {
+          "rating": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Current rating in this game's variant and speed pool. Null when unrated there."
+          },
+          "accuracy": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100
+          },
+          "gameRating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 100,
+            "maximum": 3200,
+            "description": "Estimated playing strength in this one game, rounded to 50. Null when the player is unrated, the review is partial, or fewer than 10 moves were reviewed."
+          },
+          "phases": {
+            "type": "object",
+            "description": "Accuracy by phase of the game; null for a phase without a reviewed move.",
+            "required": [
+              "opening",
+              "middlegame",
+              "endgame"
+            ],
+            "properties": {
+              "opening": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 100
+              },
+              "middlegame": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 100
+              },
+              "endgame": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 100
+              }
+            },
+            "additionalProperties": false
+          },
+          "summary": {
+            "type": "object",
+            "required": [
+              "brilliant",
+              "great",
+              "best",
+              "excellent",
+              "good",
+              "book",
+              "inaccuracy",
+              "mistake",
+              "miss",
+              "blunder",
+              "missed_win"
+            ],
+            "properties": {
+              "brilliant": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "great": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "best": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "excellent": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "good": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "book": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "inaccuracy": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "mistake": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "miss": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "blunder": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "missed_win": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "GameReviewOpening": {
+        "type": "object",
+        "required": [
+          "eco",
+          "name",
+          "ply"
+        ],
+        "properties": {
+          "eco": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ply": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The last ply that was still known theory."
+          }
+        },
+        "additionalProperties": false
+      },
       "GameReviewResponse": {
         "oneOf": [
           {
@@ -20886,6 +21111,8 @@
               "termination",
               "moves",
               "summary",
+              "players",
+              "opening",
               "isPartial",
               "totalPlayerMoves",
               "analyzedPlayerMoves"
@@ -20929,50 +21156,7 @@
               "moves": {
                 "type": "array",
                 "items": {
-                  "type": "object",
-                  "required": [
-                    "ply",
-                    "san",
-                    "move",
-                    "fenBefore",
-                    "assessment",
-                    "classification"
-                  ],
-                  "properties": {
-                    "ply": {
-                      "type": "integer",
-                      "minimum": 1
-                    },
-                    "san": {
-                      "type": "string"
-                    },
-                    "move": {
-                      "type": "string"
-                    },
-                    "fenBefore": {
-                      "type": "string"
-                    },
-                    "assessment": {
-                      "$ref": "#/components/schemas/MistakePredictionResponse"
-                    },
-                    "classification": {
-                      "type": "string",
-                      "enum": [
-                        "brilliant",
-                        "great",
-                        "best",
-                        "excellent",
-                        "good",
-                        "book",
-                        "inaccuracy",
-                        "mistake",
-                        "miss",
-                        "blunder",
-                        "missed_win"
-                      ]
-                    }
-                  },
-                  "additionalProperties": false
+                  "$ref": "#/components/schemas/GameReviewMove"
                 }
               },
               "summary": {
@@ -21038,6 +21222,46 @@
                 },
                 "additionalProperties": false
               },
+              "players": {
+                "type": "object",
+                "required": [
+                  "white",
+                  "black"
+                ],
+                "properties": {
+                  "white": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/GameReviewPlayer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "black": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/GameReviewPlayer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              "opening": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/GameReviewOpening"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "isPartial": {
                 "type": "boolean",
                 "enum": [
@@ -21065,6 +21289,8 @@
               "termination",
               "moves",
               "summary",
+              "players",
+              "opening",
               "isPartial",
               "totalPlayerMoves",
               "analyzedPlayerMoves",
@@ -21109,50 +21335,7 @@
               "moves": {
                 "type": "array",
                 "items": {
-                  "type": "object",
-                  "required": [
-                    "ply",
-                    "san",
-                    "move",
-                    "fenBefore",
-                    "assessment",
-                    "classification"
-                  ],
-                  "properties": {
-                    "ply": {
-                      "type": "integer",
-                      "minimum": 1
-                    },
-                    "san": {
-                      "type": "string"
-                    },
-                    "move": {
-                      "type": "string"
-                    },
-                    "fenBefore": {
-                      "type": "string"
-                    },
-                    "assessment": {
-                      "$ref": "#/components/schemas/MistakePredictionResponse"
-                    },
-                    "classification": {
-                      "type": "string",
-                      "enum": [
-                        "brilliant",
-                        "great",
-                        "best",
-                        "excellent",
-                        "good",
-                        "book",
-                        "inaccuracy",
-                        "mistake",
-                        "miss",
-                        "blunder",
-                        "missed_win"
-                      ]
-                    }
-                  },
-                  "additionalProperties": false
+                  "$ref": "#/components/schemas/GameReviewMove"
                 }
               },
               "summary": {
@@ -21217,6 +21400,46 @@
                   }
                 },
                 "additionalProperties": false
+              },
+              "players": {
+                "type": "object",
+                "required": [
+                  "white",
+                  "black"
+                ],
+                "properties": {
+                  "white": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/GameReviewPlayer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "black": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/GameReviewPlayer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              "opening": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/GameReviewOpening"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "isPartial": {
                 "type": "boolean",
