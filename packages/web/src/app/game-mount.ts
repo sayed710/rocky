@@ -107,8 +107,10 @@ import type { AuthSession } from './auth-controller.js';
 import { gameReviewAnnotation } from './game-review-annotation.js';
 import { mountReviewGuide } from './review-guide.js';
 import type { ReviewStage } from './review-actions.js';
-import { legalTargets, gradedClasses, whiteEvaluation } from './review-walk.js';
-import { playedPosition, tones } from './replay.js';
+import type { MoveView } from '../net/ws-protocol.js';
+import { legalTargets, whiteEvaluation } from './review-walk.js';
+import { gamePositions, playedPosition, type GamePosition } from './replay.js';
+import { GRADE_COLORS, NEUTRAL_GRADE, gradeMark } from '../ui/grade-mark.js';
 import { GameReviewController } from './game-review-controller.js';
 import { mountGamePgnExport } from './game-pgn-export.js';
 import { mountGameLinkShare } from './game-link-share.js';
@@ -130,6 +132,8 @@ import { getVariantLabel } from './variant-labels.js';
  */
 const ANALYSIS_LINE_CHOICES: readonly number[] = [1, 3, 5];
 const DEFAULT_ANALYSIS_LINES = 3;
+/** Below this, a running clock is shown as urgent. */
+const LOW_TIME_MS = 20_000;
 
 /** Dependencies required to mount the game route. */
 interface GameMountDependencies {
@@ -225,11 +229,9 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   // Post-game review is deliberately separate from the live engine tools. It is not constructed
   // from browser history: the server owns the finished event stream and verifies player ownership.
   const gameReviewSectionEl = doc.getElementById('game-review');
-  const bothSides = doc.getElementById('review-both') as HTMLInputElement | null;
-  let requestedBoth = false;
-  let reviewedBoth = false;
   const gameReviewRunBtn = doc.getElementById('game-review-run') as HTMLButtonElement | null;
   const gameReviewNoteEl = doc.getElementById('game-review-note');
+  const gameReviewProgressEl = doc.getElementById('game-review-progress') as HTMLProgressElement | null;
   const gameReviewErrorEl = doc.getElementById('game-review-error');
   const gameReviewSummaryEl = doc.getElementById('game-review-summary');
   const guideEl = doc.getElementById('review-guide');
@@ -254,7 +256,9 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
     requestPgn: (requestedGameId, signal) => deps.client.games.exportPgn(requestedGameId, signal),
   });
   const gameLinkShare = mountGameLinkShare({ doc, gameId, i18n });
-  const moveList = mountGameMoveList(doc);
+  const moveList = mountGameMoveList(doc, (index) => stepTo(index));
+  /** Every position of the finished game, start first; empty while it is live or cannot be replayed. */
+  let positions: readonly GamePosition[] = [];
   const gamePlayers = mountGamePlayers({ doc, i18n });
   const captured = mountGameCaptured({ doc, i18n });
   const gameInfoAbort = new AbortController();
@@ -349,7 +353,10 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   let currentReviewNoteKey: 'game.review.reviewingMoves' | null = null;
   let currentReviewErrorKey: 'game.review.unavailableError' | null = null;
   let gameReviewSessionId = deps.initialSessionId ?? null;
-  /** Borrowed only by this route's current private review; never written into GameController. */
+  let gameMoves: readonly MoveView[] = [];
+  /** The move list, not a review, is what moved the finished board off its final position. */
+  let stepping = false;
+  /** Borrowed only by this route's finished game; never written into GameController. */
   let selectedReviewFen: string | null = null;
   let authoritativeGameFen: string | null = null;
   let authoritativeGameTurn = false;
@@ -382,20 +389,20 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   const refreshGameReview = (): void => {
     const variantSupported = gameReviewSupportsVariant(gameReviewCapabilities, currentVariant);
     if (gameReviewSectionEl) gameReviewSectionEl.hidden = !gameOver || !isGamePlayer || !variantSupported;
-    if (bothSides) bothSides.disabled = gameReviewPending;
+    if (gameReviewProgressEl) gameReviewProgressEl.hidden = !gameReviewPending;
     if (gameReviewRunBtn) {
       gameReviewRunBtn.disabled = !gameOver
         || !isGamePlayer
         || !variantSupported
         || gameReviewSessionId === null
         || gameReviewPending;
+      // A complete review has nothing left to ask for; a partial one can still be continued.
+      gameReviewRunBtn.hidden = gameReviewPending || (lastReviewResult !== null && !lastReviewResult.isPartial);
     }
     if (gameReviewNoteEl && currentReviewNoteKey) {
       gameReviewNoteEl.textContent = i18n.t(currentReviewNoteKey);
     } else if (gameReviewNoteEl && !gameReviewPending && gameReviewMovesEl?.childElementCount === 0) {
-      gameReviewNoteEl.textContent = gameReviewSessionId !== null
-        ? i18n.t('game.review.noteSignedIn')
-        : i18n.t('game.review.noteSignedOut');
+      gameReviewNoteEl.textContent = gameReviewSessionId !== null ? '' : i18n.t('game.review.noteSignedOut');
     }
     if (gameReviewErrorEl) {
       gameReviewErrorEl.hidden = currentReviewErrorKey === null;
@@ -1248,6 +1255,19 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
     },
   });
 
+  /** Set when a decided final position was swapped for the one before it, so the panel can say so. */
+  let analysedBeforeEnd = false;
+  const runAnalysis = (): void => {
+    // Read the selector, but trust only the values this UI offers. The `<select>` cannot produce
+    // anything else, so this is not about the user interface — it is about the request never
+    // carrying a `multiPv` outside the published contract even if the option list is edited in the
+    // page. The server clamps and rejects independently; this keeps the client honest at its own
+    // boundary rather than relying on the far side to catch it.
+    const requested = Number.parseInt(analysisLinesSelect?.value ?? '', 10);
+    const lines = ANALYSIS_LINE_CHOICES.includes(requested) ? requested : DEFAULT_ANALYSIS_LINES;
+    void analysisController.analyse(lines);
+  };
+
   const analysisController = new AnalysisController({
     client: deps.client,
     getPosition: displayedPosition,
@@ -1263,12 +1283,22 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         }
       },
       onResult: (result) => {
+        if (result.terminal && stepBeforeEnd()) {
+          analysedBeforeEnd = true;
+          // After this callback: the controller still has to finish reporting the current request.
+          queueMicrotask(runAnalysis);
+          return;
+        }
         lastAnalysisResult = result;
         renderAnalysisResult();
-        setAnalysisNote(null);
+        setAnalysisNote(result.terminal ? 'decided' : analysedBeforeEnd ? 'beforeEnd' : null);
+        // Point at the first choice on the board, unless a reviewed move has its own marks there.
+        if (activeReviewIndex < 0) board.view.setReviewSuggestion(result.lines[0]?.moves[0] ?? null);
         setAnalysisError(null);
+        analysedBeforeEnd = false;
       },
       onFailure: (failure) => {
+        analysedBeforeEnd = false;
         lastAnalysisResult = null;
         if (analysisResultsEl) clearLines(analysisResultsEl);
         if (analysisReachedEl) {
@@ -1332,8 +1362,13 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
     activeReviewButton?.removeAttribute('aria-current');
     activeReviewButton=undefined;
     selectedReviewPresentation = null;
+    if (stepping) {
+      stepping = false;
+      moveList.select(positions.length - 1);
+    }
     if (selectedReviewFen !== null) {
       selectedReviewFen = null;
+      if (authoritativeGameFen !== null && currentVariant) captured.setPosition(authoritativeGameFen, currentVariant);
       analysisController.invalidate();
       puzzleController.invalidate();
     }
@@ -1661,8 +1696,14 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
       },
       onClock: (whiteMs, blackMs, daily, active) => {
         clockPanel?.setAttribute('data-daily', String(daily));
-        doc.getElementById('clock-white')?.setAttribute('data-active', String(active === 'w'));
-        doc.getElementById('clock-black')?.setAttribute('data-active', String(active === 'b'));
+        for (const [side, color, ms] of [['white', 'w', whiteMs], ['black', 'b', blackMs]] as const) {
+          const el = doc.getElementById(`clock-${side}`);
+          el?.setAttribute('data-active', String(active === color));
+          el?.setAttribute('data-low', String(!daily && active === color && ms < LOW_TIME_MS));
+        }
+        // Only worth offering once there is something to claim: the opponent's clock has run out.
+        const mine = lastMetadataState?.myColor;
+        if (btnClaimFlag) btnClaimFlag.hidden = !mine || (mine === 'w' ? blackMs : whiteMs) > 0;
         if (whiteClockTimeEl) {
           whiteClockTimeEl.textContent = formatClock(whiteMs, daily);
           applyLtrIsolation(whiteClockTimeEl);
@@ -1682,7 +1723,11 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         authoritativeLastMove = from !== null && to !== null ? [from, to] : null;
         board.setLastMove(from, to);
       },
-      onMoves: (moves) => moveList.setMoves(moves),
+      onMoves: (moves) => {
+        moveList.setMoves(moves);
+        gameMoves = moves;
+        syncPositions();
+      },
       onColor: (color) => {
         if (color !== null) board.setOrientation(color === 'b' ? 'black' : 'white');
         syncBoardOwnership();
@@ -1702,6 +1747,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
           refreshOpeningControls();
           refreshCoachControls();
           refreshGameReview();
+          syncPositions();
         }
         renderMetadata(state);
       },
@@ -1709,6 +1755,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         lastActionState = state;
         if (state.isOver && !gameInfo) loadGameInfo().catch(() => {});
         syncRematch();
+        syncPositions(state.isOver);
         // A finished or spectated board takes no moves, premoves or rejections.
         syncBoardOwnership();
         renderActionState(state);
@@ -1780,19 +1827,59 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   const showReviewPosition = (fen: string, move: string | null): void => {
     selectedReviewFen = fen;
     analysisController.positionChanged(fen);
-    if (currentVariant) puzzleController.positionChanged({ fen, variant: currentVariant });
+    if (currentVariant) {
+      puzzleController.positionChanged({ fen, variant: currentVariant });
+      captured.setPosition(fen, currentVariant);
+    }
     board.setPosition(fen);
     board.setTurn(retry !== null);
     if (move === null) board.setLastMove(null, null);
     else if (move.length >= 4) board.setLastMove(move.slice(0, 2), move.slice(2, 4));
   };
 
+  /** Replay the ledger once the game is over; a live board only ever shows the live position. */
+  function syncPositions(over = gameOver): void {
+    if (!over || currentVariant !== 'standard' || authoritativeGameFen === null) positions = [];
+    else if (positions.length !== gameMoves.length + 1) positions = gamePositions(gameMoves, authoritativeGameFen);
+    moveList.setSteppable(positions.length > 0);
+  }
+
+  /** Show the position after `index` half-moves. An open review steers the board itself. */
+  function stepTo(index: number): void {
+    const target = positions[index];
+    if (!target || guide || disposed || analysisDisposed) return;
+    if (index === positions.length - 1) {
+      showFinal();
+      return;
+    }
+    stepping = true;
+    showReviewPosition(target.fen, target.uci);
+    moveList.select(index);
+    refreshReturnFinalVisibility();
+  }
+
+  /** Leave a decided final position for the one before the last move. False when there is none. */
+  function stepBeforeEnd(): boolean {
+    if (disposed || analysisDisposed || displayedPosition()?.fen !== positions.at(-1)?.fen) return false;
+    if (guide && activeReviewButton) {
+      guide.select(activeReviewIndex, false);
+      activeReviewButton.click();
+      return true;
+    }
+    const before = positions.at(-2);
+    if (!before) return false;
+    if (guide) showReviewPosition(before.fen, before.uci);
+    else stepTo(positions.length - 2);
+    refreshReturnFinalVisibility();
+    return true;
+  }
+
   const reviewStage: ReviewStage = {
     show(fen, move) {
       if (!canReturnToFinal()) return;
       boardBorrowed = true;
       showReviewPosition(fen, move?.uci ?? null);
-      if (move) board.view.showVerdict(move.uci, move.symbol, move.color, move.castle, move.score);
+      if (move) board.view.showVerdict(move.uci, move.grade, move.color, move.castle, move.score);
       refreshReturnFinalVisibility();
     },
     listen(play) {
@@ -1805,7 +1892,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
     },
     hint(target, score) {
       if (target.length >= 4) board.view.setReviewSuggestion(target);
-      else board.view.showVerdict(target + target, '', tones['best']!, false, score);
+      else board.view.showVerdict(target + target, '', GRADE_COLORS['best']!, false, score);
     },
     release() {
       if (!boardBorrowed) return;
@@ -1852,9 +1939,8 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
       // The guide's own summary compares both sides, so this flat list would only repeat it.
       gameReviewSummaryEl.hidden = guideEl !== null && review.moves.length > 0;
       if (reviewTotal) {
-        reviewTotal.hidden = false;
-        const label = reviewedBoth ? i18n.t('game.review.everyone') : i18n.t('game.review.mine');
-        reviewTotal.textContent = label + ' \u2066' + review.moves.length + ' / ' + (review.totalPlayerMoves ?? review.moves.length)+'\u2069';
+        reviewTotal.hidden = !review.isPartial;
+        reviewTotal.textContent = i18n.t('game.review.everyone') + ' \u2066' + review.moves.length + ' / ' + (review.totalPlayerMoves ?? review.moves.length)+'\u2069';
       }
     }
     if (gameReviewMovesEl) {
@@ -1863,25 +1949,22 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         row.type = 'button';
         const annotation = gameReviewAnnotation(move.classification);
         if(guideEl){
-          row.style.setProperty('--verdict',tones[annotation.tone]??'#999');
-          if(gradedClasses.has(move.classification))row.dataset.grade=annotation.symbol;
+          row.style.setProperty('--verdict',GRADE_COLORS[annotation.tone]??NEUTRAL_GRADE);
         }
         row.className = `panel-row game-review-move game-review-${annotation.tone}`;
         const moveLabel = doc.createElement('span');
-        moveLabel.textContent = reviewedBoth
-          ? `${Math.ceil(move.ply / 2)}${move.ply % 2 ? '.' : '...'} ${move.san}`
-          : `${move.ply}. ${move.san}`;
+        moveLabel.textContent = `${Math.ceil(move.ply / 2)}${move.ply % 2 ? '.' : '...'} ${move.san}`;
         applyLtrIsolation(moveLabel);
         const verdict = doc.createElement('strong');
         verdict.textContent = `${guideEl ? '' : annotation.symbol + ' '}${classificationLabel(annotation.label)}`;
-        if (move.assessment.centipawnLoss !== null) {
+        if (!guideEl && move.assessment.centipawnLoss !== null) {
           verdict.textContent += ' · ';
           const loss = doc.createElement('span');
           loss.textContent = `${move.assessment.centipawnLoss} cp`;
           applyLtrIsolation(loss);
           verdict.appendChild(loss);
         }
-        row.replaceChildren(moveLabel, verdict);
+        row.replaceChildren(...(guideEl?[gradeMark(doc,annotation.tone)]:[]), moveLabel, verdict);
         row.addEventListener('click', () => {
           if (analysisDisposed || disposed || lastReviewResult !== review
             || !gameOver || !isGamePlayer || gameReviewSessionId === null) return;
@@ -1907,7 +1990,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
           showReviewPosition(fen, move.move);
           if(guideEl){
             renderReviewArrow(move);
-            if(showingPlayed)board.view.showVerdict(move.move,annotation.symbol,tones[annotation.tone]??'#888',move.san.startsWith('O-O'),whiteEvaluation(move,true).score);
+            if(showingPlayed)board.view.showVerdict(move.move,annotation.tone,GRADE_COLORS[annotation.tone]??NEUTRAL_GRADE,move.san.startsWith('O-O'),whiteEvaluation(move,true).score);
           }
           renderReviewStatus();
           refreshReturnFinalVisibility();
@@ -1948,23 +2031,26 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   const gameReviewController = new GameReviewController({
     gameId,
     sessionId: gameReviewSessionId,
-    requestReview: (requestedGameId, signal) => {
-      requestedBoth = bothSides?.checked === true;
-      return deps.client.games.review(requestedGameId, signal, requestedBoth, (done, total) => {
-      if (!signal.aborted && gameReviewNoteEl) {
+    requestReview: (requestedGameId, signal) => deps.client.games.review(requestedGameId, signal, true, (done, total) => {
+      if (signal.aborted) return;
+      if (gameReviewNoteEl) {
         gameReviewNoteEl.textContent = i18n.t('game.review.reviewingMoves') + ' \u2066' + done + ' / ' + total+'\u2069';
       }
-      });
-    },
+      if (gameReviewProgressEl) {
+        gameReviewProgressEl.max = Math.max(total, 1);
+        gameReviewProgressEl.value = done;
+      }
+    }),
     callbacks: {
       onPhase: (phase) => {
         gameReviewPending = phase === 'loading';
         if (gameReviewMovesEl) gameReviewMovesEl.setAttribute('aria-busy', String(gameReviewPending));
         currentReviewNoteKey = phase === 'loading' ? 'game.review.reviewingMoves' : null;
+        // No value yet: the bar shows activity until the server says how many moves there are.
+        if (gameReviewPending) gameReviewProgressEl?.removeAttribute('value');
         refreshGameReview();
       },
       onResult: result => {
-        reviewedBoth = requestedBoth;
         renderGameReview(result);
         if(guideEl && !guideEl.hidden){
           guideEl.scrollIntoView({block:'nearest'});
@@ -1986,6 +2072,8 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   bindClick(gameReviewRunBtn, () => {
     if (!gameOver || gameReviewPending || !gameReviewSupportsVariant(gameReviewCapabilities, currentVariant)) return;
     invalidateGameReviewPresentation();
+    // The button leaves while the review runs; keep the reader in the section instead of nowhere.
+    gameReviewSectionEl?.focus({ preventScroll: true });
     void gameReviewController.review();
   });
 
@@ -2024,16 +2112,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   bindClick(btnDeclineDraw, () => {
     if (controller.declineDraw()) statusEl?.focus();
   });
-  bindClick(analysisRunBtn, () => {
-    // Read the selector, but trust only the values this UI offers. The `<select>` cannot produce
-    // anything else, so this is not about the user interface — it is about the request never
-    // carrying a `multiPv` outside the published contract even if the option list is edited in the
-    // page. The server clamps and rejects independently; this keeps the client honest at its own
-    // boundary rather than relying on the far side to catch it.
-    const requested = Number.parseInt(analysisLinesSelect?.value ?? '', 10);
-    const lines = ANALYSIS_LINE_CHOICES.includes(requested) ? requested : DEFAULT_ANALYSIS_LINES;
-    void analysisController.analyse(lines);
-  });
+  bindClick(analysisRunBtn, runAnalysis);
 
   if (btnResign && confirmResignEl && confirmResignYes && confirmResignNo) {
     bindClick(btnResign, () => {
@@ -2179,6 +2258,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
       puzzleController.dispose();
       openingController.dispose();
       coachController.dispose();
+      moveList.dispose();
       pgnExport.dispose();
       gameLinkShare.dispose();
       gameInfoAbort.abort();
@@ -2202,12 +2282,12 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         || showingPlayed || boardBorrowed || !selectedReviewPresentation?.bestMove || !deps.rehearse;
     }
     if (gameReviewReturnFinalBtn) {
-      gameReviewReturnFinalBtn.hidden = !canReturnToFinal();
+      // While stepping, the move list's own buttons lead back.
+      gameReviewReturnFinalBtn.hidden = stepping || !canReturnToFinal();
     }
   };
 
-  const returnToFinal = (): void => {
-    if (!canReturnToFinal()) return;
+  const showFinal = (): void => {
     clearReviewSelection();
     if (authoritativeGameFen !== null) {
       board.setPosition(authoritativeGameFen);
@@ -2218,6 +2298,9 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
     }
     if (statusEl) renderGameStatusText(statusEl, authoritativeGameStatus);
     refreshReturnFinalVisibility();
+  };
+  const returnToFinal = (): void => {
+    if (canReturnToFinal()) showFinal();
   };
   const handleReturnFinal = (): void => {
     if (!canReturnToFinal()) return;

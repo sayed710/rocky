@@ -41,18 +41,18 @@ export function createGameReview(
 
 /**
  * The ratings read with a time limit. A read given up on is not cancelled and keeps its connection,
- * so no new one starts until the database has answered it.
+ * so no new one starts until the database has answered every such read.
  */
 function boundedRead(ratings: Pick<RatingsRepository, 'getMany'>): RatingsRepository['getMany'] {
-  let stalled = false;
+  let stalled = 0;
   return async (requested) => {
-    if (stalled) throw new Error('an earlier ratings read is still stalled');
+    if (stalled > 0) throw new Error('an earlier ratings read is still stalled');
     const read = ratings.getMany(requested);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
-        stalled = true;
-        const settled = (): void => { stalled = false; };
+        stalled += 1;
+        const settled = (): void => { stalled -= 1; };
         read.then(settled, settled);
         reject(new Error('ratings read timed out'));
       }, RATINGS_DEADLINE_MS);

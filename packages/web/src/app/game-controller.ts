@@ -360,8 +360,10 @@ export class GameController {
     this.callbacks.onVacation?.(!!(active && state.connected && !state.recovering &&
       state.myColor && state.turn===state.myColor && !used?.[state.myColor] && !state.pending &&
       (state.myColor==='w'?displayW:displayB)>0),until);
-    const secW = Math.max(0, Math.floor(displayW / 1000));
-    const secB = Math.max(0, Math.floor(displayB / 1000));
+    // Running out is its own step: the last second also shows as 0 while there is still time on it.
+    const shown = (ms: number): number => ms <= 0 ? -1 : Math.floor(ms / 1000);
+    const secW = shown(displayW);
+    const secB = shown(displayB);
 
     const shouldEmit = isAuthoritative
       || this.lastEmittedSec === undefined

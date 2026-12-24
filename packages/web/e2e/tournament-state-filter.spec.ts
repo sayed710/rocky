@@ -85,6 +85,8 @@ test.describe('Tournament state filter', () => {
 
     await filter.focus();
     await expect(filter).toBeFocused();
+    // The site's own list opens first; the arrows then move inside it.
+    await page.keyboard.press('Space');
     await page.keyboard.press('Home');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');

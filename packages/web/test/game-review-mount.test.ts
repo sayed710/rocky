@@ -530,7 +530,7 @@ test('mounted session changes synchronously refresh Game Review controls', async
     mountedGame.sockets.last.emit({ t: 'joined', gameId: 'g-test-1', role: 'white', state: makeFinishedState(FEN) });
 
     assert.equal(runButton.disabled, false);
-    assert.equal(note.textContent, 'Review your moves after the game.');
+    assert.equal(note.textContent, '');
   } finally {
     dispose(mountedGame);
   }
@@ -1577,7 +1577,7 @@ for (const staleStatus of [200, 503] as const) {
       const errorEl = g.elements.get('game-review-error')!;
       const returnBtn = g.elements.get('game-review-return-final')!;
       const statusEl = g.elements.get('status')!;
-      const idleNoteText = enMessages['game.review.noteSignedIn'];
+      const idleNoteText = '';
 
       // Start actual Game Review request with no selected row
       runReview(g.elements);
@@ -1697,6 +1697,26 @@ test('reviewed-position navigation preserves every coordinate in the flipped ori
     assert.deepEqual(coordinateValues(boardHtml, 'file'), ['h', 'g', 'f', 'e', 'd', 'c', 'b', 'a']);
   } finally {
     dispose(mountedGame);
+  }
+});
+
+test('one press reviews both players, and a finished review stops asking', async () => {
+  const g = setup();
+  try {
+    const run = g.elements.get('game-review-run')!;
+    await waitUntil(() => run.disabled === false);
+    assert.equal(run.hidden, false);
+    run.click();
+    await waitUntil(() => g.pendingReviews.length === 1);
+    assert.equal(new URL(g.pendingReviews[0]!.request.url).searchParams.get('scope'), 'both');
+    assert.equal(run.hidden, true, 'the progress stands in for the button');
+
+    g.pendingReviews[0]!.resolve(json(200, COMPLETED_REVIEW_WITH_MOVE));
+    await waitUntil(() => g.elements.get('game-review-moves')!.childElementCount === 1);
+    await settle();
+    assert.equal(run.hidden, true);
+  } finally {
+    dispose(g);
   }
 });
 

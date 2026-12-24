@@ -1032,9 +1032,19 @@ test('clock value never goes below zero once anchor is exhausted', () => {
   };
   factory.last.emit({ t: 'joined', gameId: 'g1', role: 'white', state: sv });
 
+  // Inside the last second the clock still has time on it, and running out must be announced too:
+  // the timeout claim is offered on that zero.
+  fakeNow = 1500;
+  if (timerFn) (timerFn as () => void)();
+  assert.deepEqual(clocks.at(-1), [500, 60_000]);
+
   fakeNow = 6000;
   if (timerFn) (timerFn as () => void)();
   assert.deepEqual(clocks.at(-1), [0, 60_000]);
+  const emitted = clocks.length;
+  fakeNow = 7000;
+  if (timerFn) (timerFn as () => void)();
+  assert.equal(clocks.length, emitted, 'zero is announced once');
 
   controller.stop();
   sync.stop();

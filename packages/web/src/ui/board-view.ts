@@ -18,6 +18,7 @@ import {
   pixelToSquare,
   isSquare,
 } from '../core/board.js';
+import { gradeMark } from './grade-mark.js';
 import {boardMarks} from './board-marks.js';
 import { parsePlacement, type Piece } from '../core/position.js';
 import type { BoardInteraction, GestureResult, PromotionRole } from '../core/interaction.js';
@@ -97,6 +98,9 @@ export interface BoardViewOptions {
   readonly onFeedback?: (feedback: MoveFeedback) => void;
 }
 
+/** Only these grades announce themselves; every other badge is simply there. */
+const CELEBRATED:ReadonlySet<string>=new Set(['brilliant','great']);
+
 /**
  * DOM-rendering layer for the interactive chess board.
  *
@@ -116,7 +120,7 @@ export class BoardView {
   private readonly onFeedback: (feedback: MoveFeedback) => void;
   private orientation: Color;
   private suggestion: string | null = null;
-  private verdict: {move:string;symbol:string;color:string;score:number}|null=null;
+  private verdict: {move:string;grade:string;color:string;score:number}|null=null;
   private pieces = new Map<Square, Piece>();
 
   private dragFrom: Square | null = null;
@@ -163,6 +167,7 @@ export class BoardView {
     this.unsubscribeLocale = this.i18n.onLocaleChange(() => this.localizeAccessibility());
     this.interaction = options.interaction;
     this.orientation = options.orientation ?? 'white';
+    root.setAttribute('data-orientation', this.orientation);
     this.onResult = options.onResult ?? (() => undefined);
     this.onFeedback = options.onFeedback ?? (() => undefined);
     this.root.classList.add('cb-board');
@@ -224,9 +229,10 @@ export class BoardView {
     this.drawSuggestion();
   }
 
-  showVerdict(move:string,symbol:string,color:string,castle:boolean,score:number):void {
-    this.verdict={move,symbol,color,score};
-    this.drawVerdict();
+  /** Mark a played move. An empty grade tints its squares without a badge. */
+  showVerdict(move:string,grade:string,color:string,castle:boolean,score:number):void {
+    this.verdict={move,grade,color,score};
+    this.drawVerdict(CELEBRATED.has(grade));
     if(this.root.ownerDocument.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
     const slide=(from:string,to:string)=>{
       const find=(sq:string)=>this.root.querySelector<HTMLElement>('[data-square="'+sq+'"]');
@@ -240,9 +246,9 @@ export class BoardView {
     if(rank && castle)slide((move[2]==='g'?'h':'a')+rank,(move[2]==='g'?'f':'d')+rank);
   }
 
-  private drawVerdict():void {
+  private drawVerdict(celebrate=false):void {
     if(!this.verdict)return;
-    const {move,symbol,color}=this.verdict;
+    const {move,grade,color}=this.verdict;
     const meter=this.root.ownerDocument.createElement('span');
     meter.className='review-edge';
     meter.setAttribute('aria-hidden','true');
@@ -254,11 +260,11 @@ export class BoardView {
       if(!cell)continue;
       cell.classList.add('review-square');
       cell.style.setProperty('--verdict',color);
-      if(offset===0||!symbol)continue;
+      if(offset===0||!grade)continue;
       const badge=this.root.ownerDocument.createElement('span');
       badge.className='review-badge';
-      badge.setAttribute('aria-hidden','true');
-      badge.textContent=symbol;
+      badge.append(gradeMark(this.root.ownerDocument,grade));
+      if(celebrate)cell.classList.add('review-celebrate');
       cell.append(badge);
     }
   }
@@ -316,6 +322,8 @@ export class BoardView {
   /** Toggle the board between white-at-bottom and black-at-bottom orientations. */
   flip(): void {
     this.orientation = this.orientation === 'white' ? 'black' : 'white';
+    // The game screen seats each player on their own side of the board from this.
+    this.root.setAttribute('data-orientation', this.orientation);
     this.render();
   }
 

@@ -1,13 +1,13 @@
 import type { GameReviewMove } from '../api/models.js';
 import { el } from './dom.js';
-import { tones } from './replay.js';
+import { GRADE_COLORS } from '../ui/grade-mark.js';
 import { lineMotif, lineSteps, motifSentence } from './review-tactics.js';
 import { whiteEvaluation, whiteToMove } from './review-walk.js';
 
-/** A move drawn on the borrowed board. An empty symbol draws no badge. */
+/** A move drawn on the borrowed board. An empty grade draws no badge. */
 export interface ShownMove {
   readonly uci: string;
-  readonly symbol: string;
+  readonly grade: string;
   readonly color: string;
   readonly castle: boolean;
   readonly score: number;
@@ -71,7 +71,7 @@ export function reviewActions(root: HTMLElement, ar: boolean, stage: ReviewStage
   };
   const score = (m: GameReviewMove): number => whiteEvaluation(m, false).score;
   const starred = (m: GameReviewMove, uci: string, text: string): ShownMove =>
-    ({ uci, symbol: '★', color: tones['best']!, castle: text.startsWith('O-O'), score: score(m) });
+    ({ uci, grade: 'best', color: GRADE_COLORS['best']!, castle: text.startsWith('O-O'), score: score(m) });
 
   const escape = (event: KeyboardEvent): void => {
     if (event.key !== 'Escape' || event.defaultPrevented || doc.querySelector(':popover-open,dialog[open]')) return;
@@ -135,7 +135,7 @@ export function reviewActions(root: HTMLElement, ar: boolean, stage: ReviewStage
       if (!step) return;
       at = index;
       stage.show(step.fen, at === 0 ? starred(m, step.uci, step.san) : {
-        uci: step.uci, symbol: '', color: step.byMover ? tones['best']! : REPLY,
+        uci: step.uci, grade: '', color: step.byMover ? GRADE_COLORS['best']! : REPLY,
         castle: step.san.startsWith('O-O'), score: score(m),
       });
       names.forEach((name, i) => {

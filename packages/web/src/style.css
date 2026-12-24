@@ -209,21 +209,16 @@ body {
 .locale-control { max-inline-size: 100%; }
 #locale-select { min-block-size: 44px; max-inline-size: 100%; }
 html[lang="ar"] body { line-height: 1.6; }
-/* At desktop widths the board and sidebar sit side by side. Expose the grid's bounded height so the
-   board can use whichever is smaller: its column width or the space below the wrapping topbar. */
+/* At desktop widths the board and sidebar sit side by side. Expose the bounded height below the
+   wrapping topbar so the board can use whichever is smaller: that, or the width beside the panel. */
 @media (min-width: 720px) {
   body.route-game {
     height: 100vh;
     height: 100dvh;
   }
-  .game {
-    grid-template-columns: minmax(320px, 1fr) 260px;
+  /* The game grid sizes its board column from this; see game-screen.css. */
+  body.route-game #app-main {
     container-type: size;
-  }
-  .cb-board {
-    width: min(100%, 100cqh);
-    height: auto;
-    align-self: start;
   }
   .sidebar {
     overflow-y: auto;
@@ -234,12 +229,11 @@ html[lang="ar"] body { line-height: 1.6; }
   body.route-game:has(#auth:not([hidden])) {
     height: auto;
   }
-  body.route-game:has(#auth:not([hidden])) .game {
+  body.route-game:has(#auth:not([hidden])) #app-main {
     container-type: normal;
-    flex: none;
   }
-  body.route-game:has(#auth:not([hidden])) .cb-board {
-    width: 100%;
+  body.route-game:has(#auth:not([hidden])) .game {
+    flex: none;
   }
 }
 .cb-row {
@@ -394,129 +388,6 @@ html[lang="ar"] body { line-height: 1.6; }
 }
 .sidebar { min-width: 0; }
 
-.metadata-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-bottom: 16px;
-  padding: 12px;
-  background: var(--panel-strong);
-  border-radius: 6px;
-  font-size: 0.875rem;
-}
-
-.metadata-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.metadata-label {
-  color: var(--muted);
-}
-
-.metadata-value {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: 500;
-}
-
-.presence-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  display: inline-block;
-}
-
-.presence-dot.online {
-  background-color: var(--sel);
-}
-
-.presence-dot.offline {
-  background-color: var(--muted);
-}
-
-.clock {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: 1.5rem;
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  padding: 8px 12px;
-  border-radius: 6px;
-  background: var(--panel-strong);
-}
-.clock-side {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  /* Ease the accent in when the turn changes — state, not decoration. */
-  transition: color 150ms ease;
-}
-/* Label, name, then time, so a long handle is neither cut nor squeezes the clock beside it. */
-.clock:not([data-daily="true"]) .clock-side {
-  flex: 1 1 0;
-  min-width: 0;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-}
-.clock:not([data-daily="true"]) .clock-side:last-child { align-items: flex-end; }
-.clock-player {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  max-width: 100%;
-  min-width: 0;
-}
-.clock:not([data-daily="true"]) .clock-player { flex-direction: column; align-items: inherit; gap: 2px; }
-.clock:not([data-daily="true"]) .player-identity { max-width: 100%; }
-.player-identity {
-  display: flex;
-  gap: 6px;
-  min-width: 0;
-  font-size: 0.875rem;
-  font-weight: 400;
-}
-.player-identity[hidden] { display: none; }
-.player-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* Height is held while empty, so the first capture does not move the clocks. */
-.captured {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 4px;
-  min-height: 20px;
-  max-width: 100%;
-}
-.captured-group { display: inline-flex; }
-.captured-piece {
-  width: 20px;
-  height: 20px;
-  /* Outlined in the text colour, or dark pieces vanish into a dark panel and overlaps into each other. */
-  filter: drop-shadow(0 0 0.5px var(--fg)) drop-shadow(0 0 0.5px var(--fg));
-  background-position: center;
-  background-repeat: no-repeat;
-  background-size: contain;
-}
-.captured-piece + .captured-piece { margin-inline-start: -12px; }
-.clock:not([data-daily="true"]) .clock-side:last-child .captured { justify-content: flex-end; }
-.captured-lead { font-size: 0.75rem; font-weight: 400; }
-.clock-side[data-active="true"] {
-  color: var(--sel);
-}
-.clock-label {
-  font-size: 0.75rem;
-  font-weight: 400;
-  opacity: 0.7;
-}
 button,
 a.button {
   font: inherit;
@@ -565,19 +436,21 @@ button:disabled {
 a.button.primary {
   background-color: var(--accent);
   border-color: var(--accent);
-  color: var(--light);
+  /* Fixed cream: --light follows the chosen board and turned this text tan. */
+  color: #fff8ec;
+  font-weight: 700;
 }
 .button.primary:not(:disabled):hover,
 a.button.primary:hover {
   background-color: var(--accent-hover);
   border-color: var(--accent-hover);
-  color: var(--light);
+  color: #fff8ec;
 }
 .button.primary:not(:disabled):active,
 a.button.primary:active {
   background-color: var(--accent-active);
   border-color: var(--accent-active);
-  color: var(--light);
+  color: #fff8ec;
 }
 
 
@@ -977,6 +850,7 @@ a.button.primary:active {
   font-size: 0.875rem;
   color: var(--muted);
 }
+.cg-select,
 .seek-filter-select {
   font: inherit;
   font-size: 0.875rem;
@@ -987,6 +861,7 @@ a.button.primary:active {
   color: inherit;
   max-width: 100%;
 }
+.cg-select:focus-visible,
 .seek-filter-select:focus-visible {
   outline: 3px solid var(--sel);
 }
@@ -1298,8 +1173,7 @@ a.game-row:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   button,
   a.button,
-  .empty-cta,
-  .clock-side {
+  .empty-cta {
     transition: none;
   }
 }
@@ -1553,63 +1427,6 @@ a.game-row:focus-visible {
   font-style: italic;
 }
 
-/* --- Game Actions --- */
-.game-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 16px;
-}
-.action-row {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.confirm-inline {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.875rem;
-  padding: 8px;
-  border-radius: 6px;
-  background: var(--panel-strong);
-}
-.draw-offer-banner {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--sel) 15%, var(--panel));
-  font-size: 0.875rem;
-  text-align: center;
-}
-
-/* --- Finished-game rematch and the move ledger --- */
-.game-rematch { margin-top: 16px; }
-.game-moves { margin-bottom: 12px; }
-.game-rematch .count { margin: 0 0 8px; }
-.game-rematch .count:empty { display: none; }
-.game-rematch .button { min-height: 44px; }
-.move-list {
-  max-height: 11rem;
-  overflow-y: auto;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 0.875rem;
-  font-variant-numeric: tabular-nums;
-}
-.move-list li {
-  display: grid;
-  grid-template-columns: 3rem 1fr 1fr;
-  padding: 4px 12px;
-}
-.move-list li:nth-child(odd) { background: var(--panel); }
-.move-number { color: var(--muted); }
-.move-san[aria-current] { color: var(--sel); font-weight: 700; }
-.move-list:focus-visible { outline: 3px solid var(--sel); outline-offset: 2px; }
-
 /* --- Engine Analysis (M15 inc 2) --- */
 .analysis-panel {
   margin-top: 16px;
@@ -1645,7 +1462,7 @@ a.game-row:focus-visible {
 .rg-scores > div {flex:1;display:grid;gap:3px;padding:9px;background:var(--panel-strong);border-radius:10px}
 .rg-scores strong {font-size:1.35rem;direction:ltr;text-align:match-parent}
 #review-guide summary {font-size:.8rem;cursor:pointer}
-.rg-graph {position:relative;height:76px;border-radius:8px;overflow:hidden;background:#193a33;cursor:crosshair}
+.rg-graph {position:relative;height:76px;border-radius:8px;overflow:hidden;background:#2f302b;cursor:crosshair}
 .rg-graph svg {width:100%;height:100%;display:block}
 .rg-graph input {position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:crosshair}
 .rg-graph:focus-within {outline:3px solid var(--sel);outline-offset:3px}
@@ -1656,9 +1473,6 @@ a.game-row:focus-visible {
 #game-review-summary:not([hidden]) {grid-template-columns:1fr;gap:3px}
 #game-review-summary strong {white-space:pre}
 #game-review-moves [aria-current] {background:var(--panel-strong);box-shadow:inset 0 0 0 2px var(--sel)}
-@media (min-width: 860px) {
-  .game:has(#review-guide:not([hidden])) {grid-template-columns:minmax(320px,1fr) clamp(305px,31vw,390px)}
-}
 #game-review-moves {max-height:19rem;overflow-y:auto}
 #game-review-summary .game-review-stat {padding:5px 10px}
 .rg-coach details p {margin:.4rem 0}

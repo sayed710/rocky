@@ -134,6 +134,7 @@ test('players move and premove only their own colour; a spectator moves nothing 
     await tryAllGestures(whitePage, whiteBoard, 'e7', 'e5');
     await expectUntouched(whiteBoard, { e7: 'e7, black pawn', e5: 'e5, empty' });
     // An own-colour premove still queues, and is not sent.
+    await whitePage.locator('#game-tools summary').click();
     await whitePage.locator('#blindfold-game').click();
     await keyboardMove(whitePage, whiteBoard, 'd2', 'd4');
     const tints = () => whiteBoard.locator('.cb-premove').evaluateAll(squares =>

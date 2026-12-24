@@ -283,10 +283,13 @@ test.describe('Leaderboard view', () => {
 
     const variantSelect = page.locator('#leaderboard-variant-select');
     await variantSelect.focus();
+    // The site's own list opens first; the arrows then move inside it.
+    await page.keyboard.press('Space');
     await page.keyboard.press('Home');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
     await expect(variantSelect).toBeFocused();
     await expect(variantSelect).toHaveValue('atomic');
     expect(requested).toEqual([]);

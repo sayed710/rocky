@@ -62,6 +62,7 @@ for (const locale of ['en', 'ar'] as const) {
         gameReviewVariants: ['standard'], analysisVariants: ['standard'], puzzleVariants: ['standard'],
       };
       else if (path.endsWith('/review')) body = REVIEW;
+      else if (path === `/v1/games/${GAME_ID}`) body = { endedAt: '2026-01-01T00:00:00.000Z' };
       else if (path === '/v1/analysis') {
         const fen = route.request().postDataJSON().fen as string;
         analysisFens.push(fen);
@@ -101,9 +102,14 @@ for (const locale of ['en', 'ar'] as const) {
     const returnFinal = page.locator('#game-review-return-final');
     await expect(returnFinal).toBeHidden();
     const returnFinalLabel = locale === 'ar' ? 'العودة إلى الوضع النهائي' : 'Return to final position';
+    // This game is from the archive: no rematch to offer, and its review is one press away.
+    await expect(page.locator('#game-rematch')).toBeHidden();
+    await expect(page.locator('#game-review-run')).toBeInViewport({ ratio: 1 });
     await page.locator('#game-review-run').click();
+    await expect(page.locator('#game-review')).toBeFocused();
     const rows = page.locator('#game-review-moves button');
     await expect(rows).toHaveCount(2);
+    await expect(page.locator('#game-review-run')).toBeHidden();
     const guide=page.locator('#review-guide');
     // The older API sends no players, so the summary only counts moves; the flat list would repeat it.
     await expect(guide.locator('.rs-table')).toBeVisible();
@@ -112,14 +118,14 @@ for (const locale of ['en', 'ar'] as const) {
     const start=guide.getByRole('button',{name:locale==='ar'?'ابدأ المراجعة':'Start review'});
     await start.click();
     await guide.locator('.rg-nav button').first().click();
-    await expect(page.locator('[data-square=e4] .review-badge')).toHaveText('★');
+    await expect(page.locator('[data-square=e4] .review-badge [data-grade=best]')).toBeVisible();
     await expect(page.locator('[data-square=e4] .cb-piece')).toHaveCount(1);
     const soundToggle=guide.locator('.rg-tools button').last();
     await expect(soundToggle).toHaveAttribute('aria-pressed','false');
     await soundToggle.click();
     await expect(soundToggle).toHaveAttribute('aria-pressed','true');
     await guide.locator('.rg-nav button').last().click();
-    await expect(page.locator('[data-square=a6] .review-badge')).toHaveText('?');
+    await expect(page.locator('[data-square=a6] .review-badge [data-grade=mistake]')).toBeVisible();
     const tip=guide.locator('.mentor-tip');
     await expect(tip).toContainText('e5');
     for(const mentor of ['omar','off','nour','lyra']){
@@ -161,8 +167,8 @@ for (const locale of ['en', 'ar'] as const) {
     await expect(page.locator('[data-square=a7] .cb-piece')).toHaveCount(1);
     await returnFinal.click();
     await expect(page.locator('.review-badge')).toHaveCount(0);
-    const marker=guide.locator('circle').last();
-    expect(Number(await marker.getAttribute('cy'))).toBeLessThan(40);
+    // White is better after the last move, so its dot sits in the upper half of the 80-unit plot.
+    expect(Number((await guide.locator('.rg-dot').last().getAttribute('d'))!.match(/ ([\d.]+)h/)![1])).toBeLessThan(40);
     await start.click();
     await guide.locator('.rg-tools button').first().click();
     await expect(guide.locator('.rg-coach')).toContainText('e5');
@@ -378,10 +384,12 @@ for (const locale of ['en', 'ar'] as const) {
     await expect(next).toBeFocused();
     await expect(guide.locator('.rg-coach')).toContainText('Bishop’s Opening (C23)');
     await expect(guide.locator('.rg-walk')).toContainText('1 / 5');
+    // The review steps the board itself, so the plain move list and its buttons are out of the way.
+    await expect(page.locator('#game-moves')).toBeHidden();
     await expect(guide.locator('.rg-actions').first()).toBeHidden();
     await next.click();
     await expect(guide.locator('.rg-head')).toContainText('Nf6');
-    await expect(guide.locator('.rg-coach p').first()).toHaveText(ar ? 'الخصم عنده مات إجباري بعد النقلة.' : 'The opponent now has forced mate.');
+    await expect(guide.locator('.rg-coach p').first()).toHaveText(ar ? 'الحصان دخل اللعب. الخصم عنده مات إجباري بعد النقلة.' : 'Brings the knight into the game. The opponent now has forced mate.');
     await expect(square(page, 'f6')).toHaveCount(1);
 
     // Explain: step by step on the board, then back to the reviewed move.
@@ -404,10 +412,10 @@ for (const locale of ['en', 'ar'] as const) {
     const best = button('Best', 'الأفضل');
     await best.click();
     await expect(best).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('[data-square=g6] .review-badge')).toHaveText('★');
+    await expect(page.locator('[data-square=g6] .review-badge [data-grade=best]')).toBeVisible();
     await expect(guide.locator('.rg-chip')).toHaveText('+0.10');
     await best.click();
-    await expect(page.locator('[data-square=f6] .review-badge')).toHaveText('??');
+    await expect(page.locator('[data-square=f6] .review-badge [data-grade=blunder]')).toBeVisible();
 
     // Retry: a wrong move comes back, a hint helps, the best move is accepted.
     await button('Retry', 'جرّب تاني').click();
@@ -426,7 +434,7 @@ for (const locale of ['en', 'ar'] as const) {
     await page.locator('[data-square=g6]').focus();
     await page.keyboard.press('Enter');
     await expect(said).toContainText(ar ? 'برافو' : 'Correct');
-    await expect(page.locator('[data-square=g6] .review-badge')).toHaveText('★');
+    await expect(page.locator('[data-square=g6] .review-badge [data-grade=best]')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(square(page, 'f6')).toHaveCount(1);
 
@@ -454,3 +462,33 @@ for (const locale of ['en', 'ar'] as const) {
     expect(sent.slice(before)).toEqual([]);
   });
 }
+
+test('every move is marked, a great one celebrates, and the open list is the site’s own', async ({ page }) => {
+  await openReview(page, 'en');
+  const rows = page.locator('#game-review-moves button');
+  await expect(rows.locator('.grade-mark')).toHaveCount(await rows.count());
+  await page.getByRole('button', { name: 'Start review', exact: true }).click();
+  const animations = () => page.locator('.review-badge').evaluate((badge) => badge.getAnimations().length);
+  await rows.last().click();
+  await expect(page.locator('.review-badge [data-grade=best]')).toBeVisible();
+  expect(await animations()).toBe(0);
+  await rows.nth(7).click();
+  await expect(page.locator('.review-badge [data-grade=great]')).toBeVisible();
+  expect(await animations()).toBe(1);
+  // It shrinks back to the corner, clear of the piece.
+  await page.locator('.review-badge').evaluate((badge) => Promise.all(badge.getAnimations().map((a) => a.finished)));
+  const badge = (await page.locator('.review-badge').boundingBox())!;
+  const cell = (await page.locator('[data-square=d4]').boundingBox())!;
+  expect(badge.width).toBeLessThan(cell.width / 2);
+  expect(badge.x + badge.width / 2).toBeGreaterThan(cell.x + cell.width * 0.9);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await rows.nth(7).click();
+  expect(await animations()).toBe(0);
+
+  await openSettings(page);
+  const picker = page.locator('#locale-select');
+  await picker.click();
+  await expect(picker.locator('option').first()).toBeVisible();
+  await picker.locator('option[value=ar]').click();
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+});

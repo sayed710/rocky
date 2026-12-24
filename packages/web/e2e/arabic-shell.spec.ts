@@ -242,6 +242,8 @@ for (const journey of [{ lang: 'en', width: 768, height: 900, dir: 'ltr' }, { la
     expect(gamesRequests).toBe(1);
 
     await variantSelect.focus();
+    // The site's own list opens first; the arrows then move inside it.
+    await page.keyboard.press('Space');
     await page.keyboard.press('Home');
     for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
