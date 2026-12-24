@@ -8,6 +8,9 @@ import type { GameReviewRatings } from './accuracy.js';
 import type { FinishedGameForReview, FinishedGameReviewArchive } from './finished-game-review.js';
 import { GameReviewService } from './service.js';
 
+/** Ratings only refine a finished review, so it waits this long for them and then does without. */
+export const RATINGS_DEADLINE_MS = 2_000;
+
 /** Compose post-game review over the one production analysis subsystem. */
 export function createGameReview(
   analysis: AnalysisPort,
@@ -41,7 +44,14 @@ async function poolRatings(
   ratings: Pick<RatingsRepository, 'getMany'>,
 ): Promise<GameReviewRatings> {
   const { white, black, variant, speed } = game;
-  const rows = await ratings.getMany([white, black].map((userId) => ({ userId, variant, speed })));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error('ratings read timed out')), RATINGS_DEADLINE_MS);
+  });
+  // ponytail: the abandoned query is not cancelled, so it keeps its connection until the database
+  // answers, like any other read on this pool. Give the pool a statement timeout if that matters.
+  const read = ratings.getMany([white, black].map((userId) => ({ userId, variant, speed })));
+  const rows = await Promise.race([read, late]).finally(() => clearTimeout(timer));
   const ratingOf = (userId: string): number | null => rows.find((row) => row.userId === userId)?.rating ?? null;
   return { white: ratingOf(white), black: ratingOf(black) };
 }

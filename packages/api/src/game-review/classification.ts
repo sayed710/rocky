@@ -102,11 +102,14 @@ export function summarizeGameReview(
   return Object.fromEntries(GAME_REVIEW_CLASSIFICATIONS.map((name) => [name, count(name)])) as GameReviewSummary;
 }
 
-/** A sound sacrifice that was needed: without it the mover was not completely winning anyway. */
+/**
+ * A sound sacrifice, the engine's own first choice, that was needed: without it the mover was not
+ * completely winning anyway.
+ */
 function isBrilliant(input: GameReviewClassificationEvidence, loss: number): boolean {
-  // Only when the sacrifice is the first choice does the runner-up tell what happens without it.
-  const winWithout = input.isBest && input.winAlternative !== null ? input.winAlternative : input.winBefore;
-  return input.offeredMaterial
+  const winWithout = input.winAlternative ?? input.winBefore;
+  return input.isBest
+    && input.offeredMaterial
     && loss < EXCELLENT_LOSS
     && input.winAfter >= BRILLIANT_MIN_WIN
     && winWithout < COMPLETELY_WINNING;

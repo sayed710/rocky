@@ -5,7 +5,7 @@ import { BundledOpeningDatabase } from '@chess-platform/ai-features';
 import type { AnalysisPort } from '../src/analysis/service.js';
 import type { MistakePredictionInput, MistakePredictionOutcome } from '../src/analysis/mistake-prediction-service.js';
 import type { FinishedGameForReview } from '../src/game-review/finished-game-review.js';
-import { createGameReview } from '../src/game-review/composition.js';
+import { createGameReview, RATINGS_DEADLINE_MS } from '../src/game-review/composition.js';
 import {
   GameReviewService,
   type GameReviewOutcome,
@@ -612,6 +612,25 @@ test('Game Review composition reads the ratings of the game\'s own pool and repo
 
   const failing = createGameReview(reviewAnalysis, archive, { async getMany() { throw new Error('down'); } }, logger)!;
   assert.equal((await reviewWhite(failing)).players.white?.rating, null);
+  assert.equal(warnings.length, 1);
+});
+
+test('a ratings read that never answers is given up on, reported, and leaves the review complete', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const warnings: string[] = [];
+  const logger: Logger = Object.assign(new NullLogger(), { warn: (message: string) => { warnings.push(message); } });
+  const archive = { async finishedGameForReview() { return game(); } };
+  const stalled = createGameReview(reviewAnalysis, archive, {
+    getMany() {
+      setImmediate(() => t.mock.timers.tick(RATINGS_DEADLINE_MS));
+      return new Promise(() => {});
+    },
+  }, logger)!;
+
+  const result = await reviewWhite(stalled);
+  assert.equal(result.isPartial, false);
+  assert.equal(result.players.white?.rating, null);
+  assert.equal(typeof result.players.white?.accuracy, 'number');
   assert.equal(warnings.length, 1);
 });
 

@@ -79,7 +79,12 @@ export function expectedPoints(kind: 'cp' | 'mate', value: number, rating: numbe
   return 1 / (1 + Math.exp(-slope * value));
 }
 
-/** Per-move accuracy, unrounded, from the expected points (0-1) the move lost. */
+/**
+ * Per-move accuracy, unrounded, from the expected points (0-1) the move lost.
+ *
+ * Adapted from Lichess's published Accuracy% method (https://lichess.org/page/accuracy): the scale
+ * and offset, 103.1668 and 3.1669, are theirs; the slope, -0.065, is ours.
+ */
 export function moveAccuracy(loss: number): number {
   return clamp(103.1668 * Math.exp(-0.065 * loss * 100) - 3.1669, 0, 100);
 }
@@ -88,6 +93,9 @@ export function moveAccuracy(loss: number): number {
  * Accuracy of a set of moves, unrounded: halfway between the arithmetic and the harmonic mean, so
  * that one blunder costs more than its share. Zeros count as 1 in the harmonic mean, which would
  * otherwise be zero for the whole set.
+ *
+ * Averaging a mean with the harmonic mean follows the same Lichess method, which weights its first
+ * mean by the volatility of the position; ours is a plain arithmetic mean.
  */
 export function combinedAccuracy(accuracies: readonly number[]): number | null {
   if (accuracies.length === 0) return null;
