@@ -1270,6 +1270,32 @@ export interface GameReviewMove {
   readonly fenBefore: string;
   readonly assessment: MistakePredictionResponse;
   readonly classification: GameReviewClassification;
+  /** 0-100, how much of the mover's winning chances the move kept. Absent from an older API. */
+  readonly accuracy?: number;
+  /** Mover's expected points, 0-1, in the position before the move and after it. */
+  readonly winBefore?: number;
+  readonly winAfter?: number;
+}
+
+/** One side of a reviewed game. `null` means there was too little to measure honestly. */
+export interface GameReviewPlayer {
+  readonly rating: number | null;
+  readonly accuracy: number | null;
+  /** Estimated playing strength in this one game, rounded to 50. */
+  readonly gameRating: number | null;
+  readonly phases: {
+    readonly opening: number | null;
+    readonly middlegame: number | null;
+    readonly endgame: number | null;
+  };
+  readonly summary: Readonly<Record<GameReviewClassification, number>>;
+}
+
+/** The known opening the game followed, and the last ply that was still theory. */
+export interface GameReviewOpening {
+  readonly eco: string;
+  readonly name: string;
+  readonly ply: number;
 }
 
 /**
@@ -1289,6 +1315,9 @@ export type GameReviewResponse = {
   readonly summary: Readonly<Record<GameReviewClassification, number>>;
   readonly totalPlayerMoves: number;
   readonly analyzedPlayerMoves: number;
+  /** Absent from an older API; a side whose moves were not reviewed is `null`. */
+  readonly players?: { readonly white: GameReviewPlayer | null; readonly black: GameReviewPlayer | null };
+  readonly opening?: GameReviewOpening | null;
 } & (
   | { readonly isPartial: false; readonly cutoffReason?: never }
   | { readonly isPartial: true; readonly cutoffReason: 'move_limit' | 'historical_move' }

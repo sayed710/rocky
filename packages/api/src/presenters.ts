@@ -1541,8 +1541,13 @@ export type GameReviewView = {
     readonly fenBefore: string;
     readonly assessment: MistakePredictionView;
     readonly classification: GameReviewClassification;
+    readonly accuracy: number;
+    readonly winBefore: number;
+    readonly winAfter: number;
   }[];
   readonly summary: GameReviewSummary;
+  readonly players: import('./game-review/accuracy.js').GameReviewInsights['players'];
+  readonly opening: import('./game-review/accuracy.js').GameReviewOpening | null;
   readonly totalPlayerMoves: number;
   readonly analyzedPlayerMoves: number;
 } & (
@@ -1567,8 +1572,13 @@ export function gameReviewView(
       fenBefore: move.fenBefore,
       assessment: mistakePredictionView(move.assessment),
       classification: move.classification,
+      accuracy: move.accuracy,
+      winBefore: move.winBefore,
+      winAfter: move.winAfter,
     })),
-    summary: { ...outcome.summary },
+    summary: outcome.summary,
+    players: outcome.players,
+    opening: outcome.opening,
     totalPlayerMoves: outcome.totalPlayerMoves,
     analyzedPlayerMoves: outcome.analyzedPlayerMoves,
   };

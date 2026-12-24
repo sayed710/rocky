@@ -105,7 +105,9 @@ import { renderConditionalReply } from './conditional-reply.js';
 import { formatClock, formatTimeControl } from './render-helpers.js';
 import type { AuthSession } from './auth-controller.js';
 import { gameReviewAnnotation } from './game-review-annotation.js';
-import { mountReviewGuide, whiteScore } from './review-guide.js';
+import { mountReviewGuide } from './review-guide.js';
+import type { ReviewStage } from './review-actions.js';
+import { legalTargets, gradedClasses, whiteEvaluation } from './review-walk.js';
 import { playedPosition, tones } from './replay.js';
 import { GameReviewController } from './game-review-controller.js';
 import { mountGamePgnExport } from './game-pgn-export.js';
@@ -232,6 +234,11 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   let guide: ReturnType<typeof mountReviewGuide> | undefined;
   let activeReviewIndex = -1;
   let showingPlayed = false;
+  /** A review action (Explain, Best, Retry) is showing its own position on the finished board. */
+  let boardBorrowed = false;
+  /** Retry's private move input. While it is set, no move from the board reaches the game controller. */
+  let retry: { readonly color: 'white' | 'black'; readonly targets: ReadonlyMap<string, readonly string[]>;
+    readonly play: (uci: string) => void } | null = null;
   let activeReviewButton: HTMLButtonElement | undefined;
   const reviewTotal = doc.getElementById('review-total');
   const gameReviewMovesEl = doc.getElementById('game-review-moves');
@@ -1335,9 +1342,13 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   const board = mountBoard(
     { boardEl, statusEl, flipEl, feedbackEl: doc.getElementById('move-feedback') },
     {
-      oracle,
+      oracle: {
+        setPosition: (fen) => oracle.setPosition(fen),
+        destinations: (from) => retry ? retry.targets.get(from) ?? [] : oracle.destinations(from),
+      },
       onMove: (uci: string) => {
-        controller.submitMove(uci);
+        if (retry) retry.play(uci);
+        else controller.submitMove(uci);
       },
       i18n,
       // Nobody owns the pieces until the server says who we are.
@@ -1352,9 +1363,9 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   const syncBoardOwnership = (): void => {
     const { myColor, status, recovering, adjudication } = gameSync.getState();
     if (status?.over === true) boardFinished = true;
-    const owner = boardFinished || myColor === null ? null : myColor === 'w' ? 'white' : 'black';
+    const owner = retry?.color ?? (boardFinished || myColor === null ? null : myColor === 'w' ? 'white' : 'black');
     board.setPlayerColor(owner);
-    board.setInputEnabled(owner !== null && !recovering && adjudication !== 'proving');
+    board.setInputEnabled(retry !== null || (owner !== null && !recovering && adjudication !== 'proving'));
   };
 
   const renderMetadata = (state: GameMetadataState): void => {
@@ -1640,7 +1651,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
       onConditionalTurn: ply=>{conditionalPly=ply;syncReply();},
       onTurn: (myTurn: boolean) => {
         authoritativeGameTurn = myTurn;
-        board.setTurn(myTurn);
+        board.setTurn(myTurn || retry !== null);
       },
       onClock: (whiteMs, blackMs, daily, active) => {
         clockPanel?.setAttribute('data-daily', String(daily));
@@ -1754,8 +1765,53 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
       : guide?.quizzing ? null : move.assessment.bestMove);
   };
 
+  /** The name already shown beside the clock, if the game summary has arrived. */
+  const playerName = (color: 'white' | 'black'): string =>
+    doc.getElementById(`player-${color}`)?.querySelector('.player-name')?.textContent ?? '';
+
+  /** Put a review position on the board and aim the engine tools at it. */
+  const showReviewPosition = (fen: string, move: string | null): void => {
+    selectedReviewFen = fen;
+    analysisController.positionChanged(fen);
+    if (currentVariant) puzzleController.positionChanged({ fen, variant: currentVariant });
+    board.setPosition(fen);
+    board.setTurn(retry !== null);
+    if (move === null) board.setLastMove(null, null);
+    else if (move.length >= 4) board.setLastMove(move.slice(0, 2), move.slice(2, 4));
+  };
+
+  const reviewStage: ReviewStage = {
+    show(fen, move) {
+      if (!canReturnToFinal()) return;
+      boardBorrowed = true;
+      showReviewPosition(fen, move?.uci ?? null);
+      if (move) board.view.showVerdict(move.uci, move.symbol, move.color, move.castle, move.score);
+      refreshReturnFinalVisibility();
+    },
+    listen(play) {
+      retry = play && boardBorrowed && selectedReviewFen !== null
+        ? { play, targets: legalTargets(selectedReviewFen), color: selectedReviewFen.split(' ')[1] === 'b' ? 'black' : 'white' }
+        : null;
+      syncBoardOwnership();
+      board.setTurn(retry !== null);
+      renderReviewStatus();
+    },
+    hint(target, score) {
+      if (target.length >= 4) board.view.setReviewSuggestion(target);
+      else board.view.showVerdict(target + target, '', tones['best']!, false, score);
+    },
+    release() {
+      if (!boardBorrowed) return;
+      boardBorrowed = false;
+      retry = null;
+      syncBoardOwnership();
+      board.setTurn(false);
+    },
+  };
+
   /** Render a controller-approved review and its navigable pre-move positions. */
   const renderGameReview = (review: Awaited<ReturnType<GambitClient['games']['review']>>): void => {
+    const interrupted=guide?.busy;
     guide?.dispose();
     guide=undefined;
     if(lastReviewResult!==review)activeReviewIndex=-1;
@@ -1782,17 +1838,12 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         const name = doc.createElement('span');
         name.textContent = `${symbol} ${label}`;
         const value = doc.createElement('strong');
-        if(guideEl && reviewedBoth){
-          const whites=review.moves.filter(m=>m.classification===tone && m.fenBefore.split(' ')[1]==='w').length;
-          value.textContent='○ '+whites+'   ● '+(count-whites);
-          value.dir='ltr';
-          value.setAttribute('aria-label',i18n.locale==='ar'?('الأبيض '+whites+' الأسود '+(count-whites)):('White '+whites+' Black '+(count-whites)));
-        }else value.textContent = String(count);
-        if(guideEl && !count)stat.hidden=true;
+        value.textContent = String(count);
         stat.replaceChildren(name, value);
         return stat;
       }));
-      gameReviewSummaryEl.hidden = false;
+      // The guide's own summary compares both sides, so this flat list would only repeat it.
+      gameReviewSummaryEl.hidden = guideEl !== null && review.moves.length > 0;
       if (reviewTotal) {
         reviewTotal.hidden = false;
         const label = reviewedBoth ? i18n.t('game.review.everyone') : i18n.t('game.review.mine');
@@ -1806,7 +1857,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         const annotation = gameReviewAnnotation(move.classification);
         if(guideEl){
           row.style.setProperty('--verdict',tones[annotation.tone]??'#999');
-          row.dataset.grade=annotation.symbol;
+          if(gradedClasses.has(move.classification))row.dataset.grade=annotation.symbol;
         }
         row.className = `panel-row game-review-move game-review-${annotation.tone}`;
         const moveLabel = doc.createElement('span');
@@ -1815,7 +1866,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
           : `${move.ply}. ${move.san}`;
         applyLtrIsolation(moveLabel);
         const verdict = doc.createElement('strong');
-        verdict.textContent = `${annotation.symbol} ${classificationLabel(annotation.label)}`;
+        verdict.textContent = `${guideEl ? '' : annotation.symbol + ' '}${classificationLabel(annotation.label)}`;
         if (move.assessment.centipawnLoss !== null) {
           verdict.textContent += ' · ';
           const loss = doc.createElement('span');
@@ -1827,6 +1878,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         row.addEventListener('click', () => {
           if (analysisDisposed || disposed || lastReviewResult !== review
             || !gameOver || !isGamePlayer || gameReviewSessionId === null) return;
+          let fen=move.fenBefore;
           if(guideEl){
             activeReviewButton?.removeAttribute('aria-current');
             row.setAttribute('aria-current','step');
@@ -1835,26 +1887,20 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
             const after=guide?.played && review.variant==='standard'?playedPosition(move):null;
             showingPlayed=!!after;
             guide?.select(index,showingPlayed,true);
-            selectedReviewFen=after??move.fenBefore;
+            fen=after??fen;
             if(showingPlayed){
               const offset=row.getBoundingClientRect().top-gameReviewMovesEl.getBoundingClientRect().top;
               gameReviewMovesEl.scrollTop+=offset-gameReviewMovesEl.clientHeight/2+row.clientHeight/2;
             }
-          }else{
-            selectedReviewFen=move.fenBefore;
           }
           selectedReviewPresentation = {
             san: move.san,
             bestMove: move.assessment.bestMove ?? null,
           };
-          analysisController.positionChanged(selectedReviewFen);
-          if (currentVariant) puzzleController.positionChanged({ fen:selectedReviewFen, variant: currentVariant });
-          board.setPosition(selectedReviewFen);
-          board.setTurn(false);
-          if (move.move.length >= 4) board.setLastMove(move.move.slice(0, 2), move.move.slice(2, 4));
+          showReviewPosition(fen, move.move);
           if(guideEl){
             renderReviewArrow(move);
-            if(showingPlayed)board.view.showVerdict(move.move,annotation.symbol,tones[annotation.tone]??'#888',move.san.startsWith('O-O'),whiteScore(move));
+            if(showingPlayed)board.view.showVerdict(move.move,annotation.symbol,tones[annotation.tone]??'#888',move.san.startsWith('O-O'),whiteEvaluation(move,true).score);
           }
           renderReviewStatus();
           refreshReturnFinalVisibility();
@@ -1868,11 +1914,12 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
           if(!move)return;
           renderReviewArrow(move);
           renderReviewStatus();
-        });
+        },returnToFinal,reviewStage,{white:playerName('white'),black:playerName('black')});
         if(activeReviewIndex<0)guideEl.closest?.('.sidebar')?.scrollTo?.({top:0});
         activeReviewButton=rowAt(activeReviewIndex);
         activeReviewButton?.setAttribute('aria-current','step');
         guide.select(activeReviewIndex,activeReviewIndex>=0 && showingPlayed);
+        if(interrupted)activeReviewButton?.click();
       }
     }
     if (gameReviewNoteEl) {
@@ -1912,7 +1959,11 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
       onResult: result => {
         reviewedBoth = requestedBoth;
         renderGameReview(result);
-        if(guideEl && !guideEl.hidden)guideEl.scrollIntoView({block:'nearest'});
+        if(guideEl && !guideEl.hidden){
+          guideEl.scrollIntoView({block:'nearest'});
+          // The sheet is taller than a phone: "nearest" alone leaves its first line above the fold.
+          guideEl.querySelector('.rs-coach')?.scrollIntoView?.({block:'nearest'});
+        }
       },
       onFailure: () => {
         currentReviewErrorKey = 'game.review.unavailableError';
@@ -2141,14 +2192,14 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
     if (practiceReviewBtn) {
       practiceReviewBtn.textContent = i18n.t('game.review.practice');
       practiceReviewBtn.hidden = !canReturnToFinal() || lastReviewResult?.variant !== 'standard'
-        || showingPlayed || !selectedReviewPresentation?.bestMove || !deps.rehearse;
+        || showingPlayed || boardBorrowed || !selectedReviewPresentation?.bestMove || !deps.rehearse;
     }
     if (gameReviewReturnFinalBtn) {
       gameReviewReturnFinalBtn.hidden = !canReturnToFinal();
     }
   };
 
-  const handleReturnFinal = (): void => {
+  const returnToFinal = (): void => {
     if (!canReturnToFinal()) return;
     clearReviewSelection();
     if (authoritativeGameFen !== null) {
@@ -2158,11 +2209,13 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
       refreshAnalysisControls();
       refreshPuzzleControls();
     }
-    if (statusEl) {
-      renderGameStatusText(statusEl, authoritativeGameStatus);
-      statusEl.focus();
-    }
+    if (statusEl) renderGameStatusText(statusEl, authoritativeGameStatus);
     refreshReturnFinalVisibility();
+  };
+  const handleReturnFinal = (): void => {
+    if (!canReturnToFinal()) return;
+    returnToFinal();
+    statusEl?.focus();
   };
 
   bindClick(gameReviewReturnFinalBtn, handleReturnFinal);

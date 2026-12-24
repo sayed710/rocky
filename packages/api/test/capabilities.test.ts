@@ -5,6 +5,7 @@ import { AnalysisService } from '../src/analysis/service';
 import type { AnalysisPort } from '../src/analysis/service';
 import { VARIANTS } from '../src/domain';
 import { createGameReview } from '../src/game-review/composition';
+import { NullLogger } from '../src/ports/logger';
 import { startHarness } from './helpers';
 
 const stubProvider: AnalysisProvider = {
@@ -131,7 +132,12 @@ test('GET /v1/capabilities advertises only variants Game Review can serve', asyn
     supportsMultiPv: (variant, count) => variant === 'standard' && count === 2,
     canSatisfyLimits: () => true,
   };
-  const gameReview = createGameReview(analysis, { async finishedGameForReview() { return undefined; } });
+  const gameReview = createGameReview(
+    analysis,
+    { async finishedGameForReview() { return undefined; } },
+    { async getMany() { return []; } },
+    new NullLogger(),
+  );
   assert.ok(gameReview);
   const h = await startHarness({}, { gameReview });
   try {

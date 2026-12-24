@@ -29,6 +29,7 @@ test('finished-game review captures each pre-move position during one forward re
   const reviewed = await new DurableFinishedGameReviewArchive(store).finishedGameForReview(gameId);
 
   assert.ok(reviewed);
+  assert.equal(reviewed.speed, 'bullet');
   assert.deepEqual(reviewed.moves.map((move) => move.fenBefore), expectedFens);
   assert.deepEqual(reviewed.moves.map((move) => move.uci), ['e2e4', 'e7e5', 'g1f3']);
 });

@@ -1,6 +1,7 @@
 import { openSettings } from './open-settings.js';
+import { openReview, square } from './review-page.js';
 /** Browser-only review targeting contract; API/socket fixtures isolate keyboard and locale behavior. */
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import type { GameReviewMove, GameReviewResponse } from '../src/api/models.js';
 import { makeFinishedState, sampleAnalysisResponse } from '../test/support/analysis-fixtures.js';
 
@@ -103,9 +104,14 @@ for (const locale of ['en', 'ar'] as const) {
     await page.locator('#game-review-run').click();
     const rows = page.locator('#game-review-moves button');
     await expect(rows).toHaveCount(2);
-    await expect(page.locator('#game-review-summary')).toBeVisible();
     const guide=page.locator('#review-guide');
-    await guide.getByRole('button',{name:locale==='ar'?'ابدأ المراجعة':'Start review'}).click();
+    // The older API sends no players, so the summary only counts moves; the flat list would repeat it.
+    await expect(guide.locator('.rs-table')).toBeVisible();
+    await expect(guide.locator('.rs-accuracy')).toHaveCount(0);
+    await expect(page.locator('#game-review-summary')).toBeHidden();
+    const start=guide.getByRole('button',{name:locale==='ar'?'ابدأ المراجعة':'Start review'});
+    await start.click();
+    await guide.locator('.rg-nav button').first().click();
     await expect(page.locator('[data-square=e4] .review-badge')).toHaveText('★');
     await expect(page.locator('[data-square=e4] .cb-piece')).toHaveCount(1);
     const soundToggle=guide.locator('.rg-tools button').last();
@@ -155,18 +161,17 @@ for (const locale of ['en', 'ar'] as const) {
     await expect(page.locator('[data-square=a7] .cb-piece')).toHaveCount(1);
     await returnFinal.click();
     await expect(page.locator('.review-badge')).toHaveCount(0);
-    await expect(guide.locator('.rg-scores strong')).toHaveText(['100%','0%']);
     const marker=guide.locator('circle').last();
     expect(Number(await marker.getAttribute('cy'))).toBeLessThan(40);
-    await guide.getByRole('button',{name:locale==='ar'?'النقلة الحرجة التالية':'Next critical move'}).click();
+    await start.click();
+    await guide.locator('.rg-tools button').first().click();
     await expect(guide.locator('.rg-coach')).toContainText('e5');
-    await expect(guide.locator('.rg-balance strong')).toHaveText('-0.20');
+    await expect(guide.locator('.rg-chip')).toHaveText('-0.20');
     const arrow=page.locator('#board .review-suggestion path');
     await expect(arrow).toHaveAttribute('transform','translate(450 150) rotate(90)');
     await page.locator('#flip').click();
     await expect(arrow).toHaveAttribute('transform','translate(350 650) rotate(-90)');
     await page.locator('#flip').click();
-    await guide.locator('.rg-coach summary').click();
     await expect(guide.locator('.rg-coach p')).toContainText('1.50');
     const audio=guide.locator('.rg-coach button');
     await audio.click();
@@ -180,7 +185,7 @@ for (const locale of ['en', 'ar'] as const) {
     await expect(page.locator('body')).not.toHaveAttribute('data-spoken');
     await audio.click();
     await page.evaluate(()=>window.dispatchEvent(new Event('voiceschanged')));
-    await expect(page.locator('body')).toHaveAttribute('data-spoken',new RegExp('^'+locale+'.*e5.*1\\.50'));
+    await expect(page.locator('body')).toHaveAttribute('data-spoken',new RegExp('^'+locale+'.*1\\.50.*e5'));
     // Another coach never leaves the previous one talking.
     await page.click('#open-settings');
     await page.click('#mentor-options button[value=omar]');
@@ -256,7 +261,7 @@ for (const locale of ['en', 'ar'] as const) {
     await expect(page.locator('#analysis-results .panel-row')).toHaveCount(0);
     await expect(page.locator('#puzzle-result')).toBeHidden();
     await expect(rows).toHaveCount(2);
-    await expect(page.locator('#game-review-summary')).toBeVisible();
+    await expect(guide.locator('.rs-table')).toBeVisible();
 
     expect(interceptedHttpRequests.length).toBe(httpCountBefore1);
     expect(outboundWsMessages.length).toBe(wsCountBefore1);
@@ -340,5 +345,112 @@ for (const locale of ['en', 'ar'] as const) {
     await expect(page.locator('#analysis-results .panel-row')).toHaveCount(3);
     expect(analysisFens).toEqual([START, FINAL, FINAL, FINAL]);
     expect(moveCommands).toEqual([]);
+  });
+}
+
+/** On a phone the board stays on top; the summary's first line must sit under it, not behind it. */
+const verdictUnderBoard = (page: Page) => expect.poll(() => page.evaluate(() => {
+  const verdict = document.querySelector('.rs-coach')!.getBoundingClientRect();
+  return verdict.top >= document.querySelector('#board')!.getBoundingClientRect().bottom - 1 && verdict.bottom <= innerHeight;
+})).toBe(true);
+
+test('a phone opens the review at its first line', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await openReview(page, 'ar');
+  await verdictUnderBoard(page);
+});
+
+for (const locale of ['en', 'ar'] as const) {
+  test(`the guided walk explains, shows and retries the key moments in ${locale}`, async ({ page }) => {
+    const ar = locale === 'ar';
+    const sent = await openReview(page, locale);
+    const guide = page.locator('#review-guide');
+    const button = (en: string, arabic: string) => guide.getByRole('button', { name: ar ? arabic : en, exact: true });
+    const sticks = () => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+
+    await expect(guide.locator('.rs-accuracy')).toContainText('71.5');
+    await expect(guide.locator('.rs-accuracy')).toContainText('64.0');
+    const before = sent.length;
+
+    // The first stop is the last book move; it names the opening.
+    await button('Start review', 'ابدأ المراجعة').click();
+    const next = button('Next key moment', 'التالي، النقلة المهمة الجاية');
+    await expect(next).toBeFocused();
+    await expect(guide.locator('.rg-coach')).toContainText('Bishop’s Opening (C23)');
+    await expect(guide.locator('.rg-walk')).toContainText('1 / 5');
+    await expect(guide.locator('.rg-actions').first()).toBeHidden();
+    await next.click();
+    await expect(guide.locator('.rg-head')).toContainText('Nf6');
+    await expect(guide.locator('.rg-coach p').first()).toHaveText(ar ? 'الخصم عنده مات إجباري بعد النقلة.' : 'The opponent now has forced mate.');
+    await expect(square(page, 'f6')).toHaveCount(1);
+
+    // Explain: step by step on the board, then back to the reviewed move.
+    await button('Explain', 'اشرح').click();
+    const step = guide.locator('.rg-line [aria-current=step]');
+    await expect(step).toHaveText('g6');
+    await expect(square(page, 'g6')).toHaveCount(1);
+    await expect(square(page, 'f6')).toHaveCount(0);
+    await expect(page.locator('#board')).toBeInViewport({ ratio: 0.9 });
+    await button('Next step', 'الخطوة التالية').click();
+    await expect(step).toHaveText('Qf3');
+    await expect(square(page, 'f3')).toHaveCount(1);
+    await button('Previous step', 'الخطوة السابقة').click();
+    await expect(step).toHaveText('g6');
+    await button('Done', 'تمام').click();
+    await expect(square(page, 'f6')).toHaveCount(1);
+    await expect(square(page, 'g6')).toHaveCount(0);
+    await expect(button('Explain', 'اشرح')).toBeFocused();
+
+    const best = button('Best', 'الأفضل');
+    await best.click();
+    await expect(best).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('[data-square=g6] .review-badge')).toHaveText('★');
+    await expect(guide.locator('.rg-chip')).toHaveText('+0.10');
+    await best.click();
+    await expect(page.locator('[data-square=f6] .review-badge')).toHaveText('??');
+
+    // Retry: a wrong move comes back, a hint helps, the best move is accepted.
+    await button('Retry', 'جرّب تاني').click();
+    const said = guide.locator('.rg-lab [role=status]');
+    await expect(page.locator('#status')).not.toContainText('g7g6');
+    await page.locator('[data-square=d7]').click();
+    await page.locator('[data-square=d6]').click();
+    await expect(said).toContainText(ar ? 'جرّب تاني' : 'Try again');
+    await expect(square(page, 'd7')).toHaveCount(1);
+    await button('Hint', 'تلميح').click();
+    await expect(page.locator('[data-square=g7]')).toHaveClass(/review-square/);
+    await button('Hint', 'تلميح').click();
+    await expect(page.locator('.review-suggestion')).toHaveCount(1);
+    await page.locator('[data-square=g7]').focus();
+    await page.keyboard.press('Enter');
+    await page.locator('[data-square=g6]').focus();
+    await page.keyboard.press('Enter');
+    await expect(said).toContainText(ar ? 'برافو' : 'Correct');
+    await expect(page.locator('[data-square=g6] .review-badge')).toHaveText('★');
+    await page.keyboard.press('Escape');
+    await expect(square(page, 'f6')).toHaveCount(1);
+
+    // A missed mate: its line has an idea to name.
+    await next.click();
+    await button('Explain', 'اشرح').click();
+    await expect(guide.locator('.rg-lab')).toContainText(ar ? 'كش مات' : 'checkmate');
+    await page.keyboard.press('Escape');
+
+    await page.setViewportSize({ width: 375, height: 812 });
+    expect(await sticks()).toBe(true);
+    await button('Retry', 'جرّب تاني').click();
+    await expect(page.locator('#board')).toBeInViewport({ ratio: 0.95 });
+    await expect(button('Hint', 'تلميح')).toBeInViewport();
+    expect(await sticks()).toBe(true);
+    await button('Leave', 'خروج').click();
+
+    await next.click();
+    await next.click();
+    await button('Summary', 'الملخص').click();
+    await expect(guide.locator('.rs-table')).toBeVisible();
+    await verdictUnderBoard(page);
+    await expect(page.locator('.review-badge')).toHaveCount(0);
+    expect(await sticks()).toBe(true);
+    expect(sent.slice(before)).toEqual([]);
   });
 }
