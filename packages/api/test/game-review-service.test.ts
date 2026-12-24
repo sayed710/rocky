@@ -643,8 +643,15 @@ test('a ratings read that never answers is given up on, reported, and leaves the
 
   answer([]);
   await new Promise(setImmediate);
+
+  // Two reviews that read together both stall; one answer does not clear the other.
+  const first = reviewWhite(stalled), second = reviewWhite(stalled);
+  await Promise.all([first, second]);
+  assert.equal(reads, 3, 'reading resumes once the database has answered');
+  answer([]);
+  await new Promise(setImmediate);
   await reviewWhite(stalled);
-  assert.equal(reads, 2, 'reading resumes once the database has answered');
+  assert.equal(reads, 3, 'one read is still out');
 });
 
 test('a checkpoint stored before accuracy existed resumes under today\'s policy and one rating', async () => {
