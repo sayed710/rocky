@@ -18,6 +18,7 @@ export function createGameReview(
   ratings: Pick<RatingsRepository, 'getMany'>,
   logger: Logger,
 ): GameReviewService | undefined {
+  const readRatings = boundedRead(ratings);
   const service = new GameReviewService({
     analysis,
     archive,
@@ -25,7 +26,7 @@ export function createGameReview(
     openingDatabase: new BundledOpeningDatabase(),
     playerRatings: async (game) => {
       try {
-        return await poolRatings(game, ratings);
+        return await poolRatings(game, readRatings);
       } catch (error) {
         logger.warn('game review ratings unavailable; reviewing without them', {
           gameId: game.gameId,
@@ -38,20 +39,35 @@ export function createGameReview(
   return VARIANTS.some((variant) => service.supportsVariant(variant)) ? service : undefined;
 }
 
+/**
+ * The ratings read with a time limit. A read given up on is not cancelled and keeps its connection,
+ * so no new one starts until the database has answered it.
+ */
+function boundedRead(ratings: Pick<RatingsRepository, 'getMany'>): RatingsRepository['getMany'] {
+  let stalled = false;
+  return async (requested) => {
+    if (stalled) throw new Error('an earlier ratings read is still stalled');
+    const read = ratings.getMany(requested);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        stalled = true;
+        const settled = (): void => { stalled = false; };
+        read.then(settled, settled);
+        reject(new Error('ratings read timed out'));
+      }, RATINGS_DEADLINE_MS);
+    });
+    return Promise.race([read, late]).finally(() => clearTimeout(timer));
+  };
+}
+
 /** Read both players' current ratings in the game's own pool; a missing row stays unknown. */
 async function poolRatings(
   game: FinishedGameForReview,
-  ratings: Pick<RatingsRepository, 'getMany'>,
+  readRatings: RatingsRepository['getMany'],
 ): Promise<GameReviewRatings> {
   const { white, black, variant, speed } = game;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error('ratings read timed out')), RATINGS_DEADLINE_MS);
-  });
-  // ponytail: the abandoned query is not cancelled, so it keeps its connection until the database
-  // answers, like any other read on this pool. Give the pool a statement timeout if that matters.
-  const read = ratings.getMany([white, black].map((userId) => ({ userId, variant, speed })));
-  const rows = await Promise.race([read, late]).finally(() => clearTimeout(timer));
+  const rows = await readRatings([white, black].map((userId) => ({ userId, variant, speed })));
   const ratingOf = (userId: string): number | null => rows.find((row) => row.userId === userId)?.rating ?? null;
   return { white: ratingOf(white), black: ratingOf(black) };
 }
