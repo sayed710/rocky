@@ -161,6 +161,23 @@ moves never played in that order. There is no partial answer to give.
   16-entry table.
 - Transposed move orders are not identified. This is stated, tested, and left alone.
 
+## Amendment, 2026-12-23: a full list of names
+
+The 16 authored entries are replaced by the 3,865 lines of
+[lichess-org/chess-openings](https://github.com/lichess-org/chess-openings) (CC0 1.0), generated into
+`packages/ai-features/src/opening-lines.ts` by `scripts/build-opening-lines.mjs`. The `OpeningDatabase`
+port, the endpoint and its refusals are unchanged. What does change:
+
+- The authored statistics are gone from the source as well as from the wire. The list has none.
+- The deepest line is 36 plies, still under the ceiling of 60.
+- Every legal first move has a name, so `found: false` now means only that no move was made.
+- Continuations are the book replies with the most named lines behind them, at most six. A reply
+  without a name of its own carries a null `eco` and `name`. Past the identified line there are none:
+  its replies belong to an earlier position and could be illegal in this one.
+- Matching is still by move order. A transposed game is now named after the order it was played in
+  (`1.Nf3 Nc6 2.e4 e5 3.Bb5` is a Zukertort line) instead of not being named.
+- The "book" moves of a finished-game review come from the same list, so more of them are marked.
+
 ## Out of scope, and staying so
 
 Opening statistics; a real corpus or master-game database; engine evaluation of the current

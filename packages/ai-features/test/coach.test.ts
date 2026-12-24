@@ -187,7 +187,7 @@ describe('Coach (hermetic)', () => {
 
     assert.ok(result.opening, 'OpeningExplorer should identify the opening');
     assert.equal(result.opening!.eco, 'C60');
-    assert.equal(result.opening!.name, 'Ruy Lopez (Spanish Opening)');
+    assert.equal(result.opening!.name, 'Ruy Lopez');
     assert.ok(result.featuresFired.includes('openingExplorer'));
   });
 

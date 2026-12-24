@@ -4,10 +4,9 @@
  * An `OpeningDatabase` maps move sequences (UCI) to opening metadata
  * (ECO code, name, main continuations, and optional aggregate stats).
  *
- * The default implementation (`BundledOpeningDatabase`) ships a small,
- * curated, original dataset covering common openings.  A larger or
- * live adapter can implement the same port later without touching the
- * `OpeningExplorer` feature.
+ * The default implementation (`BundledOpeningDatabase`) ships the CC0
+ * `lichess-org/chess-openings` names.  A live adapter can implement the
+ * same port later without touching the `OpeningExplorer` feature.
  */
 
 import type { MoveUci } from './types.js';
@@ -93,7 +92,7 @@ export type OpeningLookupResult =
  * matches.
  *
  * Implementations:
- * - `BundledOpeningDatabase` — small curated original dataset (default).
+ * - `BundledOpeningDatabase` — the bundled CC0 opening names (default).
  * - Future: live adapter backed by an external API (M14-era).
  * - Tests: `FakeOpeningDatabase` or the bundled one.
  */

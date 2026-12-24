@@ -108,10 +108,11 @@ export class OpeningExplorer {
     const entry = found ? lookup.entry : null;
     const eco = entry?.eco ?? null;
     const name = entry?.name ?? null;
-    const continuations = entry?.continuations ?? [];
     const stats = entry?.stats ?? null;
     const matchedMoves = found ? lookup.matchedMoves : 0;
     const outOfBook = found ? lookup.outOfBook : false;
+    // The entry's replies answer the position where its line ends. Past that they may be illegal.
+    const continuations = entry && !outOfBook ? entry.continuations : [];
 
     // 4. Optionally enrich with the engine.
     let engineEval: Evaluation | null = null;

@@ -36,7 +36,7 @@ if (process.env['GAMBIT_LIVE_PROVIDER'] === 'openai') describe('OpeningExplorer 
     // DB fields must be correct regardless of LLM.
     assert.equal(result.found, true);
     assert.equal(result.eco, 'B90');
-    assert.equal(result.name, 'Sicilian Defense, Najdorf Variation');
+    assert.equal(result.name, 'Sicilian Defense: Najdorf Variation');
 
     // LLM fields should be populated by the real provider.
     assert.ok(result.narrative);

@@ -16,7 +16,7 @@ import type {
   PlayRequest,
   PlayResult,
 } from '@chess-platform/engine';
-import { BundledEndgameDatabase, MistakePredictor, MoveExplainer } from '@chess-platform/ai-features';
+import { BundledEndgameDatabase, BundledOpeningDatabase, MistakePredictor, MoveExplainer } from '@chess-platform/ai-features';
 import { AiOrchestrator, FakeProvider } from '@chess-platform/ai-orchestrator';
 import { HttpError } from '../src/http/errors.js';
 import { AnalysisService } from '../src/analysis/service.js';
@@ -434,7 +434,13 @@ test('a quiet position with nothing requested is a 200 with reasons, not an erro
 
 test('a move sequence that left book is not_applicable rather than a present empty result', async () => {
   const provider = new RecordingProvider();
-  const service = new CoachService({ analysis: analysisOver(provider), features: features() });
+  // The bundled book names every first move, so only a smaller book can fail to match.
+  const french = { eco: 'C00', name: 'French Defense', moves: ['e2e4', 'e7e6'], continuations: [] };
+  const openingExploration = new OpeningExplorationService({ database: new BundledOpeningDatabase([french]) });
+  const service = new CoachService({
+    analysis: analysisOver(provider),
+    features: (analysis) => ({ ...features()(analysis), openingExploration }),
+  });
 
   const outcome = await service.coach({
     fen: QUIET_FEN,
