@@ -1,8 +1,10 @@
 -- Migration 0072: Seed the numbered Stockfish and Leela opponents (ADR-0177)
 
--- `users.handle` is UNIQUE. If a person already holds one of these names the insert stops and
--- Postgres names the handle; rename that account and run the migrations again. The check that 0021
--- did first needs a DO block, which `check:variant-parity` does not allow in a new migration.
+-- `users.id` and `users.handle` are both unique, and nothing here skips a conflict: if an account
+-- already holds one of these ids or names the insert stops and Postgres names it. Move that account
+-- and run the migrations again. Skipping an occupied id would let its owner play as an engine. The
+-- check that 0021 did first needs a DO block, which `check:variant-parity` does not allow in a new
+-- migration.
 INSERT INTO users (id, handle, flags) VALUES
   ('00000000-0000-7000-8000-000000000011', 'gambit-stockfish-1', '{"bot": true}'::jsonb),
   ('00000000-0000-7000-8000-000000000012', 'gambit-stockfish-2', '{"bot": true}'::jsonb),
@@ -19,5 +21,4 @@ INSERT INTO users (id, handle, flags) VALUES
   ('00000000-0000-7000-8000-000000000025', 'gambit-leela-5', '{"bot": true}'::jsonb),
   ('00000000-0000-7000-8000-000000000026', 'gambit-leela-6', '{"bot": true}'::jsonb),
   ('00000000-0000-7000-8000-000000000027', 'gambit-leela-7', '{"bot": true}'::jsonb),
-  ('00000000-0000-7000-8000-000000000028', 'gambit-leela-8', '{"bot": true}'::jsonb)
-ON CONFLICT (id) DO NOTHING;
+  ('00000000-0000-7000-8000-000000000028', 'gambit-leela-8', '{"bot": true}'::jsonb);

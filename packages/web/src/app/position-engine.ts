@@ -55,6 +55,8 @@ export function positionEngine(
       void run();
     } catch (error) {
       running = false;
+      // The player moved on while this one ran, and the look they asked for found the engine busy.
+      if (asked !== lines || !wanted.some((one) => key(one) === key(question))) { void run(); return; }
       const failure = classifyFailure(error);
       if (failure !== 'rate-limited') { report(failure); return; }
       report('waiting');

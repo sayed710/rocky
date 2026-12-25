@@ -29,9 +29,9 @@ Leela Chess Zero in both places, and for the eight numbered levels they know fro
 7. A pool serves what was asked of it while its only worker was starting, and tries a failed start
    again. With one worker that starts early, as Leela's does, such a request used to wait forever.
 8. `POST /v1/games/bot` takes an optional `against`, a second engine in the player's place. Such a
-   game plays on by itself, so its moves wait behind those a person is waiting for, take at least
-   0.9 seconds each where the clock allows it, and starting one is rate limited. A level cannot play
-   itself, because a move is matched to its side by the account that made it.
+   game plays on by itself once someone opens it, so its moves wait behind those a person is waiting
+   for, take at least 0.9 seconds each where the clock allows it, and starting one is rate limited. A
+   level cannot play itself, because a move is matched to its side by the account that made it.
 9. A finished game between two engines may be reviewed by anyone signed in, both sides at once, and
    its `playerColor` is `null`. ADR-0136 keeps every other review to the players of the game: there it
    protects a person's own mistakes, and here there is no such person.
@@ -43,5 +43,9 @@ Leela Chess Zero in both places, and for the eight numbered levels they know fro
   the watchdog stops it, about a minute later.
 - `LC0_PATH` set for the API alone lets a player start a game that Leela never moves in. Set it for
   both.
+- The gateway takes up a game between two engines as it does any other against the computer: when
+  someone opens it. The client opens the game it has just made. One that nobody opens makes no move
+  and spends no engine time, and starts from its first move for whoever comes later. After the first
+  move the flag expiry of ADR-0149 ends a game with a clock even if the gateway stopped in the middle of it.
 - A game between two engines is not in the history of the person who started it; its link is.
 - The levels are ordered by games between them, not matched to a rating.

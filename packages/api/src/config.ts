@@ -492,6 +492,7 @@ const WRITE_RATE_LIMITS = {
   friendRequestRepeat: ['perPair'],
   playerReport: ['perUser', 'perUserDaily', 'perIp'],
   playerReportRepeat: ['perPair'],
+  engineGame: USER_AND_IP,
 } as const;
 
 /** Fail startup on missing or unusable write budgets, including untyped runtime input. */

@@ -152,6 +152,34 @@ test('a busy server is asked again later, and a refusal stops the queue', async 
   engine.dispose();
 });
 
+test('a search that fails after the player moved on makes way for the new question', async () => {
+  const asked: string[] = [];
+  let fail = (_error: unknown): void => {};
+  const { engine, elapse } = queue((body) => {
+    asked.push(`${body.engine ?? 'usual'} ${body.multiPv}`);
+    return asked.length % 2 === 1 ? new Promise((_, reject) => { fail = reject; }) : Promise.resolve(answer(body.fen, line('e2e4', cp(1))));
+  });
+  const usual = { fen: START, variant: 'standard' }, leela = { ...usual, engine: 'leela' as const };
+  engine.want([usual], 1);
+  await elapse();
+  engine.want([leela], 1);
+  await elapse();
+  assert.deepEqual(asked, ['usual 1'], 'one search at a time');
+  fail({ status: 503 });
+  await elapse();
+  assert.deepEqual(asked, ['usual 1', 'leela 1']);
+  assert.equal(engine.state, 'idle');
+
+  engine.want([usual], 1);
+  await elapse();
+  engine.want([usual], 3);
+  await elapse();
+  fail({ status: 503 });
+  await elapse();
+  assert.deepEqual(asked.slice(2), ['usual 1', 'usual 3'], 'more lines is a new question too');
+  engine.dispose();
+});
+
 test('an easier computer may pick a weaker move, never a losing one over a mate', () => {
   const lines = [line('a', cp(100)), line('b', cp(60)), line('c', cp(-150)), line('d', cp(-900))];
   const last = () => 0.999;
