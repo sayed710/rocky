@@ -31,6 +31,8 @@ const AS_GOOD = 0.05;
 const CHECK_MS = 400;
 const UNITS = [['day', 86_400_000], ['hour', 3_600_000], ['minute', 60_000]] as const;
 
+const NOTHING: MistakeSet = { cards: [], due: 0, learning: 0, memorised: 0, nextAt: null };
+
 type State = 'signed-out' | 'loading' | 'failed' | 'asking' | 'checking' | 'solved' | 'empty' | 'rest';
 
 /** "in 10 minutes", "in 3 days". */
@@ -44,7 +46,7 @@ export function inTime(at: string, locale: string, now = Date.now()): string {
 export function mountMistakesPage({ doc, root: page, client, i18n, restored, session }: MistakesPageOptions) {
   const sounds = moveAudio(doc.defaultView!);
   let state: State = 'loading';
-  let set: MistakeSet = { cards: [], due: 0, learning: 0, memorised: 0, nextAt: null };
+  let set = NOTHING;
   let card: MistakeCard | null = null;
   let steps: readonly LineStep[] = [];
   /** The move that solved it, which need not be the engine's. */
@@ -69,19 +71,29 @@ export function mountMistakesPage({ doc, root: page, client, i18n, restored, ses
 
   async function load(): Promise<void> {
     const user = session()?.userId ?? null;
+    const changed = user !== owner;
     owner = user;
     started = true;
     card = null;
+    message = '';
     state = user ? 'loading' : 'signed-out';
-    draw();
+    if (changed) {
+      // Nothing of the player before stays, neither the totals nor the position on the board.
+      set = NOTHING;
+      tearDown();
+      build();
+    } else draw();
     if (!user) return;
     try {
       const got = await client.mistakes.due();
       if (disposed || owner !== user) return;
       set = got;
       ask(0);
-    } catch {
+    } catch (error) {
       if (disposed || owner !== user) return;
+      if (classifyFailure(error) === 'active-game') {
+        message = t('They hold the engine’s answers, so they wait until your live game is over.', 'فيها إجابات المحرك، لذا تنتظر حتى تنتهي مباراتك الجارية.');
+      }
       state = 'failed';
       draw();
     }
@@ -303,7 +315,7 @@ export function mountMistakesPage({ doc, root: page, client, i18n, restored, ses
       switch (state) {
         case 'signed-out': return t('Sign in, and every game you review leaves its mistakes here to practise.', 'سجّل الدخول، وكل مباراة تراجعها ستترك أخطاءها هنا لتتدرّب عليها.');
         case 'loading': return t('Loading…', 'جارٍ التحميل…');
-        case 'failed': return t('Your mistakes did not load.', 'تعذّر تحميل أخطائك.');
+        case 'failed': return message || t('Your mistakes did not load.', 'تعذّر تحميل أخطائك.');
         case 'empty': return t('Review a game and its mistakes wait here. Each one comes back after a day, three days, a week and three weeks, until you know it.',
           'راجع مباراة وستجد أخطاءها هنا. يعود كل خطأ بعد يوم، ثم 3 أيام، ثم أسبوع، ثم 3 أسابيع، حتى تحفظه.');
         case 'rest': return set.nextAt ? t(`Nothing left for now. The next one comes back ${inTime(set.nextAt, 'en')}.`, `لا شيء الآن. يعود الخطأ التالي ${inTime(set.nextAt, 'ar')}.`)

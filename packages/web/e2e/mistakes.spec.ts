@@ -18,8 +18,8 @@ const GRAB = {
 };
 const DONE = { cards: [], due: 0, learning: 2, memorised: 1, nextAt: new Date(Date.now() + 86_400_000).toISOString() };
 
-async function open(page: Page, cards: readonly object[], options: { signedIn?: boolean; good?: readonly string[] } = {}): Promise<string[]> {
-  const { signedIn = true, good = [] } = options;
+async function open(page: Page, cards: readonly object[], options: { signedIn?: boolean; good?: readonly string[]; live?: boolean } = {}): Promise<string[]> {
+  const { signedIn = true, good = [], live } = options;
   const said: string[] = [];
   let asked = 0;
   await page.route('**/v1/**', async (route) => {
@@ -29,6 +29,7 @@ async function open(page: Page, cards: readonly object[], options: { signedIn?: 
       if (!signedIn) { await route.fulfill({ status: 401, json: {} }); return; }
       body = SESSION;
     } else if (pathname === '/v1/me/mistakes') {
+      if (live) { await route.fulfill({ status: 409, json: { error: { code: 'conflict', message: 'no', details: { reason: 'active_human_game' } } } }); return; }
       body = asked++ === 0 ? { cards, due: cards.length, learning: cards.length, memorised: 0, nextAt: null } : DONE;
     } else if (pathname.startsWith('/v1/me/mistakes/')) {
       const [id, action] = pathname.split('/').slice(4);
@@ -156,4 +157,19 @@ test('without an account the page says what it is for and leads to the sign-in c
 test('somebody with no mistakes yet is told where they come from', async ({ page }) => {
   await open(page, []);
   await expect(said(page)).toContainText('No mistakes yet');
+});
+
+test('signing out takes the position and the totals away', async ({ page }) => {
+  await open(page, [GRAB]);
+  await expect(board(page).locator('[data-square=c4] .cb-piece')).toBeVisible();
+  await page.locator('#auth-logout').click();
+  await expect(page.locator('.learn-said')).toContainText('Sign in');
+  await expect(board(page).locator('[data-square=c4] .cb-piece')).toHaveCount(0);
+  await expect(page.locator('.learn-counts')).toBeHidden();
+});
+
+test('during a live game the page says why it waits', async ({ page }) => {
+  await open(page, [GRAB], { live: true });
+  await expect(page.locator('.learn-said')).toContainText('until your live game is over');
+  await expect(button(page, 'Try again')).toBeVisible();
 });

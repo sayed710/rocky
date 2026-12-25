@@ -3819,6 +3819,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Unavailable during an active human game: the cards hold engine moves",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [

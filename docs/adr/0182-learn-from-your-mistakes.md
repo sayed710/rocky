@@ -19,7 +19,9 @@ into practice, and a position from one's own game is the puzzle a player learns 
    memorised. A wrong try, a hint or showing the move brings it back after 10 minutes from the start.
 4. A position a player already has a card for is not added again, so reviewing a game twice changes nothing.
    One the player asked to be rid of does not come back either.
-5. If the cards cannot be saved, the review is still returned and the failure is logged.
+5. The cards hold the engine's answers, so like the analysis board they are not given out during a live game against
+   a person.
+6. If the cards cannot be saved, the review is still returned and the failure is logged.
 
 ## Consequences
 
