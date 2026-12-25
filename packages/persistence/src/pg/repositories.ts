@@ -54,6 +54,7 @@ import type {
 import { SEEK_TTL_MS, SPEEDS } from '../repositories';
 import { CURRENT_EVENT_VERSION } from '../event-store.js';
 import { inheritDailyWindow, lockGameCreationPlayers, retryPlayerLockContention } from './event-store.js';
+import { assertArenaMutation } from '../arena-mutation';
 import { AdjudicationConflictError, ArenaFormatMismatchError, DuplicateUserError, VersionConflictError } from '../errors';
 
 const SEEK_TTL_INTERVAL = `${Math.floor(SEEK_TTL_MS / 1000)} seconds`;
@@ -1107,12 +1108,7 @@ export class PgTournamentsRepository implements TournamentsRepository {
       const time = await client.query<{ ms: string | null }>('SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS ms');
       const nowMs = this.arenaTime(time.rows[0]?.ms);
       const snapshot = apply(structuredClone(before), nowMs);
-      if (snapshot.config.id !== id) throw new Error('Arena identity changed during mutation');
-      if (!isDeepStrictEqual(snapshot.config, before.config)) throw new Error('Arena configuration is immutable');
-      if (before.state === 'registration' && snapshot.state === 'running' && snapshot.startedAtMs !== nowMs) {
-        throw new Error('Arena start must use database time');
-      }
-      if (before.startedAtMs !== undefined && snapshot.startedAtMs !== before.startedAtMs) throw new Error('Arena start instant is immutable');
+      assertArenaMutation(before, snapshot, nowMs);
       if (!isDeepStrictEqual(snapshot, before)) {
         signal?.throwIfAborted();
         const newPairing = snapshot.pairingSequence > before.pairingSequence;

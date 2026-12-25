@@ -40,7 +40,7 @@ import type {
   LoginStepUpCheck,
   IdentityTokensRepository,
 } from '@chess-platform/persistence';
-import { ArenaFormatMismatchError, DuplicateUserError, VersionConflictError, SEEK_TTL_MS, SPEEDS } from '@chess-platform/persistence';
+import { ArenaFormatMismatchError, assertArenaMutation, DuplicateUserError, VersionConflictError, SEEK_TTL_MS, SPEEDS } from '@chess-platform/persistence';
 
 import { InMemoryLearningRepository } from '@chess-platform/learning';
 import type { AuditEntry, AuditRepository } from './ports/audit';
@@ -801,8 +801,10 @@ export class InMemoryTournamentsRepository implements TournamentsRepository {
     if (!stored) return null;
     if (stored.snap.config.format !== 'arena') throw new ArenaFormatMismatchError();
     // No await between read, synchronous decision and write: one atomic simulation step.
-    const snapshot = apply(structuredClone(stored.snap) as import('@chess-platform/tournament').ArenaSnapshot,
-      (this.arenaClock ?? simulationClock ?? (() => Date.now()))());
+    const before = stored.snap as import('@chess-platform/tournament').ArenaSnapshot;
+    const nowMs = (this.arenaClock ?? simulationClock ?? (() => Date.now()))();
+    const snapshot = apply(structuredClone(before), nowMs);
+    assertArenaMutation(before, snapshot, nowMs);
     if (JSON.stringify(snapshot) !== JSON.stringify(stored.snap)) {
       this.byId.set(id, { snap: structuredClone(snapshot), version: stored.version + 1 });
       this.projectMembership(snapshot);

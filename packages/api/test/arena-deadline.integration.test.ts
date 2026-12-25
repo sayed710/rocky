@@ -369,6 +369,21 @@ test('row lock wait crosses deadline; time is read after acquisition and stale s
   } finally { await lock.query('ROLLBACK'); lock.release(); }
 }));
 
+test('an arena with a fixed end starts late, runs only until then, and keeps every other setting', { skip }, async () => fixture(async r => {
+  await create(r.a, 'arena', 0);
+  await r.at(1_060);
+  const started = (await r.a.startUntil('arena', 1_100)).toSnapshot();
+  assert.equal(started.state, 'running');
+  assert.equal(started.startedAtMs! + started.config.durationMs, 1_100);
+  assert.equal((await r.ra.mutateArena('arena', snapshot => snapshot))!.config.durationMs, 40);
+  await assert.rejects(r.ra.mutateArena('arena', snapshot =>
+    ({ ...snapshot, config: { ...snapshot.config, durationMs: 500 } })), /configuration is immutable/);
+  assert.deepEqual(await r.ra.listArenaWorkAfter(null, 50), ['arena']);
+  await r.at(1_100);
+  await new ArenaDeadlineWorker(r.rb, r.b).runPass();
+  assert.equal((await r.b.load('arena')).getState(), 'finished');
+}));
+
 test('rollback before commit preserves due work for restarted worker', { skip }, async () => fixture(async r => {
   await create(r.a, 'arena', 0); await r.a.start('arena');
   const before = (await r.ra.findById('arena'))!;
