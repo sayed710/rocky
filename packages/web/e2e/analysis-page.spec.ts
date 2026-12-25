@@ -64,6 +64,9 @@ test('moves, side lines, the engine and the keys all follow the board', async ({
     const depth = page.locator('.lab-depth');
     await expect(depth).toContainText('Depth');
     expect(await depth.evaluate((e) => e.scrollWidth <= e.clientWidth), `depth fits at ${width}px`).toBe(true);
+    const box = (await depth.boundingBox())!, choices = (await page.locator('.lab-engine-head select').boundingBox())!;
+    expect(box.width, `depth has room at ${width}px`).toBeGreaterThanOrEqual(72);
+    expect(box.x + box.width <= choices.x || box.y + box.height <= choices.y, `depth is clear of the choices at ${width}px`).toBe(true);
   }
   await page.setViewportSize(wide);
   await play(page, 'e2', 'e4');
