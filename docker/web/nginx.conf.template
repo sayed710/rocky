@@ -107,7 +107,7 @@ server {
     # Completed-game analysis has a 120s server-side work budget. Keep the
     # standard proxy timeout for other requests and inherit all API headers.
     location /v1/ {
-        location ~ ^/v1/games/[^/]+/review/?$ {
+        location ~ ^/v1/(games/[^/]+|analysis)/review/?$ {
             proxy_pass http://${API_UPSTREAM};
             proxy_read_timeout 130s;
         }

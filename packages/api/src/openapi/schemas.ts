@@ -13,6 +13,7 @@ import { MAX_EXPLORED_PLIES } from '../openings/opening-exploration-service';
 import { MAX_COACH_PLIES } from '../coach/coach-service';
 import { MAX_STUDY_PARTNER_TURNS } from '../study-partner/service';
 import { GAME_REVIEW_CLASSIFICATIONS } from '../game-review/classification';
+import { MAX_OUTSIDE_PLIES } from '../game-review/outside-game';
 import type { ComponentSchemas, JsonSchema } from './types';
 import { nullable } from './types';
 
@@ -1884,6 +1885,21 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
       movetimeMs: { type: 'integer', minimum: 1, maximum: DEFAULT_ANALYSIS_LIMITS.maxTimeMs },
       multiPv: { type: 'integer', minimum: 1, maximum: DEFAULT_ANALYSIS_LIMITS.maxMultiPv },
       engine: { type: 'string', enum: ['stockfish', 'leela'], description: "Which engine to ask. Defaults to 'stockfish'." },
+    },
+    additionalProperties: false,
+  },
+
+  OutsideGameReviewRequest: {
+    type: 'object',
+    required: ['variant', 'moves', 'result'],
+    properties: {
+      variant: { type: 'string', enum: [...VARIANTS] },
+      fen: { type: 'string', minLength: 1, maxLength: 200, description: 'Where the game began, when that is not the usual start.' },
+      moves: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: MAX_OUTSIDE_PLIES, description: 'Every move in UCI, in order.' },
+      result: { type: 'string', enum: [...RESULT_STRINGS] },
+      playerColor: { type: 'string', enum: ['white', 'black'], description: "The side the reader played. Leave it out for somebody else's game." },
+      whiteRating: { type: 'integer', minimum: 100, maximum: 4000 },
+      blackRating: { type: 'integer', minimum: 100, maximum: 4000 },
     },
     additionalProperties: false,
   },

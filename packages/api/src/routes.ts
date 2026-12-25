@@ -1,4 +1,5 @@
 import { ReviewBatches } from './game-review/batches.js';
+import { MAX_OUTSIDE_PLIES, outsideGameForReview } from './game-review/outside-game.js';
 /**
  * @packageDocumentation
  * The route table. Each route couples its OpenAPI contract, its auth policy, and
@@ -2439,6 +2440,60 @@ export function buildRouter(deps: RouteDeps): Router {
   );
 
   // --- Puzzle Generation ---------------------------------------------------
+  router.post(
+    '/v1/analysis/review',
+    doc({
+      summary: 'Review a finished game that was played somewhere else',
+      description: 'The game is not stored. Send the same body with each batch cursor until the answer is HTTP 200.',
+      tags: ['analysis'],
+      security: 'bearer',
+      params: [{ name: 'batch', in: 'query', required: false, description: 'Use start, then the returned next value until HTTP 200', schema: { type: 'string' } }],
+      requestSchema: 'OutsideGameReviewRequest',
+      responses: {
+        202: ['GameReviewProgress', 'Continue the review with the returned batch cursor'],
+        200: ['GameReviewResponse', 'The review of both players\' moves'],
+        401: ['Error', 'Authentication required'],
+        409: ['Error', 'Invalid or expired review cursor, or the caller is participating in an active human game'],
+        422: ['Error', 'Invalid position, illegal or missing moves, or an unsupported variant'],
+        429: ['Error', 'Rate limit exceeded'],
+        503: ['Error', 'Game review is not configured, cancelled, or the engine is unavailable'],
+      },
+    }),
+    PLAYER,
+    // Unlike a game from the archive, nothing proves that this one is over: the guard keeps it from
+    // being the caller's own live game.
+    withAssistanceGuard(async (ctx, identity) => {
+      const service = deps.gameReview;
+      if (!service) throw HttpError.unavailable('game review is not configured');
+      const body = strictObject(ctx.body, ['variant', 'fen', 'moves', 'result', 'playerColor', 'whiteRating', 'blackRating']);
+      const moves = body['moves'];
+      if (!isStringArray(moves) || moves.length === 0 || moves.length > MAX_OUTSIDE_PLIES) {
+        throw HttpError.validation('"moves" is required', { moves: `must hold 1 to ${MAX_OUTSIDE_PLIES} moves` });
+      }
+      const fen = optString(body, 'fen', { min: 1, max: 200, trim: true });
+      const color = optString(body, 'playerColor', { min: 1, max: 5 });
+      const rating = (side: 'whiteRating' | 'blackRating'): number | null => optInt(body, side, { min: 100, max: 4000 }) ?? null;
+      const outside = {
+        variant: parseVariant(reqString(body, 'variant')),
+        ...(fen === undefined ? {} : { fen }),
+        moves,
+        result: oneOf(reqString(body, 'result'), ['1-0', '0-1', '1/2-1/2'] as const, 'result'),
+        playerColor: color === undefined ? null : oneOf(color, ['white', 'black'] as const, 'playerColor'),
+        ratings: { white: rating('whiteRating'), black: rating('blackRating') },
+      };
+      const charge = (): Promise<void> => admit([
+        { key: `game-review:user:${identity.userId}`, limit: config.rateLimit.gameReview.perUser },
+        { key: `game-review:ip:${ctx.ip ?? 'unknown'}`, limit: config.rateLimit.gameReview.perIp },
+      ]);
+      const { gameId } = outsideGameForReview(outside);
+      const input = { gameId, outside, both: true, userId: identity.userId, signal: ctx.signal };
+      const cursor = ctx.query.get('batch');
+      const outcome = cursor === null ? await service.review(input, charge)
+        : await reviewBatches.run(service, input, cursor, charge, () => ids.next());
+      return 'next' in outcome ? json(202, outcome) : json(200, gameReviewView(outcome));
+    }),
+  );
+
   router.post(
     '/v1/analysis/puzzle',
     doc({
