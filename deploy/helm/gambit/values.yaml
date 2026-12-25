@@ -140,6 +140,8 @@ gateway:
   tournamentReporter:
     enabled: true
     scanIntervalMs: 30000
+    # ADR-0180: the reporter also opens one arena a day (UTC). Must be a boolean.
+    dailyArena: true
   # ADR-0080: the engine bot that makes Play vs Computer moves. On by default, as in Compose:
   # without it the lobby still offers the mode and the bot never moves. Safe on every replica —
   # only the replica that owns a game (ADR-0010) asks the engine for its move, and a move is

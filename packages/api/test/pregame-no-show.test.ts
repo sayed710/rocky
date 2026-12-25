@@ -164,6 +164,34 @@ describe('pregame no-show in tournaments', () => {
     assert.equal(Object.keys(snapshot.activeGames).length, 1);
     r.reporter.stop();
   });
+
+  for (const [came, absent] of [[['w'], ['black']], [[], ['white', 'black']]] as const) {
+    it(`a game that ended before its arena knew of it still withdraws whoever did not come (${absent.join(' and ')})`, async () => {
+      const r = rig();
+      const id = 'unlinked-arena';
+      const real = new DurableGameLauncher(r.events, { now: () => 1_000 }, { seekMs: 20_000, tournamentMs: 300_000 });
+      let launched = '';
+      let crash = true;
+      // The process stops after the game is stored and before the arena links it.
+      const arenas = new ArenaService(r.repo, { launch: async (input, signal) => {
+        const result = await real.launch(input, signal);
+        launched = result.gameId;
+        if (crash) throw new Error('stopped');
+        return result;
+      } }, () => 1_000);
+      await arenas.create({ id, name: id, variant: 'standard', timeControl: TC, durationMs: 3_600_000 });
+      for (const player of ['p1', 'p2']) await arenas.register(id, player);
+      await arenas.start(id);
+      const created = (await r.events.load(launched))[0]!.event;
+      assert.ok(created.type === 'GameCreated');
+      assert.equal(created.noShowAfterMs, 20_000, 'an arena waits as long as a seek is set to');
+      await noShow(r, launched, came);
+      crash = false;
+      const snapshot = (await arenas.reconcile(id)).toSnapshot();
+      assert.deepEqual([...snapshot.withdrawn].sort(), absent.map((color) => created.players[color]).sort());
+      assert.deepEqual(snapshot.activeGames, {});
+    });
+  }
 });
 
 describe('pregame lifecycle by creation path', () => {

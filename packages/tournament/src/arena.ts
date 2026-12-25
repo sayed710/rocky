@@ -80,7 +80,11 @@ export class ArenaTournament {
 
   private readonly gameLinks = new Map<string, string>(); // pairingId -> gameId
 
-  constructor(public readonly config: ArenaConfig) {}
+  constructor(private settings: ArenaConfig) {}
+
+  get config(): ArenaConfig {
+    return this.settings;
+  }
 
   getState(): ArenaState {
     return this.state;
@@ -122,12 +126,14 @@ export class ArenaTournament {
     this.withdrawn.add(playerId);
   }
 
-  start(nowMs: number): void {
+  /** `durationMs` replaces the planned length, for an arena whose end is fixed and whose start came late. */
+  start(nowMs: number, durationMs = this.config.durationMs): void {
     if (this.state !== 'registration') return;
-    if (!Number.isSafeInteger(nowMs) || nowMs < 0 || !Number.isSafeInteger(this.config.durationMs)
-      || this.config.durationMs <= 0 || !Number.isSafeInteger(nowMs + this.config.durationMs)) {
+    if (!Number.isSafeInteger(nowMs) || nowMs < 0 || !Number.isSafeInteger(durationMs)
+      || durationMs <= 0 || !Number.isSafeInteger(nowMs + durationMs)) {
       throw new Error('Invalid Arena start/deadline milliseconds');
     }
+    this.settings = { ...this.settings, durationMs };
     this.state = 'running';
     this.startedAtMs = nowMs;
   }

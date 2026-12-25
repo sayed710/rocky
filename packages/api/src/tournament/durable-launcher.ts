@@ -5,7 +5,7 @@ import { Game, type GameEndedEvent, type GameEvent, type TimeControl } from '@ch
 import type { EventStore } from '@chess-platform/persistence';
 import { ConcurrencyError, projectGameStream } from '@chess-platform/persistence';
 import type { Clock } from '../ports/clock';
-import { DEFAULT_NO_SHOW_DEADLINES } from '../config';
+import { DEFAULT_NO_SHOW_DEADLINES, type NoShowDeadlines } from '../config';
 import type { GameLauncher, LaunchInput, LaunchResult } from './launcher';
 import { tournamentOutcome } from './reporter';
 
@@ -18,8 +18,8 @@ export class DurableGameLauncher implements GameLauncher {
   constructor(
     private readonly events: EventStore,
     private readonly clock: Clock,
-    /** The tournament no-show deadline recorded on every game this launches (ADR-0148). */
-    private readonly noShowAfterMs: number = DEFAULT_NO_SHOW_DEADLINES.tournamentMs,
+    /** The no-show deadline recorded on every game this launches (ADR-0148). */
+    private readonly noShow: NoShowDeadlines = DEFAULT_NO_SHOW_DEADLINES,
     private readonly inheritVacations=false,
   ) {}
 
@@ -133,7 +133,7 @@ export class DurableGameLauncher implements GameLauncher {
       ...((input.timeControl as TimeControl).kind==='daily'?{}:{
         source:'tournament' as const,
         // An arena deals the next game at once, so nobody waits five minutes there for an empty chair.
-        noShowAfterMs:input.committedArenaPairing?Math.min(this.noShowAfterMs,DEFAULT_NO_SHOW_DEADLINES.seekMs):this.noShowAfterMs
+        noShowAfterMs:input.committedArenaPairing?Math.min(this.noShow.tournamentMs,this.noShow.seekMs):this.noShow.tournamentMs
       }),
       ...(variant === 'chess960' ? { chess960StartId: launchChess960StartId(input) } : {}),
     });
@@ -182,7 +182,7 @@ export class DurableGameLauncher implements GameLauncher {
     if (ending && input.committedArenaPairing && !input.arenaLaunchNamespace) {
       throw new Error('Ambiguous ended legacy Arena launch; operator repair required');
     }
-    if (ending?.type === 'GameEnded') return { gameId, terminalOutcome: tournamentOutcome(ending) };
+    if (ending?.type === 'GameEnded') return { gameId, terminalOutcome: tournamentOutcome(ending), noShow: ending.termination === 'no_show' };
     return { gameId };
   }
 }

@@ -254,6 +254,14 @@ describe('Tournament API', () => {
     assert.equal(res.status, 422);
   });
 
+  it('keeps the name of the daily arena for the site', async () => {
+    const res = await h.json('POST', '/v1/tournaments', {
+      token: directorToken,
+      body: { name: 'Daily Arena 2026-12-26', format: 'round_robin', variant: 'standard', timeControl: { kind: 'increment', initialMs: 600000, incrementMs: 5000, delayMs: 0 } },
+    });
+    assert.equal(res.status, 422);
+  });
+
   it('rejects an invalid tiebreakOrder entry', async () => {
     const res = await h.json('POST', '/v1/tournaments', {
       token: directorToken,
@@ -382,7 +390,7 @@ describe('daily competitions',()=>{
       await h.repos.events.vacation(b.userId,start,true);
       h.clock.advance(1000);
       for(const enabled of [true,false]){
-        const launcher=new DurableGameLauncher(h.repos.events,h.clock,60000,enabled);
+        const launcher=new DurableGameLauncher(h.repos.events,h.clock,undefined,enabled);
         const {gameId}=await launcher.launch({tournamentId:'weekly',matchId:String(enabled),attempt:0,
           variant:'standard',white:a.userId,black:b.userId,timeControl:{kind:'daily',initialMs:day,delayMs:0,incrementMs:0}});
         const rows=await h.repos.events.load(gameId);

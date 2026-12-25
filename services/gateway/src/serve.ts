@@ -351,7 +351,7 @@ async function main(): Promise<void> {
       const api = await import('@chess-platform/api');
 
       const tournamentsRepo = new PgTournamentsRepository(pgPool);
-      const durableLauncher = new api.DurableGameLauncher(eventStore, systemClock, api.resolveNoShowDeadlines().tournamentMs);
+      const durableLauncher = new api.DurableGameLauncher(eventStore, systemClock, api.resolveNoShowDeadlines());
 
       // Games launched by THIS process are watched immediately; games launched
       // by API replicas are picked up by the reporter's periodic scan.

@@ -27,6 +27,12 @@ export interface CreateArenaCommand {
   readonly durationMs: number;
 }
 
+/** Whoever did not come sits out until they join again; the arena deals no more empty chairs. */
+function withdrawAbsent(arena: ArenaTournament, { white, black }: { readonly white: string; readonly black: string }, result: GameResult | '*'): void {
+  if (result !== 'white_win') arena.withdraw(white);
+  if (result !== 'black_win') arena.withdraw(black);
+}
+
 export class ArenaService {
   constructor(
     private readonly repo: TournamentsRepository,
@@ -60,7 +66,7 @@ export class ArenaService {
     for (const [pairingId, p] of Object.entries(arena.toSnapshot().activeGames)) {
       signal?.throwIfAborted();
       if (!arena.gameIdFor(pairingId)) {
-        const { gameId, terminalOutcome } = await this.launcher.launch({
+        const { gameId, terminalOutcome, noShow } = await this.launcher.launch({
           tournamentId: arena.config.id,
           matchId: pairingId,
           white: p.white,
@@ -80,6 +86,7 @@ export class ArenaService {
           if (terminalOutcome !== undefined) {
             if (terminalOutcome === '*') current.abandonPairing(pairingId);
             else current.recordResult(pairingId, terminalOutcome, nowMs);
+            if (noShow) withdrawAbsent(current, p, terminalOutcome);
             current.pairAvailable(nowMs);
             return;
           }
@@ -184,6 +191,15 @@ export class ArenaService {
     return this.recoverCommitted(id, committed);
   }
 
+  /** Start an arena that ends at a fixed time, however late it starts. Past that time it starts over, and pairs nobody. */
+  async startUntil(id: string, endsAtMs: number): Promise<ArenaTournament> {
+    const committed = await this.decide(id, (arena, nowMs) => {
+      arena.start(nowMs, Math.max(1, endsAtMs - nowMs));
+      if (nowMs < endsAtMs) arena.pairAvailable(nowMs);
+    });
+    return this.recoverCommitted(id, committed);
+  }
+
   async getStandings(id: string) {
     const arena = await this.getTournament(id);
     return arena.standings();
@@ -202,12 +218,10 @@ export class ArenaService {
     const committed = await this.decide(id, (arena, nowMs) => {
       const pairingId = arena.pairingForGame(gameId);
       if (!pairingId) return;
-      const { white, black } = arena.toSnapshot().activeGames[pairingId]!;
+      const players = arena.toSnapshot().activeGames[pairingId]!;
       if (result === '*') arena.abandonGame(gameId);
       else arena.recordResultByGame(gameId, result, nowMs);
-      // Whoever did not come sits out until they join again; the arena deals no more empty chairs.
-      if (noShow && result !== 'white_win') arena.withdraw(white);
-      if (noShow && result !== 'black_win') arena.withdraw(black);
+      if (noShow) withdrawAbsent(arena, players, result);
       arena.pairAvailable(nowMs);
     });
     return this.recoverCommitted(id, committed);

@@ -19,6 +19,9 @@ export function dailyArenaId(day: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
+/** Names only the site itself gives. The page shows them as its own daily arena, so nobody else may take one. */
+export const DAILY_ARENA_NAME = /^\s*daily\s+arena\s+\d{4}-\d\d-\d\d\s*$/i;
+
 /** Keeps one arena open every day (UTC), so there is always a tournament to join. */
 export class DailyArena {
   private timer: ReturnType<typeof setInterval> | undefined;
@@ -45,6 +48,7 @@ export class DailyArena {
     const now = this.now();
     const day = new Date(now).toISOString().slice(0, 10);
     const id = dailyArenaId(day);
+    const midnight = now - now % DAY_MS + DAY_MS;
     if (this.opened === id) return id;
     try {
       await this.arenas.load(id);
@@ -52,10 +56,13 @@ export class DailyArena {
       if (!(error instanceof HttpError) || error.status !== 404) throw error;
       await this.arenas.create({
         id, name: `Daily Arena ${day}`, variant: 'standard',
-        timeControl: SPEEDS[Math.floor(now / DAY_MS) % SPEEDS.length]!, durationMs: DAY_MS - now % DAY_MS,
+        timeControl: SPEEDS[Math.floor(now / DAY_MS) % SPEEDS.length]!, durationMs: midnight - now,
+      }).catch(async (failure: unknown) => {
+        // Another replica may have opened it in the meantime. Then there is nothing wrong.
+        await this.arenas.load(id).catch(() => { throw failure; });
       });
     }
-    await this.arenas.start(id);
+    await this.arenas.startUntil(id, midnight);
     this.opened = id;
     return id;
   }

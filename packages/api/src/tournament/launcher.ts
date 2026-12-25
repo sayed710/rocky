@@ -8,6 +8,8 @@ export interface LaunchResult {
   /** Recovery found an already-ended committed game. Arena consumes its outcome
    * by pairing id; round services persist its link for durable reporter recovery. */
   readonly terminalOutcome?: GameResult | '*';
+  /** That game ended because a player never came. */
+  readonly noShow?: boolean;
 }
 
 export interface LaunchInput {

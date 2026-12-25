@@ -12,7 +12,9 @@ a visitor had nothing to join.
 
 1. The process that hosts the tournament reporter opens one arena for each day (UTC) and starts it at
    once. It runs until midnight, and anybody with an account joins and leaves whenever they like. The
-   speed changes from day to day: 3+2, 5+3, 10+0. `DAILY_ARENA=0` turns it off.
+   speed changes from day to day: 3+2, 5+3, 10+0. `DAILY_ARENA=0` turns it off, and in the Helm chart
+   `gateway.tournamentReporter.dailyArena: false`. An arena that starts late still ends at midnight.
+   Nobody else may give a tournament the daily arena's name.
 2. The arena's id is derived from the date. Two replicas therefore open the same arena, and the one that
    comes second finds it there. No lock or schedule is stored.
 3. Whoever does not come to an arena game is withdrawn from the arena and may join again. Without this,
