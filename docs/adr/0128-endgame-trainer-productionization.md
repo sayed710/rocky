@@ -1,6 +1,6 @@
 # ADR-0128: Endgame training in production, without handing over the answer
 
-- **Status:** Accepted
+- **Status:** Accepted; its page was replaced by ADR-0184
 - **Date:** 2026-08-22
 - **Milestone:** M15 Increment 20
 - **Extends:** ADR-0006 (M8 feature architecture) into production, as ADR-0115, ADR-0118, ADR-0125

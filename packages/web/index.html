@@ -403,6 +403,7 @@
       <div id="training-hub"></div>
     </section>
     <section id="puzzle-trainer" class="lab-main learn-main" hidden aria-labelledby="puzzle-trainer-title"></section>
+    <section id="endgame-page" class="lab-main learn-main" hidden aria-labelledby="endgame-title"></section>
     <section id="puzzle-page" hidden aria-labelledby="puzzle-title"></section>
     <section id="analysis-page" class="lab-main" hidden aria-labelledby="analysis-page-title"></section>
     <section id="mistakes-page" class="lab-main learn-main" hidden aria-labelledby="mistakes-page-title"></section>
@@ -678,10 +679,6 @@
       </form>
       <p id="conversation-error" class="error" role="alert"></p>
     </section>
-    <!-- Endgame trainer (M15 inc 20, ADR-0128). Its own route rather than a game-sidebar section:
-         every sidebar section is about the position already on the board, and that board belongs to
-         the live game. The board here is read-only and the move is typed, mirroring a lesson's move
-         step — building a second interactive board is a larger piece of work than this needs. -->
     <section id="endgames" class="endgames" aria-label="Endgame trainer" data-i18n-aria-label="learning.endgames.aria" hidden>
       <nav class="subnav" aria-label="Learn navigation" data-i18n-aria-label="learning.navAria">
         <a href="/courses" data-route="courses" class="subnav-link" data-i18n="learning.navCourses">Courses</a>
@@ -689,28 +686,7 @@
         <a href="/studies" data-route="studies" class="subnav-link" data-i18n="learning.navStudies">Studies</a>
       </nav>
       <h2 data-i18n="learning.endgames.title">Endgame trainer</h2>
-      <div class="endgame-actions">
-        <button id="endgame-next" type="button" class="button" data-i18n="learning.endgames.newPosition">New position</button>
-      </div>
-      <p id="endgame-note" class="count" role="status" aria-live="polite"></p>
-      <div id="endgame-error" class="error" role="alert" hidden></div>
-      <div class="endgame-layout">
-        <div class="endgame-board-wrapper" role="region" aria-label="Training position (read-only)" data-i18n-aria-label="learning.endgames.positionReadOnlyAria">
-          <div id="endgame-board" class="endgame-board"></div>
-        </div>
-        <div class="endgame-side">
-          <div id="endgame-position-rows" class="panel-list" aria-label="Training position" data-i18n-aria-label="learning.endgames.positionAria"></div>
-          <form id="endgame-form" class="step-form">
-            <label class="sr-only" for="endgame-move" data-i18n="learning.endgames.placeholder">Your move, in UCI (for example e2e4)</label>
-            <input id="endgame-move" class="step-san-input" type="text" dir="ltr" autocomplete="off"
-                   maxlength="5" placeholder="e2e4" />
-            <button id="endgame-submit" type="submit" class="button" data-i18n="learning.endgames.playMove">Play move</button>
-          </form>
-          <div id="endgame-result" class="endgame-result" aria-busy="false" hidden>
-            <div id="endgame-rows" class="panel-list" aria-label="Verdict" data-i18n-aria-label="learning.endgames.verdictAria"></div>
-          </div>
-        </div>
-      </div>
+      <div id="endgame-list"></div>
     </section>
     <section id="courses" class="courses" aria-label="Courses" data-i18n-aria-label="learning.courses.aria" hidden>
       <nav class="subnav" aria-label="Learn navigation" data-i18n-aria-label="learning.navAria">

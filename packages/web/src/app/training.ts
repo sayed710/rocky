@@ -5,6 +5,7 @@ import {dailyCalendar,streak,type Progress} from './daily-calendar.js';
 import type { GambitClient } from '../api/client.js';
 import type { I18n } from '../i18n/index.js';
 import { parsePlacement } from '../core/position.js';
+import { miniBoard } from './mini-board.js';
 import { edgeMate, parseLine } from './practice.js';
 import { combinations } from './combinations.js';
 import { puzzleNote } from './puzzle-notes.js';
@@ -988,22 +989,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     if(duration)timer=setInterval(scoreline,250);
   }
   // Mirror the actual starting position, including the player's orientation.
-  function preview(position:Position){
-    const board=el('span','','home-position');
-    board.dir='ltr';
-    board.setAttribute('aria-hidden','true');
-    const pieces=parsePlacement(position.fen());
-    for(let i=0;i<64;i++){
-      const n=position.turn==='b'?63-i:i;
-      const square='abcdefgh'[n%8]!+String(8-Math.floor(n/8));
-      const cell=el('span','','home-square');
-      const piece=pieces.get(square);
-      if((n+Math.floor(n/8))%2)cell.classList.add('dark');
-      if(piece)cell.append(el('span','','cb-piece cb-p-'+piece.color+piece.role));
-      board.append(cell);
-    }
-    return board;
-  }
+  const preview=(position:Position)=>miniBoard(doc,position.fen());
   const dailyCaption=(day:number)=>(player?verifiedDay:Number(read('day')))===day?'✓':t('مات في نقلة','Mate in one');
   function render(){
     hub!.replaceChildren(el('h2',t('التدريب','Practice')));

@@ -484,14 +484,7 @@ const testArabicCatalog: Partial<MessagesCatalog> = {
   'community.messages.conversationWith': 'محادثة مع {handle}',
   // Common
   'common.loading': 'جارٍ التحميل…',
-  // Endgame & Studies & Teams
-  'learning.endgames.rowEndgame': 'نهاية اللعبة',
-  'learning.endgames.rowObjective': 'الهدف',
-  'learning.endgames.deliverCheckmate': 'تحقيق كش مات',
-  'learning.endgames.rowToMove': 'الدور',
-  'learning.endgames.rowWhite': 'الأبيض',
-  'learning.endgames.rowLevel': 'المستوى',
-  'learning.endgames.rowTechnique': 'التقنية',
+  // Studies & Teams
   'learning.studies.noDescription': 'لا يوجد وصف.',
   'learning.studies.visibility': 'الرؤية: {visibility}',
   'community.teams.emptyListTitle': 'لا توجد فرق بعد',

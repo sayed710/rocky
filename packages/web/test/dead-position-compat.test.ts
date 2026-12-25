@@ -8,8 +8,6 @@ import { GameSync } from '../src/net/game-sync.js';
 import { WsClient } from '../src/net/ws-client.js';
 import { GameController } from '../src/app/game-controller.js';
 import { describeOutcome } from '../src/app/explain-view.js';
-import { renderEndgameVerdict } from '../src/app/endgame-view.js';
-import type { EndgameAttemptResult } from '../src/api/models.js';
 import { createI18nManager } from '../src/i18n/index.js';
 import { createFakeDoc } from './support/localization-dom.js';
 import { FakeSocketFactory, ManualScheduler } from './support/fake-socket.js';
@@ -715,7 +713,7 @@ test('GameSync: gap recovery and equal-revision behavior with dead_position', ()
   client.close();
 });
 
-test('UI rendering & live relocalization: controller status, describeOutcome, and mounted endgame verdict across live English and Arabic switch', () => {
+test('UI rendering & live relocalization: controller status and describeOutcome across live English and Arabic switch', () => {
   const i18n = createI18nManager({ initialLocale: 'en' });
 
   // 1. Live GameController status with dynamic language switch
@@ -802,49 +800,6 @@ test('UI rendering & live relocalization: controller status, describeOutcome, an
   assert.equal(describeOutcome(outcomeDead, i18n), 'تعادل لوضعية ميتة');
   assert.equal(describeOutcome(outcomeInsufficient, i18n), 'تعادل لعدم كفاية القطع');
   assert.notEqual(describeOutcome(outcomeDead, i18n), describeOutcome(outcomeInsufficient, i18n));
-
-  // 3. Real mounted DOM view (renderEndgameVerdict) across live locale switch
-  const doc = createFakeDoc();
-  const rows = doc.createElement('div');
-  const resultEl = doc.createElement('div');
-
-  const attemptDead: EndgameAttemptResult = {
-    kind: 'terminal',
-    id: 'endgame-1',
-    move: 'c7d7',
-    fenAfter: '',
-    classification: 'optimal',
-    goalPreserved: true,
-    terminal: { reason: 'dead_position', result: '1/2-1/2' },
-  };
-
-  const attemptInsufficient: EndgameAttemptResult = {
-    kind: 'terminal',
-    id: 'endgame-2',
-    move: 'c7d7',
-    fenAfter: '',
-    classification: 'optimal',
-    goalPreserved: true,
-    terminal: { reason: 'insufficient_material', result: '1/2-1/2' },
-  };
-
-  // Render in English
-  i18n.setLocale('en');
-  renderEndgameVerdict(doc, rows, resultEl, attemptDead, i18n);
-  assert.ok(rows.textContent?.includes('Dead position — draw · 1/2-1/2'), `expected English dead position label in ${rows.textContent}`);
-  assert.ok(!rows.textContent?.includes('ai.explain.outcome.'), 'must not leak translation key');
-
-  renderEndgameVerdict(doc, rows, resultEl, attemptInsufficient, i18n);
-  assert.ok(rows.textContent?.includes('Insufficient material — draw · 1/2-1/2'), `expected English insufficient material label in ${rows.textContent}`);
-
-  // Re-render in Arabic after live locale switch
-  i18n.setLocale('ar');
-  renderEndgameVerdict(doc, rows, resultEl, attemptDead, i18n);
-  assert.ok(rows.textContent?.includes('تعادل لوضعية ميتة · 1/2-1/2'), `expected Arabic dead position label in ${rows.textContent}`);
-  assert.ok(!rows.textContent?.includes('ai.explain.outcome.'), 'must not leak translation key');
-
-  renderEndgameVerdict(doc, rows, resultEl, attemptInsufficient, i18n);
-  assert.ok(rows.textContent?.includes('تعادل لعدم كفاية القطع · 1/2-1/2'), `expected Arabic insufficient material label in ${rows.textContent}`);
 
   controller.dispose();
   sync.stop();

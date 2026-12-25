@@ -47,8 +47,9 @@ import type { SearchController } from './search-controller.js';
 import { mountSearch } from './search-mount.js';
 import type { LearningController } from './learning-controller.js';
 import { mountCourseDetail, mountCourseList, mountLesson } from './learning-mounts.js';
-import { mountEndgames } from './endgame-mount.js';
-import type { MountedEndgames } from './endgame-mount.js';
+import { ENDGAMES } from './endgame-catalog.js';
+import { mountEndgameList } from './endgame-list.js';
+import { mountEndgameTrainer } from './endgame-trainer.js';
 import type { StudiesController } from './studies-controller.js';
 import { mountStudiesList, mountStudyChapter, mountStudyDetail } from './studies-mounts.js';
 import { mountConversation, mountMessagesInbox } from './messaging-mounts.js';
@@ -94,7 +95,7 @@ export interface BootstrappedDisposables {
   readonly teams: TeamsController | null;
   readonly forum: ForumController | null;
   readonly learning: LearningController | null;
-  readonly endgames: MountedEndgames | null;
+  readonly endgames: { dispose(): void } | null;
   readonly studies: StudiesController | null;
   readonly passkeys: { dispose: () => void } | null;
   readonly passwordReset: { dispose: () => void } | null;
@@ -221,7 +222,7 @@ export function bootstrap(
   const activeResetToken = showPasswordReset ? captureAndStripToken('/password-reset') : null;
   const activeVerificationToken = showEmailVerify ? captureAndStripToken('/email-verify') : null;
   // Complete route surfaces of their own: the sign-in form would sit above the page's content.
-  const hideAuthSection = route.name === 'puzzle-library' || showPasswordReset || showEmailVerify || route.name === 'not-found'
+  const hideAuthSection = route.name === 'puzzle-library' || route.name === 'endgames' || route.name === 'endgame' || showPasswordReset || showEmailVerify || route.name === 'not-found'
     || route.name === 'public-document';
 
   const config = deps?.config ?? resolveConfig();
@@ -436,7 +437,6 @@ export function bootstrap(
   let lobbySessionHandler: (() => void) | null = null;
   let gameSessionHandler: ((session: AuthSession | null) => void) | null = null;
   let gameLogoutHandler: (() => void) | null = null;
-  let endgameSessionHandler: (() => void) | null = null;
   let commentarySessionHandler: ((signedIn: boolean) => void) | null = null;
   const guest = mountGuest(doc, app.i18n, {
     offered: route.name === 'lobby' || route.name === 'analysis' || route.name === 'mistakes' || route.name === 'puzzles'
@@ -493,7 +493,6 @@ export function bootstrap(
         lobbySessionHandler?.();
         selfProfileSessionHandler?.(member);
         gameSessionHandler?.(session);
-        endgameSessionHandler?.();
         commentarySessionHandler?.(member !== null);
       },
       onPending: (pending) => {
@@ -831,24 +830,15 @@ export function bootstrap(
     });
   }
 
-  /** Mount the trainer and route authentication transitions into it. */
-  const mountEndgamesRoute = (): MountedEndgames => {
-    const mounted = mountEndgames({
-      doc,
-      client: app.api,
-      isAuthenticated: () => memberOf(auth.currentSession) !== null,
-      i18n: app.i18n,
-    });
-    endgameSessionHandler = mounted.onSessionChange;
-    return mounted;
-  };
-
-  // --- Endgame trainer (/endgames) ---
-  const endgamesEl = doc.getElementById('endgames');
-  if (endgamesEl && route.name === 'endgames') {
-    return createBootstrapped(app, auth, theme, shellLocalization, {
-      endgames: mountEndgamesRoute(),
-    });
+  // --- Endgame trainer (/endgames, /endgames/:id) ---
+  const endgameList = doc.getElementById('endgame-list');
+  if (endgameList && route.name === 'endgames') {
+    return createBootstrapped(app, auth, theme, shellLocalization, { endgames: mountEndgameList({ doc, root: endgameList, i18n: app.i18n }) });
+  }
+  const endgamePage = doc.getElementById('endgame-page');
+  if (endgamePage && route.name === 'endgame') {
+    const endgame = ENDGAMES.find(({ id }) => id === route.id)!;
+    return createBootstrapped(app, auth, theme, shellLocalization, { endgames: mountEndgameTrainer({ doc, root: endgamePage, i18n: app.i18n, endgame }) });
   }
 
   // --- Courses list view (/courses) ---
