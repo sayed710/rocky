@@ -2,6 +2,7 @@
  * Forum view renderers — pure DOM helpers. Titles and post bodies are user-supplied, so everything
  * goes through the shared `el()` helper, which appends strings as text nodes.
  */
+import { dateLocale } from '../i18n/metadata.js';
 import { el } from './dom.js';
 import { renderEmpty } from './render-helpers.js';
 import { shortId } from '../api/graphql.js';
@@ -120,7 +121,7 @@ function formatPostTime(iso: string, locale?: string): string {
   try {
     const d = new Date(iso);
     if (isNaN(d.getTime())) return iso;
-    return d.toLocaleString(locale ?? 'en', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    return d.toLocaleString(dateLocale(locale), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   } catch {
     return iso;
   }

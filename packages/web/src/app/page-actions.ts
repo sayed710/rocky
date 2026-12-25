@@ -35,12 +35,12 @@ function openCreateTeam(doc: Document, api: GambitClient, i18n: I18n): void {
   const t = texts(i18n);
   openForm(doc, i18n.locale === 'ar', {
     title: t('New team', 'فريق جديد'),
-    send: t('Create team', 'اعمل الفريق'),
+    send: t('Create team', 'أنشئ الفريق'),
     fields: [
       { name: 'name', label: t('Team name', 'اسم الفريق'), required: true, max: 100 },
-      { name: 'visibility', label: t('Who can join', 'مين يقدر ينضم'), options: [
-        ['public', t('Anyone', 'أي حد')],
-        ['private', t('Private: only members see it', 'خاص: الأعضاء بس يشوفوه')]] },
+      { name: 'visibility', label: t('Who can join', 'من يمكنه الانضمام'), options: [
+        ['public', t('Anyone', 'أي شخص')],
+        ['private', t('Private: only members see it', 'خاص: يراه الأعضاء فقط')]] },
       { name: 'description', label: t('About the team (optional)', 'عن الفريق (اختياري)'), type: 'textarea', max: 1000 },
     ],
     submit: async (values) => { leave(doc, `/teams/${encodeURIComponent((await createTeam(api, values)).slug)}`); },
@@ -51,17 +51,17 @@ function openCreateStudy(doc: Document, api: GambitClient, i18n: I18n): void {
   const t = texts(i18n);
   openForm(doc, i18n.locale === 'ar', {
     title: t('New study', 'دراسة جديدة'),
-    send: t('Create study', 'اعمل الدراسة'),
+    send: t('Create study', 'أنشئ الدراسة'),
     fields: [
       { name: 'name', label: t('Study name', 'اسم الدراسة'), required: true, max: 100 },
-      { name: 'visibility', label: t('Who can see it', 'مين يشوفها'), options: [
-        ['private', t('Only me', 'أنا بس')],
-        ['unlisted', t('Anyone with the link', 'أي حد معاه الرابط')],
-        ['public', t('Everyone', 'كل الناس')]] },
+      { name: 'visibility', label: t('Who can see it', 'من يمكنه رؤيتها'), options: [
+        ['private', t('Only me', 'أنا فقط')],
+        ['unlisted', t('Anyone with the link', 'أي شخص لديه الرابط')],
+        ['public', t('Everyone', 'الجميع')]] },
       { name: 'variant', label: t('Variant', 'نوع اللعبة'), options: variants(i18n) },
       { name: 'pgn', label: t('Games as PGN (optional)', 'مباريات بصيغة PGN (اختياري)'), type: 'textarea',
         hint: t('Each game becomes a chapter. Without any, the study starts with one empty chapter.',
-          'كل مباراة بتبقى فصل. لو سبتها فاضية الدراسة هتبدأ بفصل واحد فاضي.') },
+          'تصبح كل مباراة فصلًا. إن تركتها فارغة تبدأ الدراسة بفصل واحد فارغ.') },
       { name: 'description', label: t('Description (optional)', 'الوصف (اختياري)'), type: 'textarea', max: 1000 },
     ],
     submit: async (values) => {
@@ -93,7 +93,7 @@ export function openCreateTournament(doc: Document, api: GambitClient, i18n: I18
   const live = (values: FormValues): boolean => values['pace'] !== 'daily';
   openForm(doc, i18n.locale === 'ar', {
     title: t('New tournament', 'بطولة جديدة'),
-    send: t('Create tournament', 'اعمل البطولة'),
+    send: t('Create tournament', 'أنشئ البطولة'),
     fields: [
       { name: 'name', label: t('Tournament name', 'اسم البطولة'), required: true, max: 70 },
       { name: 'format', label: t('Format', 'النظام'), options: [
@@ -102,9 +102,9 @@ export function openCreateTournament(doc: Document, api: GambitClient, i18n: I18
         ['round_robin', i18n.t('tournaments.format.roundRobin')]] },
       { name: 'pace', label: t('Pace', 'سرعة اللعب'), when: (values) => values['format'] !== 'arena', options: [
         ['live', t('Live, on the clock', 'مباشر بالساعة')], ['daily', t('One day per move', 'يوم لكل نقلة')]] },
-      { name: 'minutes', label: t('Minutes per player', 'الدقايق لكل لاعب'), type: 'number', value: '5', min: 1, max: 180, required: true, when: live },
-      { name: 'increment', label: t('Seconds added per move', 'ثواني زيادة لكل نقلة'), type: 'number', value: '0', min: 0, max: 60, required: true, when: live },
-      { name: 'duration', label: t('Length in minutes', 'مدة البطولة بالدقايق'), type: 'number', value: '60', min: 5, max: 720, required: true, when: (values) => values['format'] === 'arena' },
+      { name: 'minutes', label: t('Minutes per player', 'الدقائق لكل لاعب'), type: 'number', value: '5', min: 1, max: 180, required: true, when: live },
+      { name: 'increment', label: t('Seconds added per move', 'ثوانٍ إضافية لكل نقلة'), type: 'number', value: '0', min: 0, max: 60, required: true, when: live },
+      { name: 'duration', label: t('Length in minutes', 'مدة البطولة بالدقائق'), type: 'number', value: '60', min: 5, max: 720, required: true, when: (values) => values['format'] === 'arena' },
       { name: 'rounds', label: t('Rounds', 'عدد الجولات'), type: 'number', value: '5', min: 1, max: 20, required: true, when: (values) => values['format'] === 'swiss' },
       { name: 'variant', label: t('Variant', 'نوع اللعبة'), options: variants(i18n), when: live },
     ],
@@ -118,21 +118,21 @@ export function openReport(doc: Document, api: GambitClient, i18n: I18n, player:
   const t = texts(i18n);
   openForm(doc, i18n.locale === 'ar', {
     title: t(`Report ${player.handle}`, `إبلاغ عن ${player.handle}`),
-    send: t('Send report', 'ابعت البلاغ'),
+    send: t('Send report', 'أرسل البلاغ'),
     fields: [
-      { name: 'reason', label: t('What happened', 'إيه اللي حصل'), options: [
+      { name: 'reason', label: t('What happened', 'ماذا حدث'), options: [
         ['cheating', t('Cheating', 'غش')],
         ['harassment', t('Insults or harassment', 'إهانة أو مضايقة')],
-        ['spam', t('Spam', 'رسايل مزعجة')],
-        ['other', t('Something else', 'حاجة تانية')]] },
+        ['spam', t('Spam', 'رسائل مزعجة')],
+        ['other', t('Something else', 'شيء آخر')]] },
       { name: 'game', label: t('Link of the game (optional)', 'رابط المباراة (اختياري)') },
       { name: 'detail', label: t('Details (optional)', 'التفاصيل (اختياري)'), type: 'textarea', max: 1000,
-        hint: t('Only the moderators read this.', 'المشرفين بس هم اللي بيقروا الكلام ده.') },
+        hint: t('Only the moderators read this.', 'لا يقرأ هذا إلا المشرفون.') },
     ],
     submit: async ({ reason, game, detail }) => {
       const gameId = game && (GAME_ID.exec(game)?.[0] ?? game);
       await api.users.report({ subjectId: player.id, reason: reason!, ...(gameId ? { gameId } : {}), ...(detail ? { detail } : {}) });
-      return t('Report sent. The moderators will look into it.', 'البلاغ اتبعت، والمشرفين هيراجعوه.');
+      return t('Report sent. The moderators will look into it.', 'أُرسل البلاغ، وسيراجعه المشرفون.');
     },
   });
 }
@@ -147,7 +147,7 @@ export function mountCreateButton(doc: Document, api: GambitClient, i18n: I18n, 
     host.replaceChildren();
     if (user === null) return;
     const button = el(doc, 'button', { type: 'button', class: 'button primary' },
-      page === 'teams' ? t('Create team', 'اعمل فريق') : t('Create study', 'اعمل دراسة'));
+      page === 'teams' ? t('Create team', 'أنشئ فريقًا') : t('Create study', 'أنشئ دراسة'));
     button.addEventListener('click', () => (page === 'teams' ? openCreateTeam : openCreateStudy)(doc, api, i18n));
     host.append(button);
   };

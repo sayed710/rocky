@@ -92,7 +92,7 @@ test('a discovered attack names the piece that opens the line',()=>{
 });
 test('a discovered check pays through the piece that stepped aside',()=>{
   const m=expectIdea('r4r2/ppp2ppk/5q2/8/8/P2R1P2/1PQ2P1P/2K4R w - - 1 18','d3d6 f6g6 d6g6','discovered',0,['h7'],4);
-  assert.equal(plain(motifSentence(m,true)),'هجوم بالكشف: الرخ بيتحرك ويفتح خط الوزير ناحية الملك على h7.');
+  assert.equal(plain(motifSentence(m,true)),'هجوم بالكشف: الرخ يتحرك ويفتح خط الوزير نحو الملك على h7.');
 });
 test('an unprotected piece is hanging',()=>{
   expectIdea('4k3/8/2n5/8/8/8/6B1/4K3 w - - 0 1','g2c6 e8e7','hanging',0,['c6'],3);
@@ -122,7 +122,7 @@ test('en passant is never described as taking the piece on the empty square',()=
 test('sentences name the pieces in both languages and isolate the squares',()=>{
   const m=idea(KNIGHT_FORK,'b5c7 e8d7 c7a8');
   assert.equal(motifSentence(m,false),'The knight attacks the king on \u2066e8\u2069 and the rook on \u2066a8\u2069 at once.');
-  assert.equal(plain(motifSentence(m,true)),'شوكة: الحصان بيهاجم الملك على e8 والرخ على a8 في نفس الوقت.');
+  assert.equal(plain(motifSentence(m,true)),'شوكة: الحصان يهاجم الملك على e8 والرخ على a8 في الوقت نفسه.');
 });
 test('every motif has a full sentence in both languages',()=>{
   const all:Motif[]=['mate','fork','pin','skewer','discovered','hanging','trade_up','promotion','back_rank','check'];

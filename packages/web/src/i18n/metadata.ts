@@ -22,6 +22,11 @@ export const LOCALE_METADATA: Readonly<Record<Locale, LocaleMetadata>> = Object.
   }),
 });
 
+/** What to give the platform's date formatting: Arabic dates keep the digits the rest of the site uses. */
+export function dateLocale(locale = 'en'): string {
+  return locale === 'ar' ? 'ar-u-nu-latn' : locale;
+}
+
 /**
  * Type guard for {@link Locale}. Validates whether an unknown value is a supported locale.
  * Strictly avoids `as any`.

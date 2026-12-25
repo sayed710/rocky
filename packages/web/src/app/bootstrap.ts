@@ -1,3 +1,4 @@
+import { dateLocale } from '../i18n/metadata.js';
 import { mountSeasons } from './seasons.js';
 import { mountCreateButton } from './page-actions.js';
 import { mountPlayerTools } from './player-tools.js';
@@ -334,7 +335,7 @@ export function bootstrap(
     try{
       const {days,nextAt,until}=await app.api.users.vacationBalance();
       if(session!==currentAuthSession||id!==refreshId)return;
-      const format=(at:number)=>new Date(at).toLocaleString(doc.documentElement.lang||'en');
+      const format=(at:number)=>new Date(at).toLocaleString(dateLocale(doc.documentElement.lang||'en'));
       balance.textContent=[app.i18n.t('game.away.days')+' '+days,
         until?app.i18n.t('game.away.until')+' '+format(until):'',
         nextAt && days<14?app.i18n.t('game.away.next')+' '+format(nextAt):''].filter(Boolean).join(' · ');

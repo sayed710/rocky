@@ -251,11 +251,11 @@ const isolate = (text: string) => '\u2066' + text + '\u2069';
 export function motifSentence(m: ReturnType<typeof lineMotif>, ar: boolean): string | null {
   if (!m) return null;
   const t = (en: string, arabic: string) => ar ? arabic : en;
-  if (m.motif === 'mate') return m.step === 0 ? t('This move is checkmate.', 'النقلة دي كش مات.') :
-    t('The line ends in checkmate.', 'المتابعة دي بتنتهي بكش مات.');
-  if (m.motif === 'check') return t('The move gives check.', 'النقلة دي بتعمل كش.');
+  if (m.motif === 'mate') return m.step === 0 ? t('This move is checkmate.', 'هذه النقلة كش مات.') :
+    t('The line ends in checkmate.', 'تنتهي هذه المتابعة بكش مات.');
+  if (m.motif === 'check') return t('The move gives check.', 'هذه النقلة تعطي كشًا.');
   if (m.motif === 'trade_up') return t('After the exchanges, this side has won material worth about ' + m.gain + ' pawns.',
-    'بعد التبديلات، اللي بدأ المتابعة بيطلع كسبان في القطع بفارق ' + isolate('+' + m.gain) + '.');
+    'بعد التبديلات، يخرج من بدأ المتابعة متفوقًا في القطع بفارق ' + isolate('+' + m.gain) + '.');
   const { pieces, targets } = m;
   if (!pieces?.length || !targets.length) return null;
   const name = (i: number) => NAMES[pieces[i] ?? 'p'][ar ? 1 : 0];
@@ -265,22 +265,22 @@ export function motifSentence(m: ReturnType<typeof lineMotif>, ar: boolean): str
   const actor = name(0);
   switch (m.motif) {
     case 'back_rank': return t('The ' + actor + ' gives checkmate on the back rank: the king is shut in by its own pawns.',
-      actor + ' بيعمل كش مات على الصف الأخير، والملك محبوس ورا بيادقه.');
+      actor + ' يعطي كش مات على الصف الأخير، والملك محبوس خلف بيادقه.');
     case 'promotion': return t('The pawn reaches ' + isolate(targets[0]!) + ' and becomes a ' + actor + '.',
-      'البيدق بيوصل ' + isolate(targets[0]!) + ' ويترقّى ل' + actor.slice(2) + '.');
+      'يصل البيدق إلى ' + isolate(targets[0]!) + ' ويترقّى ل' + actor.slice(2) + '.');
     case 'fork': {
       const all = targets.map((_, i) => spot(i));
       return t('The ' + actor + ' attacks ' + all.slice(0, -1).join(', ') + ' and ' + all.at(-1) + ' at once.',
-        'شوكة: ' + actor + ' بيهاجم ' + all.join(' و') + ' في نفس الوقت.');
+        'شوكة: ' + actor + ' يهاجم ' + all.join(' و') + ' في الوقت نفسه.');
     }
     case 'pin': return t('The ' + actor + ' pins ' + spot(0) + ', because ' + spot(1) + ' stands right behind it.',
-      'تثبيت: ' + actor + ' مثبّت ' + spot(0) + '، لأن وراه ' + spot(1) + '.');
+      'تثبيت: ' + actor + ' مثبّت ' + spot(0) + '، لأن خلفه ' + spot(1) + '.');
     case 'skewer': return t('The ' + actor + ' attacks ' + spot(0) + ', and when it moves away, ' + spot(1) + ' falls.',
-      'سيخ: ' + actor + ' بيهاجم ' + spot(0) + '، ولما يبعد، ' + spot(1) + ' بيتاخد.');
+      'سيخ: ' + actor + ' يهاجم ' + spot(0) + '، وعندما يبتعد يؤخذ ' + spot(1) + '.');
     case 'discovered': return t('Moving the ' + actor + ' opens the line from the ' + name(1) + ' to ' + spot(0, 2) + '.',
-      'هجوم بالكشف: ' + actor + ' بيتحرك ويفتح خط ' + name(1) + ' ناحية ' + spot(0, 2) + '.');
+      'هجوم بالكشف: ' + actor + ' يتحرك ويفتح خط ' + name(1) + ' نحو ' + spot(0, 2) + '.');
     case 'hanging': return m.free === false ?
-      t('The ' + actor + ' takes ' + spot(0) + ', which is worth more.', actor + ' بياخد ' + spot(0) + '، وده أغلى منه.') :
-      t('The ' + actor + ' takes ' + spot(0) + ', which nothing protects.', 'قطعة من غير حماية: ' + actor + ' بياخد ' + spot(0) + '.');
+      t('The ' + actor + ' takes ' + spot(0) + ', which is worth more.', actor + ' يأخذ ' + spot(0) + '، وهو أغلى منه.') :
+      t('The ' + actor + ' takes ' + spot(0) + ', which nothing protects.', 'قطعة بلا حماية: ' + actor + ' يأخذ ' + spot(0) + '.');
   }
 }

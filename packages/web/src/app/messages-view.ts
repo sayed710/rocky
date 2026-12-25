@@ -2,6 +2,7 @@
  * Messages view renderers — pure DOM helpers that take a container plus data
  * and write DOM using `el()` and existing styling classes.
  */
+import { dateLocale } from '../i18n/metadata.js';
 import { el } from './dom.js';
 import { renderEmpty } from './render-helpers.js';
 import { shortId } from '../api/graphql.js';
@@ -113,7 +114,7 @@ export function formatTimestamp(iso: string, locale?: string): string {
   try {
     const d = new Date(iso);
     if (isNaN(d.getTime())) return iso;
-    return d.toLocaleTimeString(locale ?? 'en', { hour: '2-digit', minute: '2-digit' });
+    return d.toLocaleTimeString(dateLocale(locale), { hour: '2-digit', minute: '2-digit' });
   } catch {
     return iso;
   }
@@ -130,7 +131,7 @@ export function formatInboxTimestamp(iso: string, nowMs = Date.now(), locale?: s
       d.getMonth() === now.getMonth() &&
       d.getDate() === now.getDate();
 
-    const targetLocale = locale ?? 'en';
+    const targetLocale = dateLocale(locale);
     if (isToday) {
       return d.toLocaleTimeString(targetLocale, { hour: '2-digit', minute: '2-digit' });
     }

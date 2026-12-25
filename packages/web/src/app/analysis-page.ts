@@ -207,7 +207,7 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
     const count = el(doc, 'select', { 'aria-label': t('Number of lines', 'عدد الخطوط') }, ...[1, 2, 3, 4, 5].map((n) =>
       el(doc, 'option', { value: String(n) }, t(n === 1 ? '1 line' : `${n} lines`, ['خط', 'خطين', '3 خطوط', '4 خطوط', '5 خطوط'][n - 1]!))));
     count.addEventListener('change', () => setReviewPreferences(doc, { lines: Number(count.value) as ReviewPreferences['lines'] }));
-    const which = el(doc, 'select', { 'aria-label': t('Which engine', 'أنهي محرك') }, ...BOT_ENGINES.map((name) => el(doc, 'option', { value: name }, ENGINE_NAMES[name])));
+    const which = el(doc, 'select', { 'aria-label': t('Which engine', 'أي محرك') }, ...BOT_ENGINES.map((name) => el(doc, 'option', { value: name }, ENGINE_NAMES[name])));
     which.addEventListener('change', () => setReviewPreferences(doc, { leela: which.value === 'leela' }));
     const settings = button('⚙', t('Board settings', 'إعدادات الرقعة'), () => openReviewSettings(doc, ar, false), 'button rg-icon');
     const engineHead = el(doc, 'div', { class: 'lab-engine-head rd-switch' },
@@ -225,8 +225,8 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
     // --- Moves ---
     const book = el(doc, 'div', { class: 'lab-book', dir: 'ltr', role: 'group', 'aria-label': t('Opening moves', 'نقلات الافتتاح') });
     const moves = el(doc, 'div', { class: 'lab-moves', role: 'group', 'aria-label': t('Moves', 'النقلات') });
-    const promote = button(t('Make main line', 'خليه الخط الرئيسي'), t('Make this the main line', 'خلّي الخط ده الرئيسي'), () => { promoteLine(node); draw(); });
-    const cut = button(t('Delete from here', 'امسح من هنا'), t('Delete this move and everything after it', 'امسح النقلة دي وكل اللي بعدها'), () => go(removeFrom(node), false));
+    const promote = button(t('Make main line', 'اجعله الخط الرئيسي'), t('Make this the main line', 'اجعل هذا الخط هو الرئيسي'), () => { promoteLine(node); draw(); });
+    const cut = button(t('Delete from here', 'احذف من هنا'), t('Delete this move and everything after it', 'احذف هذه النقلة وكل ما بعدها'), () => go(removeFrom(node), false));
     const edit = el(doc, 'div', { class: 'lab-edit' }, promote, cut);
     const first = button('⇤', t('Start', 'البداية'), () => go(rootOf(node), false));
     const previous = button('‹', t('Previous move', 'النقلة السابقة'), () => { if (node.parent) go(node.parent, false); });
@@ -241,10 +241,10 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
     const fresh = button(t('New', 'جديد'), t('New analysis', 'تحليل جديد'), () => openAnalysisPicker(doc, ar, client, session(), {
       open: (analysis) => open(analysis), openGame: (id) => void loadGame(id, 0), setUp,
     }));
-    const save = button(t('Save', 'احفظ'), t('Save this analysis', 'احفظ التحليل ده'), () =>
+    const save = button(t('Save', 'احفظ'), t('Save this analysis', 'احفظ هذا التحليل'), () =>
       openSave(doc, ar, client, players() || t('Analysis', 'تحليل'), variantOf(node), toPgn(rootOf(node), tags), tags));
     const place = button(t('Set up', 'رتّب وضع'), t('Set up a position', 'رتّب وضع'), setUp);
-    const train = button(t('Practice', 'اتدرّب'), t('Play this position against the computer', 'العب الوضع ده ضد الكمبيوتر'), () => {
+    const train = button(t('Practice', 'تدرّب'), t('Play this position against the computer', 'العب هذا الوضع ضد الحاسوب'), () => {
       if (practice) { practice = null; go(node, false); return; }
       const start = (level: PracticeLevel): void => {
         dialog.close();
@@ -253,8 +253,8 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
       };
       const level = (name: string, value: PracticeLevel): HTMLButtonElement => button(name, name, () => start(value), 'button');
       const dialog = openDialog(doc, t('Play from here', 'العب من هنا'), t('Close', 'إغلاق'),
-        el(doc, 'p', {}, node.position.turn === 'w' ? t('You play White, the side to move. The engine stays hidden until you stop.', 'هتلعب بالأبيض لأن الدور عليه. المحرك هيفضل مستخبي لحد ما توقف.')
-          : t('You play Black, the side to move. The engine stays hidden until you stop.', 'هتلعب بالأسود لأن الدور عليه. المحرك هيفضل مستخبي لحد ما توقف.')),
+        el(doc, 'p', {}, node.position.turn === 'w' ? t('You play White, the side to move. The engine stays hidden until you stop.', 'ستلعب بالأبيض لأن الدور عليه. يبقى المحرك مخفيًا حتى تتوقف.')
+          : t('You play Black, the side to move. The engine stays hidden until you stop.', 'ستلعب بالأسود لأن الدور عليه. يبقى المحرك مخفيًا حتى تتوقف.')),
         el(doc, 'div', { class: 'rg-actions' }, level(t('Easy', 'سهل'), 'easy'), level(t('Medium', 'متوسط'), 'medium'), level(t('Hard', 'صعب'), 'hard')));
     });
     const share = button(t('Share', 'شارك'), t('Share', 'شارك'), () => openShare(doc, ar, {
@@ -262,7 +262,7 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
       position: node.position, last: node.uci, flipped, name: gameId ? `game-${gameId}` : 'analysis',
       pgn: () => Promise.resolve(toPgn(rootOf(node), tags)),
     }));
-    const review = button(t('Game review', 'مراجعة المباراة'), t('Back to the game review', 'ارجع لمراجعة المباراة'), () => win.location.assign(`/game/${gameId}`));
+    const review = button(t('Game review', 'مراجعة المباراة'), t('Back to the game review', 'العودة إلى مراجعة المباراة'), () => win.location.assign(`/game/${gameId}`));
     const actions = el(doc, 'div', { class: 'lab-actions' }, fresh, save, place, train, share, review);
     const side = el(doc, 'aside', { class: 'lab-side', 'aria-label': t('Analysis', 'تحليل') },
       engineHead, lines, bubble, book, moves, edit, nav, actions, markTools);
@@ -281,15 +281,15 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
 
     const message = (state: EngineState): string => {
       const deep = answer(node)?.lines[0]?.depth;
-      if (ending(node)) return t('The game is over here', 'المباراة خلصت هنا');
+      if (ending(node)) return t('The game is over here', 'انتهت المباراة هنا');
       switch (state) {
-        case 'waiting': return t('Many positions at once, continuing in a moment', 'أوضاع كتير ورا بعض، هيكمّل بعد لحظة');
-        case 'active-game': return t('Off while you have a live game', 'مقفول طول ما عندك مباراة شغالة');
-        case 'unauthenticated': return t('Sign in to use the engine', 'سجّل دخولك عشان تستخدم المحرك');
-        case 'unsupported-variant': return t('No engine for this variant', 'مفيش محرك للنوع ده');
+        case 'waiting': return t('Many positions at once, continuing in a moment', 'أوضاع كثيرة متتالية، سيكمل بعد لحظة');
+        case 'active-game': return t('Off while you have a live game', 'متوقف ما دامت لديك مباراة جارية');
+        case 'unauthenticated': return t('Sign in to use the engine', 'سجّل الدخول لاستخدام المحرك');
+        case 'unsupported-variant': return t('No engine for this variant', 'لا يوجد محرك لهذا النوع');
         case 'unavailable': case 'rejected': case 'failed':
-          return deep ? '' : t('The engine did not answer. Switch it off and on to retry.', 'المحرك ما ردّش. اقفله وافتحه تاني.');
-        default: return deep ? t(`Depth ${ltr(String(deep))}`, `عمق ${ltr(String(deep))}`) : t('Thinking…', 'بيفكّر…');
+          return deep ? '' : t('The engine did not answer. Switch it off and on to retry.', 'لم يستجب المحرك. أوقفه ثم شغّله من جديد.');
+        default: return deep ? t(`Depth ${ltr(String(deep))}`, `عمق ${ltr(String(deep))}`) : t('Thinking…', 'يفكّر…');
       }
     };
 
@@ -346,12 +346,12 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
       const better = best && best !== node.uci && grade && !['book', 'brilliant'].includes(grade)
         ? node.parent!.position.legalMoves().find((m) => node.parent!.position.toUci(m) === best) : undefined;
       const parts = [
-        practice ? (node.position.turn === practice.side ? t('Your move.', 'دورك.') : t('The computer is thinking…', 'الكمبيوتر بيفكّر…')) : '',
+        practice ? (node.position.turn === practice.side ? t('Your move.', 'دورك.') : t('The computer is thinking…', 'الحاسوب يفكّر…')) : '',
         better ? t(`The best move was ${ltr(node.parent!.position.toSan(better))}.`, `أفضل نقلة كانت ${ltr(node.parent!.position.toSan(better))}.`) : '',
         name ? ltr(name) : '',
       ].filter(Boolean);
       said.textContent = (ending(node) ? `${endingText(node, ar)} ` : '') + (parts.join(' ')
-        || (node.parent ? '' : t('Move a piece, or press New to load a game or a position.', 'حرّك قطعة، أو دوس «جديد» عشان تحمّل مباراة أو وضع.')));
+        || (node.parent ? '' : t('Move a piece, or press New to load a game or a position.', 'حرّك قطعة، أو اضغط «جديد» لتحميل مباراة أو وضع.')));
       paint(grade);
     }
 
@@ -391,8 +391,8 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
       which.value = question(node).engine ?? 'stockfish';
       count.value = String(shownLines);
       // The sign-in form is further down this very page.
-      if (!session()) depth.replaceChildren(el(doc, 'a', { href: '#auth' }, t('Sign in to use the engine', 'سجّل دخولك عشان تستخدم المحرك')));
-      else depth.textContent = practice ? t('Hidden while you practise', 'مستخبي وانت بتتدرّب') : wanted ? message(engine.state) : t('Off', 'مقفول');
+      if (!session()) depth.replaceChildren(el(doc, 'a', { href: '#auth' }, t('Sign in to use the engine', 'سجّل الدخول لاستخدام المحرك')));
+      else depth.textContent = practice ? t('Hidden while you practise', 'مخفي أثناء التدريب') : wanted ? message(engine.state) : t('Off', 'متوقف');
       board.setOrientation(flipped ? 'black' : 'white');
       board.setInputEnabled(!practice || node.position.turn === practice.side);
       drawLines(on && session() !== null);
@@ -409,7 +409,7 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
       next.disabled = last.disabled = !node.children.length;
       promote.disabled = onMainLine(node);
       cut.disabled = !node.parent;
-      train.textContent = practice ? t('Stop', 'وقّف') : t('Practice', 'اتدرّب');
+      train.textContent = practice ? t('Stop', 'توقّف') : t('Practice', 'تدرّب');
       train.setAttribute('aria-pressed', String(practice !== null));
       train.disabled = !practice && (ending(node) !== null || !session());
       save.disabled = !session();
@@ -425,8 +425,8 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
       const parsed = parsePgn(await client.games.exportPgn(id));
       if (!disposed) open({ ...parsed, gameId: id }, ply);
     } catch {
-      if (!disposed) openDialog(doc, t('The game did not open', 'المباراة ما اتفتحتش'), t('Close', 'إغلاق'),
-        el(doc, 'p', {}, t('Check that the game has finished and the link is right, then try again.', 'اتأكد إن المباراة خلصت وإن الرابط سليم، وجرّب تاني.')));
+      if (!disposed) openDialog(doc, t('The game did not open', 'تعذّر فتح المباراة'), t('Close', 'إغلاق'),
+        el(doc, 'p', {}, t('Check that the game has finished and the link is right, then try again.', 'تأكّد من أن المباراة انتهت وأن الرابط صحيح، ثم حاول مرة أخرى.')));
     }
   }
 
@@ -465,5 +465,5 @@ function endingText(node: MoveNode, ar: boolean): string {
   if (!status.over) return '';
   if (status.reason === 'checkmate') return ar ? 'كش مات.' : 'Checkmate.';
   if (status.reason === 'stalemate') return ar ? 'تعادل بالخنق.' : 'Stalemate.';
-  return 'winner' in status && status.winner ? (ar ? 'المباراة خلصت بفوز.' : 'The game is won.') : (ar ? 'تعادل.' : 'Draw.');
+  return 'winner' in status && status.winner ? (ar ? 'انتهت المباراة بفوز.' : 'The game is won.') : (ar ? 'تعادل.' : 'Draw.');
 }

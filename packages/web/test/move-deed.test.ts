@@ -36,7 +36,7 @@ test('quiet moves name a check, an escape, development or the centre', () => {
 test('castling, Arabic, and a move that does not fit its position', () => {
   const castle = move('4k3/8/8/8/8/8/8/4K2R w K - 0 1', 'e1g1', 'O-O');
   assert.match(moveDeed(castle, undefined, false), /^Castles/);
-  assert.match(moveDeed(castle, undefined, true), /^بيّت/);
+  assert.match(moveDeed(castle, undefined, true), /^تبييت/);
   assert.equal(said('4k3/8/8/8/8/8/8/4K3 w - - 0 1', 'a1a8', 'Ra8'), '');
   assert.equal(said('not a position', 'a1a8', 'Ra8'), '');
 });

@@ -66,25 +66,25 @@ function outcomeLine(review: GameReviewResponse, ar: boolean): string {
   const { termination } = review;
   switch (outcomeOf(review)) {
     case 'won': switch (termination) {
-      case 'checkmate': return t('You won by checkmate.', 'كسبت بكش مات.');
-      case 'resignation': return t('You won by resignation.', 'كسبت باستسلام الخصم.');
-      case 'timeout': return t('You won on time.', 'كسبت لأن وقت الخصم خلص.');
-      case 'no_show': return t('You won because your opponent did not show up.', 'كسبت لأن الخصم ما حضرش.');
-      default: return t('You won.', 'كسبت المباراة.');
+      case 'checkmate': return t('You won by checkmate.', 'فزت بكش مات.');
+      case 'resignation': return t('You won by resignation.', 'فزت باستسلام الخصم.');
+      case 'timeout': return t('You won on time.', 'فزت لانتهاء وقت الخصم.');
+      case 'no_show': return t('You won because your opponent did not show up.', 'فزت لغياب الخصم.');
+      default: return t('You won.', 'فزت بالمباراة.');
     }
     case 'lost': switch (termination) {
       case 'checkmate': return t('You lost by checkmate.', 'خسرت بكش مات.');
       case 'resignation': return t('You lost by resignation.', 'خسرت بالاستسلام.');
-      case 'timeout': return t('You lost on time.', 'خسرت لأن وقتك خلص.');
+      case 'timeout': return t('You lost on time.', 'خسرت لانتهاء وقتك.');
       default: return t('You lost.', 'خسرت المباراة.');
     }
     case 'drew': switch (termination) {
-      case 'stalemate': return t('You drew by stalemate.', 'اتعادلت بالخنق.');
-      case 'agreement': return t('You drew by agreement.', 'اتعادلت بالاتفاق.');
-      case 'insufficient_material': return t('You drew: neither side had enough material left.', 'اتعادلت لعدم كفاية القطع.');
-      case 'fifty_move': return t('You drew by the fifty-move rule.', 'اتعادلت بقاعدة الخمسين نقلة.');
-      case 'threefold': return t('You drew by threefold repetition.', 'اتعادلت بتكرار الوضعية ثلاث مرات.');
-      default: return t('You drew.', 'اتعادلت.');
+      case 'stalemate': return t('You drew by stalemate.', 'تعادلت بالخنق.');
+      case 'agreement': return t('You drew by agreement.', 'تعادلت بالاتفاق.');
+      case 'insufficient_material': return t('You drew: neither side had enough material left.', 'تعادلت لعدم كفاية القطع.');
+      case 'fifty_move': return t('You drew by the fifty-move rule.', 'تعادلت بقاعدة الخمسين نقلة.');
+      case 'threefold': return t('You drew by threefold repetition.', 'تعادلت بتكرار الوضعية ثلاث مرات.');
+      default: return t('You drew.', 'تعادلت.');
     }
   }
 }
@@ -104,36 +104,36 @@ function evaluationStory(review: GameReviewResponse, swings: readonly Swing[], a
 
   if (outcome !== 'lost' && Math.min(worst.before, worst.after) <= LOSING) {
     return outcome === 'won'
-      ? t(`You came back from a losing position around move ${around(worst)}.`, `رجعت من وضعية خسرانة حوالين النقلة ${around(worst)}.`)
-      : t(`You held the draw from a losing position around move ${around(worst)}.`, `أنقذت التعادل من وضعية خسرانة حوالين النقلة ${around(worst)}.`);
+      ? t(`You came back from a losing position around move ${around(worst)}.`, `عدت من وضعية خاسرة قرابة النقلة ${around(worst)}.`)
+      : t(`You held the draw from a losing position around move ${around(worst)}.`, `أنقذت التعادل من وضعية خاسرة قرابة النقلة ${around(worst)}.`);
   }
   if (outcome !== 'won' && Math.max(best.before, best.after) >= WINNING) {
     const slip = own.filter((s) => s.before >= WINNING && s.after <= 0.5).sort((a, b) => b.drop - a.drop)[0];
     return slip
       ? t(`You were winning before ${moveName(slip.move)}, but that move gave the advantage away.`,
-        `كنت كسبان قبل ${moveName(slip.move)}، بس النقلة دي ضيّعت الأفضلية.`)
+        `كنت فائزًا قبل ${moveName(slip.move)}، لكن هذه النقلة أضاعت الأفضلية.`)
       : t(`You had a winning position around move ${around(best)} but did not convert it.`,
-        `كان عندك وضعية كسبانة حوالين النقلة ${around(best)} بس ما اتحوّلتش لفوز.`);
+        `كانت لديك وضعية رابحة قرابة النقلة ${around(best)} لكنها لم تتحول إلى فوز.`);
   }
   if (outcome !== 'drew' && complete && isTurningPoint(costliest, swings, outcome)) {
     const name = moveName(costliest.move), from = percent(costliest.before), to = percent(costliest.after);
     return costliest.mine
       ? t(`The game turned on ${name}, when your winning chances fell from ${from} to ${to}.`,
-        `المباراة اتحسمت عند ${name}: فرصتك في الفوز نزلت من ${from} لـ ${to}.`)
+        `حُسمت المباراة عند ${name}: انخفضت فرصتك في الفوز من ${from} إلى ${to}.`)
       : t(`The game turned on your opponent’s ${name}, when your winning chances rose from ${from} to ${to}.`,
-        `المباراة اتحسمت عند نقلة الخصم ${name}: فرصتك في الفوز زادت من ${from} لـ ${to}.`);
+        `حُسمت المباراة عند نقلة الخصم ${name}: ارتفعت فرصتك في الفوز من ${from} إلى ${to}.`);
   }
   if (complete && bothSides && costliest.drop < SWING && swings.every((s) => [s.before, s.after].every((c) => Math.abs(c - 0.5) <= CLOSE_MARGIN))) {
-    return t('The position stayed close in every move.', 'الوضعية فضلت متقاربة في كل النقلات.');
+    return t('The position stayed close in every move.', 'بقيت الوضعية متقاربة في كل النقلات.');
   }
   const slip = own.reduce<Swing | null>((a, b) => (a && a.drop >= b.drop ? a : b), null);
   if (slip && slip.drop >= SWING) {
     const name = moveName(slip.move), from = percent(slip.before), to = percent(slip.after);
     return t(`Your costliest reviewed move was ${name}: your winning chances fell from ${from} to ${to}.`,
-      `أغلى نقلة عليك في المراجعة كانت ${name}: فرصتك في الفوز نزلت من ${from} لـ ${to}.`);
+      `أغلى نقلة عليك في المراجعة كانت ${name}: انخفضت فرصتك في الفوز من ${from} إلى ${to}.`);
   }
   if (outcome !== 'drew' && complete && bothSides && costliest.drop < SWING) {
-    return t('No single move decided it: the advantage built up step by step.', 'مفيش نقلة واحدة حسمتها: الأفضلية اتبنت خطوة بخطوة.');
+    return t('No single move decided it: the advantage built up step by step.', 'لم تحسمها نقلة واحدة: بُنيت الأفضلية خطوة بخطوة.');
   }
   return '';
 }
@@ -156,14 +156,14 @@ function plainStory(review: GameReviewResponse, ar: boolean): string {
     .sort((a, b) => b.value - a.value);
   if (first && second && first.value > second.value) {
     return t(`Your strongest phase was the ${first.phase.en.toLowerCase()} (${isolate(score(first.value))}).`,
-      `أقوى مرحلة ليك كانت ${first.phase.ar} (${isolate(score(first.value))}).`);
+      `أقوى مراحلك كانت ${first.phase.ar} (${isolate(score(first.value))}).`);
   }
   const own = review.moves.filter((move) => moverOf(move) === review.playerColor);
   if (!own.length) return '';
   const slips = own.filter((move) => SLIPS.has(move.classification)).length;
   return slips
-    ? t(`Moves worth another look: ${isolate(String(slips))}.`, `نقلات تستاهل تراجعها تاني: ${isolate(String(slips))}.`)
-    : t('No mistakes or blunders in your reviewed moves.', 'مفيش أخطاء مؤثرة في نقلاتك المراجَعة.');
+    ? t(`Moves worth another look: ${isolate(String(slips))}.`, `نقلات تستحق مراجعتها: ${isolate(String(slips))}.`)
+    : t('No mistakes or blunders in your reviewed moves.', 'لا أخطاء مؤثرة في نقلاتك المراجَعة.');
 }
 
 /** The same, about two engines: nobody reading it won or lost, so each side goes by its colour. */
@@ -174,7 +174,7 @@ function engineSummary(review: GameReviewResponse, ar: boolean): string {
   const winner: Side = review.result === '0-1' ? 'black' : 'white';
   const ending = ENDINGS[review.termination];
   const how = ending ? ` ${t(...ending)}` : '';
-  const outcome = drew ? t(`The game was drawn${how}.`, `المباراة خلصت تعادل${how}.`) : t(`${side(winner)} won${how}.`, `${side(winner)} كسب${how}.`);
+  const outcome = drew ? t(`The game was drawn${how}.`, `انتهت المباراة بالتعادل${how}.`) : t(`${side(winner)} won${how}.`, `فاز ${side(winner)}${how}.`);
 
   const swings = swingsOf({ ...review, playerColor: winner });
   if (review.isPartial || !swings.length || swings.length !== review.moves.length) return outcome;
@@ -184,16 +184,16 @@ function engineSummary(review: GameReviewResponse, ar: boolean): string {
   if (costliest.drop >= SWING) {
     return `${outcome} ${!drew && isTurningPoint(costliest, swings, 'won')
       ? t(`It turned on ${name}, when ${mover}’s winning chances fell from ${from} to ${to}.`,
-        `المباراة اتحسمت عند ${name}: فرصة ${mover} في الفوز نزلت من ${from} لـ ${to}.`)
+        `حُسمت المباراة عند ${name}: فرصة ${mover} في الفوز انخفضت من ${from} إلى ${to}.`)
       : t(`The costliest move was ${name}: ${mover}’s winning chances fell from ${from} to ${to}.`,
-        `أغلى نقلة كانت ${name}: فرصة ${mover} في الفوز نزلت من ${from} لـ ${to}.`)}`;
+        `أغلى نقلة كانت ${name}: فرصة ${mover} في الفوز انخفضت من ${from} إلى ${to}.`)}`;
   }
   return drew ? outcome
-    : `${outcome} ${t('No single move decided it: the advantage built up step by step.', 'مفيش نقلة واحدة حسمتها: الأفضلية اتبنت خطوة بخطوة.')}`;
+    : `${outcome} ${t('No single move decided it: the advantage built up step by step.', 'لم تحسمها نقلة واحدة: بُنيت الأفضلية خطوة بخطوة.')}`;
 }
 const ENDINGS: Readonly<Record<string, readonly [string, string] | undefined>> = Object.assign(Object.create(null), {
   checkmate: ['by checkmate', 'بكش مات'],
-  timeout: ['on time', 'لأن وقت الخصم خلص'],
+  timeout: ['on time', 'لانتهاء وقت الخصم'],
   stalemate: ['by stalemate', 'بالخنق'],
   insufficient_material: ['because neither side had enough material left', 'لعدم كفاية القطع'],
   fifty_move: ['by the fifty-move rule', 'بقاعدة الخمسين نقلة'],
@@ -265,7 +265,7 @@ export function reviewSummary(doc: Document, review: GameReviewResponse, ar: boo
   };
   const numberCell = (value: number | null, text: (value: number) => string) => {
     const cell = el('td', value === null ? '—' : text(value));
-    if (value === null) cell.setAttribute('aria-label', t('Not enough to measure', 'مفيش بيانات كفاية'));
+    if (value === null) cell.setAttribute('aria-label', t('Not enough to measure', 'لا توجد بيانات كافية'));
     return cell;
   };
   const measured = (pick: (player: GameReviewPlayer) => number | null) =>
@@ -365,12 +365,12 @@ export function reviewSummary(doc: Document, review: GameReviewResponse, ar: boo
   const rated = measured((player) => player.gameRating);
   const explanation = () => {
     const how = el('details');
-    how.append(el('summary', t('How is this calculated?', 'إزاي بنحسب الأرقام دي؟')),
+    how.append(el('summary', t('How is this calculated?', 'كيف تُحسب هذه الأرقام؟')),
       el('p', t('Accuracy, from 0 to 100, measures how much of your winning chances each move kept. The closer to 100, the less your moves gave away.',
-        'الدقة رقم من 0 لـ 100 بيقيس كل نقلة حافظت على قد إيه من فرصتك في الفوز. كل ما قرب من 100، تبقى نقلاتك ضيّعت أقل.')));
+        'الدقة رقم من 0 إلى 100 يقيس كم حافظت كل نقلة على فرصتك في الفوز. كلما اقترب من 100 كان ما أضاعته نقلاتك أقل.')));
     if (rated) {
       how.append(el('p', t('Game rating is an estimate from this one game’s accuracy and your rating. It does not change your real rating.',
-        'تصنيف المباراة رقم تقديري من دقة المباراة دي بس ومن تصنيفك، ومش بيغيّر تصنيفك الحقيقي.')));
+        'تصنيف المباراة رقم تقديري من دقة هذه المباراة وحدها ومن تصنيفك، ولا يغيّر تصنيفك الحقيقي.')));
     }
     return how;
   };

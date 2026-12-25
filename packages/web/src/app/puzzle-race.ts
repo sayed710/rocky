@@ -28,7 +28,7 @@ export function mountPuzzleRace(root:HTMLElement,api:GambitClient,t:(ar:string,e
     }
     request(()=>api.users.joinRace(code));
   });
-  const resume=button(t('ارجع لآخر سباق','Resume last race'),'race-resume',()=>request(()=>api.users.readRace(saved),'resume'));
+  const resume=button(t('العودة إلى آخر سباق','Resume last race'),'race-resume',()=>request(()=>api.users.readRace(saved),'resume'));
   resume.hidden=!saved;
   const copy=button(t('انسخ الرمز','Copy code'),'race-copy',async()=>{
     try{await navigator.clipboard.writeText(input.value);copy.textContent=t('تم النسخ','Copied');}
@@ -37,7 +37,7 @@ export function mountPuzzleRace(root:HTMLElement,api:GambitClient,t:(ar:string,e
   copy.hidden=true;
   lobby.append(host,input,join,resume,copy);
   side.append(time,score,rival);
-  root.append(el('p',t('كش مات في نقلة واحدة. نفس الألغاز للاعبين. معاك ٩٠ ثانية أو ٣ أخطاء. الدعوة صالحة ٥ دقايق.',
+  root.append(el('p',t('كش مات في نقلة واحدة. نفس الألغاز للاعبين. لديك 90 ثانية أو 3 أخطاء. الدعوة صالحة 5 دقائق.',
     'Mate in one. Both players face the same puzzles. You have 90 seconds or three mistakes. Invitations last five minutes.')),
     lobby,status,error,layout);
   let current:RaceState|undefined,seq=0,closed=false,sending=false;
@@ -69,7 +69,7 @@ export function mountPuzzleRace(root:HTMLElement,api:GambitClient,t:(ar:string,e
       host.hidden=join.hidden=resume.hidden=true;input.readOnly=true;input.value=state.code;
       input.hidden=copy.hidden=!waiting;
       const seconds=Math.ceil(state.remainingMs/1000);
-      status.textContent=waiting?t('ابعت الرمز لمنافسك','Share this code privately'):
+      status.textContent=waiting?t('أرسل الرمز إلى منافسك','Share this code privately'):
         state.phase==='countdown'?t('البداية خلال ','Starting in ')+seconds:
         done?state.score===state.rivalScore?t('تعادل','Draw'):state.score>state.rivalScore?t('فزت','You won'):t('فاز منافسك','Opponent won'):
         !state.fen?t('انتهت محاولاتك. في انتظار منافسك','No attempts left. Waiting for your opponent'):
@@ -95,12 +95,12 @@ export function mountPuzzleRace(root:HTMLElement,api:GambitClient,t:(ar:string,e
       if(closed||seq!==token)return;
       const expired=e instanceof Error&&'status' in e&&e.status===404;
       if(current&&!expired){
-        error.textContent=t('بنحدّث حالة السباق…','Refreshing the race…');schedule(2000);
+        error.textContent=t('جارٍ تحديث حالة السباق…','Refreshing the race…');schedule(2000);
       }else{
         if(expired&&(kind==='resume'||current?.code===saved)){
           saved='';remember('');resume.hidden=true;
         }
-        error.textContent=t('السباق غير متاح. راجع الرمز أو ارجع لسباقك الحالي.','Race unavailable. Check the code or resume your active race.');
+        error.textContent=t('السباق غير متاح. راجع الرمز أو عد إلى سباقك الحالي.','Race unavailable. Check the code or resume your active race.');
         if(current){layout.replaceChildren();status.textContent='';showLobby();}
       }
     }finally{
