@@ -161,7 +161,7 @@ test('coach: the result and how it came about, from the player’s side', () => 
   assert.equal(say('1/2-1/2', 'threefold'), 'You drew by threefold repetition.');
   assert.equal(say('1-0', 'something_new'), 'You won.');
   assert.equal(say('0-1', 'toString'), 'You lost.');
-  assert.equal(say('1/2-1/2', 'agreement', true), 'اتعادلت بالاتفاق.');
+  assert.equal(say('1/2-1/2', 'agreement', true), 'تعادلت بالاتفاق.');
   assert.equal(coachSummary(review({ playerColor: 'black', result: '0-1', termination: 'resignation' }), false), 'You won by resignation.');
 });
 
@@ -171,7 +171,7 @@ test('coach: names the move that decided the game, whoever played it', () => {
     'You lost by checkmate. The game turned on \u20662.\u00a0Qd5\u2069, when your winning chances fell from \u206655%\u2069 to \u206615%\u2069.');
   assert.match(coachSummary(review({ result: '0-1', playerColor: 'black', moves }), false),
     /^You won by checkmate\. The game turned on your opponent’s \u20662\.\u00a0Qd5\u2069, when your winning chances rose from \u206645%\u2069 to \u206685%\u2069\.$/);
-  assert.match(coachSummary(review({ result: '0-1', moves }), true), /المباراة اتحسمت عند \u20662\.\u00a0Qd5\u2069/);
+  assert.match(coachSummary(review({ result: '0-1', moves }), true), /حُسمت المباراة عند \u20662\.\u00a0Qd5\u2069/);
 });
 
 test('coach: a partial review never claims to know the turning point', () => {
@@ -208,7 +208,7 @@ test('coach: close and gradual games need both sides to be known', () => {
 test('coach: without evaluations it falls back to phases, then to the move classes', () => {
   const players = { white: player(), black: null };
   assert.equal(coachSummary(review({ players }), false), 'You won by checkmate. Your strongest phase was the opening (\u206695.0\u2069).');
-  assert.equal(coachSummary(review({ players }), true), 'كسبت بكش مات. أقوى مرحلة ليك كانت الافتتاح (\u206695.0\u2069).');
+  assert.equal(coachSummary(review({ players }), true), 'فزت بكش مات. أقوى مراحلك كانت الافتتاح (\u206695.0\u2069).');
   const level = { white: player({ phases: { opening: 80, middlegame: 80, endgame: null } }), black: null };
   assert.equal(coachSummary(review({ players: level }), false), 'You won by checkmate.');
   const moves = [move(1, undefined, 'blunder'), move(2, undefined, 'blunder'), move(3)];
@@ -231,6 +231,6 @@ test('a game between two engines is told by colour: nobody reading it won or los
   assert.equal(say({ result: '1/2-1/2', termination: 'threefold' }), 'The game was drawn by threefold repetition.');
   assert.equal(say({ result: '1-0', termination: 'toString' }), 'White won.');
   assert.match(say({ result: '1-0', moves: [move(1, [0.5, 0.5]), move(2, [0.5, 0.48])] }), /No single move decided it/);
-  assert.equal(say({ result: '1/2-1/2', termination: 'threefold' }, true), 'المباراة خلصت تعادل بتكرار الوضعية ثلاث مرات.');
-  assert.doesNotMatch(say({ result: '0-1', moves }, true) + say({ result: '1-0', moves }, true), /فرصتك|كسبت|خسرت/);
+  assert.equal(say({ result: '1/2-1/2', termination: 'threefold' }, true), 'انتهت المباراة بالتعادل بتكرار الوضعية ثلاث مرات.');
+  assert.doesNotMatch(say({ result: '0-1', moves }, true) + say({ result: '1-0', moves }, true), /فرصتك|فزت|خسرت/);
 });

@@ -145,7 +145,7 @@ for (const locale of ['en', 'ar'] as const) {
     await page.locator('#flip').click();
 
     // An open question keeps its answer off the arrow and the status line.
-    await button('Retry', 'جرّب تاني').click();
+    await button('Retry', 'حاول مجددًا').click();
     await expect(page.locator('.review-suggestion')).toHaveCount(0);
     await expect(status).not.toContainText('e7e5');
     await button('Leave', 'خروج').click();
@@ -326,7 +326,7 @@ for (const locale of ['en', 'ar'] as const) {
 
     // The first stop is the last book move; it names the opening.
     await button('Start review', 'ابدأ المراجعة').click();
-    const next = button('Next key moment', 'التالي، النقلة المهمة الجاية');
+    const next = button('Next key moment', 'التالي، النقلة المهمة التالية');
     await expect(next).toBeFocused();
     await expect(guide.locator('.rg-coach')).toContainText('Bishop’s Opening (C23)');
     await expect(guide.locator('.rg-title')).toContainText('1 / 5');
@@ -334,7 +334,7 @@ for (const locale of ['en', 'ar'] as const) {
     await expect(page.locator('#game-moves')).toBeHidden();
     await next.click();
     await expect(guide.locator('.rg-head')).toContainText('Nf6');
-    await expect(guide.locator('.rg-coach p').first()).toHaveText(ar ? 'الحصان دخل اللعب. الخصم عنده مات إجباري بعد النقلة.' : 'Brings the knight into the game. The opponent now has forced mate.');
+    await expect(guide.locator('.rg-coach p').first()).toHaveText(ar ? 'الحصان يدخل اللعب. لدى الخصم مات إجباري بعد النقلة.' : 'Brings the knight into the game. The opponent now has forced mate.');
     await expect(square(page, 'f6')).toHaveCount(1);
 
     // Explain: step by step on the board, then back to the reviewed move.
@@ -349,7 +349,7 @@ for (const locale of ['en', 'ar'] as const) {
     await expect(square(page, 'f3')).toHaveCount(1);
     await button('Previous step', 'الخطوة السابقة').click();
     await expect(step).toHaveText('g6');
-    await button('Done', 'تمام').click();
+    await button('Done', 'تم').click();
     await expect(square(page, 'f6')).toHaveCount(1);
     await expect(square(page, 'g6')).toHaveCount(0);
     await expect(button('Explain', 'اشرح')).toBeFocused();
@@ -363,12 +363,12 @@ for (const locale of ['en', 'ar'] as const) {
     await expect(page.locator('[data-square=f6] .review-badge [data-grade=blunder]')).toBeVisible();
 
     // Retry: a wrong move comes back, a hint helps, the best move is accepted.
-    await button('Retry', 'جرّب تاني').click();
+    await button('Retry', 'حاول مجددًا').click();
     const said = guide.locator('.rg-lab [role=status]');
     await expect(page.locator('#status')).not.toContainText('g7g6');
     await page.locator('[data-square=d7]').click();
     await page.locator('[data-square=d6]').click();
-    await expect(said).toContainText(ar ? 'جرّب تاني' : 'Try again');
+    await expect(said).toContainText(ar ? 'حاول مرة أخرى' : 'Try again');
     await expect(square(page, 'd7')).toHaveCount(1);
     await button('Hint', 'تلميح').click();
     await expect(page.locator('[data-square=g7]')).toHaveClass(/review-square/);
@@ -391,7 +391,7 @@ for (const locale of ['en', 'ar'] as const) {
 
     await page.setViewportSize({ width: 375, height: 812 });
     expect(await sticks()).toBe(true);
-    await button('Retry', 'جرّب تاني').click();
+    await button('Retry', 'حاول مجددًا').click();
     await expect(page.locator('#board')).toBeInViewport({ ratio: 0.95 });
     await expect(button('Hint', 'تلميح')).toBeInViewport();
     expect(await sticks()).toBe(true);

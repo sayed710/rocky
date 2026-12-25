@@ -5,6 +5,7 @@
  * metadata/clock/status indicators, and player action controls (draw, resign,
  * abort, claim flag) for `/game/:id` routes.
  */
+import { dateLocale } from '../i18n/metadata.js';
 import type { App } from './composition.js';
 import type { GambitClient } from '../api/client.js';
 import { mountBoard, type MountedBoard } from './board.js';
@@ -1768,7 +1769,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         }
         if(vacationStatus){
           vacationStatus.hidden=until===null;
-          const label=until===null?'':i18n.t('game.vacation.until')+' '+new Date(until).toLocaleString(i18n.locale);
+          const label=until===null?'':i18n.t('game.vacation.until')+' '+new Date(until).toLocaleString(dateLocale(i18n.locale));
           if(vacationStatus.textContent!==label)vacationStatus.textContent=label;
         }
       },

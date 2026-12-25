@@ -28,9 +28,9 @@ export function openShare(doc: Document, ar: boolean, shared: Shared): void {
   };
   const copy = (name: string, field: HTMLInputElement | HTMLTextAreaElement): HTMLButtonElement =>
     button(t('Copy', 'نسخ'), t(`Copy ${name}`, `انسخ ${name}`), () => {
-      const failed = (): void => { field.select(); say(t('Copying is blocked here. The text is selected: copy it yourself.', 'النسخ مقفول هنا. النص متحدد، انسخه بنفسك.')); };
+      const failed = (): void => { field.select(); say(t('Copying is blocked here. The text is selected: copy it yourself.', 'النسخ محظور هنا. النص محدد، انسخه بنفسك.')); };
       if (!write) { failed(); return; }
-      void write(Promise.resolve(field.value)).then(() => say(t(`${name} copied.`, `اتنسخ: ${name}.`)), failed);
+      void write(Promise.resolve(field.value)).then(() => say(t(`${name} copied.`, `تم نسخ ${name}.`)), failed);
     });
   const field = (name: string, value: string): HTMLElement => {
     const input = el(doc, 'input', { readonly: '', dir: 'ltr', 'aria-label': name });
@@ -40,7 +40,7 @@ export function openShare(doc: Document, ar: boolean, shared: Shared): void {
   };
 
   const pgn = el(doc, 'textarea', { readonly: '', dir: 'ltr', rows: '5', 'aria-label': 'PGN' });
-  pgn.placeholder = t('Loading…', 'بيتحمّل…');
+  pgn.placeholder = t('Loading…', 'جارٍ التحميل…');
   const copyPgn = copy('PGN', pgn);
   const savePgn = button(t('Download PGN', 'نزّل PGN'), t('Download PGN', 'نزّل PGN'), () =>
     saveFile(doc, { filename: `${shared.name}.pgn`, text: pgn.value }));
@@ -48,7 +48,7 @@ export function openShare(doc: Document, ar: boolean, shared: Shared): void {
   shared.pgn().then((text) => {
     pgn.value = text;
     copyPgn.disabled = savePgn.disabled = false;
-  }, () => { pgn.placeholder = t('The PGN could not be loaded. Close and try again.', 'ملف PGN ما اتحمّلش. اقفل وحاول تاني.'); });
+  }, () => { pgn.placeholder = t('The PGN could not be loaded. Close and try again.', 'تعذّر تحميل ملف PGN. أغلق وحاول مرة أخرى.'); });
 
   const picture = el(doc, 'div', { class: 'rd-picture' });
   const saveImage = button(t('Download image', 'نزّل الصورة'), t('Download image', 'نزّل الصورة'), () => {
@@ -63,10 +63,10 @@ export function openShare(doc: Document, ar: boolean, shared: Shared): void {
   saveImage.disabled = true;
   boardImage(doc, shared.position, shared.flipped, shared.last).then((canvas) => {
     canvas.setAttribute('role', 'img');
-    canvas.setAttribute('aria-label', t('The position on the board', 'الوضع اللي على الرقعة'));
+    canvas.setAttribute('aria-label', t('The position on the board', 'الوضع على الرقعة'));
     picture.replaceChildren(canvas);
     saveImage.disabled = false;
-  }, () => { picture.textContent = t('The image could not be drawn.', 'الصورة ما اترسمتش.'); });
+  }, () => { picture.textContent = t('The image could not be drawn.', 'تعذّر رسم الصورة.'); });
 
   openDialog(doc, t('Share', 'مشاركة'), t('Close', 'إغلاق'),
     field(t('Link', 'الرابط'), shared.link),

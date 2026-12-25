@@ -362,7 +362,7 @@ test('library filter, hint, solution, retry and unaided completion survive reloa
       await openSettings(tab);
       await tab.selectOption('#locale-select','ar');
       await tab.keyboard.press('Escape');
-      await expect(panel).toContainText('✓ صح، كمّل');
+      await expect(panel).toContainText('✓ صحيح، تابع');
       await expect(panel).toContainText('#'+id);
       await openSettings(tab);
       await tab.selectOption('#locale-select','en');

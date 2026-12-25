@@ -61,7 +61,7 @@ export function renderPlayerCard(host:HTMLElement,api:UsersApi,handle:string,own
     const fields=tag('fieldset');body.prepend(fields);
     fields.append(tag('legend',t('Public profile · visible to everyone','ملف عام · المعلومات ظاهرة للجميع')));
     const file=tag('input');file.type='file';file.accept='image/jpeg,image/png,image/webp';
-    const upload=tag('label',t('Photo · up to 5 MB','صورة · حتى ٥ ميجابايت'));upload.append(file);fields.append(upload);
+    const upload=tag('label',t('Photo · up to 5 MB','صورة · حتى 5 ميجابايت'));upload.append(file);fields.append(upload);
     const draft={...initial};
     for(const [key,title,max] of [['name',t('Display name','الاسم الظاهر'),60],['location',t('Country or city','البلد أو المدينة'),60],['bio',t('Short bio','نبذة قصيرة'),50],['about',t('About me','عني'),1200]] as const){
       const label=tag('label',title),input=key==='about'?tag('textarea'):tag('input');
@@ -99,7 +99,7 @@ export function renderPlayerCard(host:HTMLElement,api:UsersApi,handle:string,own
       const input=file.files?.[0];if(!input)return;
       busy(true);status.textContent='';
       try{pixels=await crop(input,doc);preview();}
-      catch{file.value='';status.textContent=t('Choose a JPEG, PNG or WebP up to 5 MB.','اختر صورة JPEG أو PNG أو WebP حتى ٥ ميجابايت.');}
+      catch{file.value='';status.textContent=t('Choose a JPEG, PNG or WebP up to 5 MB.','اختر صورة JPEG أو PNG أو WebP حتى 5 ميجابايت.');}
       finally{busy(false);}
     };
   }

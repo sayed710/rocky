@@ -28,7 +28,7 @@ export function reviewVoice(doc: Document, ar: boolean, words: () => string, pau
     if (!speech || !win) return;
     const voices = speech.getVoices();
     if (wait && !voices.length) {
-      status.textContent = t('Loading voices…', 'جاري تحميل الأصوات…');
+      status.textContent = t('Loading voices…', 'جارٍ تحميل الأصوات…');
       face(t('Cancel', 'إلغاء'), true);
       const retry = (): void => { stop(); read(false); };
       const timeout = setTimeout(retry, 3000);
@@ -44,7 +44,7 @@ export function reviewVoice(doc: Document, ar: boolean, words: () => string, pau
     const voice = voices.find((v) => v.localService && v.lang.toLowerCase().split(/[-_]/)[0] === lang);
     if (!voice) {
       status.textContent = t('No local English voice available. Check your device speech settings.',
-        'مفيش صوت عربي محلي متاح. راجع إعدادات النطق على جهازك.');
+        'لا يوجد صوت عربي محلي متاح. راجع إعدادات النطق على جهازك.');
       return;
     }
     const utterance = new win.SpeechSynthesisUtterance(words().replace(/[\u2066-\u2069]/g, ''));
@@ -54,7 +54,7 @@ export function reviewVoice(doc: Document, ar: boolean, words: () => string, pau
       if (active !== utterance) return;
       active = undefined;
       stop();
-      if (event.type === 'error') status.textContent = t('Playback failed. Try again.', 'تعذّر تشغيل الصوت. حاول تاني.');
+      if (event.type === 'error') status.textContent = t('Playback failed. Try again.', 'تعذّر تشغيل الصوت. حاول مرة أخرى.');
     };
     active = utterance;
     status.textContent = '';

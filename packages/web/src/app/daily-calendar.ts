@@ -1,3 +1,4 @@
+import { dateLocale } from '../i18n/metadata.js';
 const ms=86400000;
 export type Progress=Map<number,boolean>;
 
@@ -17,7 +18,7 @@ export function dailyCalendar(doc:Document,t:(ar:string,en:string)=>string,local
   const root=make('section');root.className='daily-calendar';
   const date=(day:number)=>new Date(ms*day);
   const format=(day:number,options:Intl.DateTimeFormatOptions)=>
-    date(day).toLocaleDateString(locale,{...options,timeZone:'UTC',calendar:'gregory'});
+    date(day).toLocaleDateString(dateLocale(locale),{...options,timeZone:'UTC',calendar:'gregory'});
   const heading=make('strong');heading.role='status';
   const controls=make('div');controls.className='daily-controls';
   function action(label:string,fn:()=>void){
@@ -54,7 +55,7 @@ export function dailyCalendar(doc:Document,t:(ar:string,en:string)=>string,local
     }
   }
   root.append(heading,controls,grid,make('small',t(
-    'آخر ٣٦٥ يومًا بتوقيت UTC. ✓ تم الحل. الأيام السابقة للتدريب فقط.',
+    'آخر 365 يومًا بتوقيت UTC. ✓ تم الحل. الأيام السابقة للتدريب فقط.',
     'Last 365 days in UTC. ✓ Solved. Past days are for practice only.')));
   draw();return root;
 }

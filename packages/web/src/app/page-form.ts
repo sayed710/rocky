@@ -24,13 +24,13 @@ export interface FormField {
 export function refusal(error: unknown, ar: boolean): string {
   const t = (en: string, arabic: string): string => (ar ? arabic : en);
   switch (error instanceof HttpError ? error.status : 0) {
-    case 401: return t('Sign in again, then try once more.', 'سجّل دخولك من جديد وحاول تاني.');
-    case 403: return t('Your account is not allowed to do this.', 'حسابك مش مسموح له بكده.');
-    case 404: return t('This is not here any more. Refresh the page.', 'الحاجة دي مبقتش موجودة. حدّث الصفحة.');
-    case 409: return t('Something changed in the meantime. Refresh the page and try again.', 'في حاجة اتغيرت. حدّث الصفحة وحاول تاني.');
-    case 429: return t('You have done this many times. Wait a little and try again.', 'عملت كده مرات كتير. استنى شوية وحاول تاني.');
-    case 400: case 422: return t('The server did not accept this: ', 'السيرفر ما قبلش البيانات: ') + (error as Error).message;
-    default: return t('It did not go through. Check your connection and try again.', 'الطلب ما وصلش. اتأكد من النت وحاول تاني.');
+    case 401: return t('Sign in again, then try once more.', 'سجّل الدخول من جديد ثم حاول مرة أخرى.');
+    case 403: return t('Your account is not allowed to do this.', 'حسابك لا يملك صلاحية هذا الإجراء.');
+    case 404: return t('This is not here any more. Refresh the page.', 'لم يعد هذا موجودًا. حدّث الصفحة.');
+    case 409: return t('Something changed in the meantime. Refresh the page and try again.', 'تغيّر شيء في هذه الأثناء. حدّث الصفحة وحاول مرة أخرى.');
+    case 429: return t('You have done this many times. Wait a little and try again.', 'كررت هذا مرات كثيرة. انتظر قليلًا ثم حاول مرة أخرى.');
+    case 400: case 422: return t('The server did not accept this: ', 'لم يقبل الخادم البيانات: ') + (error as Error).message;
+    default: return t('It did not go through. Check your connection and try again.', 'لم يصل الطلب. تأكّد من اتصالك بالإنترنت وحاول مرة أخرى.');
   }
 }
 
@@ -79,7 +79,7 @@ export function openForm(doc: Document, ar: boolean, form: {
     const blank = rows.find(({ field }) => field.required && values[field.name] === '');
     if (blank) { blank.control.focus(); return; }
     send.disabled = true;
-    status.textContent = t('Sending…', 'بيتبعت…');
+    status.textContent = t('Sending…', 'جارٍ الإرسال…');
     form.submit(values).then((done) => {
       if (!done) return;
       body.replaceChildren(status);

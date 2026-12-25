@@ -27,7 +27,7 @@ export function boardMarks(board:HTMLElement,tools:HTMLElement,i18n:I18n){
     clear.textContent=ar?'مسح الرسم':'Clear marks';
     toggle.textContent=enabled?(ar?'إنهاء الرسم':'Stop drawing'):(ar?'ارسم على الرقعة':'Draw on board');
     toggle.setAttribute('aria-pressed',String(enabled));
-    help.textContent=ar?'اختار مربعين لرسم سهم أو نفس المربع مرتين لدائرة. كرّر لإزالة العلامة.':
+    help.textContent=ar?'اختر مربعين لرسم سهم، أو المربع نفسه مرتين لدائرة. كرّر لإزالة العلامة.':
       'Choose two squares for an arrow, or the same square twice for a circle. Repeat to remove.';
     help.hidden=palette.hidden=!enabled;
     clear.hidden=!enabled&&!marks.size;

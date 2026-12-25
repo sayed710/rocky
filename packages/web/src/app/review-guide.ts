@@ -49,7 +49,7 @@ export function mountReviewGuide(root: HTMLElement, review: GameReviewResponse, 
   };
   renderSound();
   const settings = button('⚙', t('Review settings', 'إعدادات المراجعة'), () => openReviewSettings(doc, ar), 'button rg-icon');
-  const analyse = button(t('Analysis', 'تحليل'), t('Analyse this position freely', 'حلّل الوضع ده براحتك'), () => host.analyse?.(), 'button rg-analyse');
+  const analyse = button(t('Analysis', 'تحليل'), t('Analyse this position freely', 'حلّل هذا الوضع بحرية'), () => host.analyse?.(), 'button rg-analyse');
   analyse.hidden = !host.analyse;
   const top = el(doc, 'div', { class: 'rg-top' }, back, heading, analyse, sound, settings);
 
@@ -141,7 +141,7 @@ export function mountReviewGuide(root: HTMLElement, review: GameReviewResponse, 
     }
     const done = moments.every((i) => i <= index);
     key.textContent = done ? t('Summary', 'الملخص') : t('Next', 'التالي');
-    key.title = done ? t('Summary', 'الملخص') : t('Next key moment', 'التالي، النقلة المهمة الجاية');
+    key.title = done ? t('Summary', 'الملخص') : t('Next key moment', 'التالي، النقلة المهمة التالية');
     key.setAttribute('aria-label', key.title);
     heading.replaceChildren(el(doc, 'span', {}, t('Key moments', 'النقلات المهمة')), ' ',
       el(doc, 'bdi', { dir: 'ltr' }, `${moments.filter((i) => i <= index).length} / ${moments.length}`));

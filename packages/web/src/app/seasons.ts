@@ -1,3 +1,4 @@
+import { dateLocale } from '../i18n/metadata.js';
 import type {GambitClient} from '../api/client.js';
 import type {TournamentDetail} from '../api/models.js';
 import type {I18n} from '../i18n/manager.js';
@@ -48,7 +49,7 @@ export function mountSeasons(doc:Document,api:GambitClient,i18n:I18n,id:string|n
     try{
       const result=await api.tournaments.league(ago);
       if(key!==request)return;
-      const date=(ms:number)=>new Date(ms).toLocaleDateString(i18n.locale,{timeZone:'UTC',year:'numeric',month:'short',day:'numeric'});
+      const date=(ms:number)=>new Date(ms).toLocaleDateString(dateLocale(i18n.locale),{timeZone:'UTC',year:'numeric',month:'short',day:'numeric'});
       const range=node('p',date(result.start)+' – '+date(result.end-1));
       range.id='league-range';
       body.replaceChildren(range);

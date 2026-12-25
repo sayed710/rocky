@@ -1,3 +1,4 @@
+import { dateLocale } from '../i18n/metadata.js';
 import type { GambitClient } from '../api/client.js';
 import type { GameSummary, StudyView } from '../api/models.js';
 import { el } from './dom.js';
@@ -39,7 +40,7 @@ export function openAnalysisPicker(doc: Document, ar: boolean, client: GambitCli
   const load = (): void => {
     let analysis: ParsedGame;
     try { analysis = readAnalysis(text.value); } catch {
-      status.textContent = t('This is not a PGN or a FEN we can read. Check that nothing is missing.', 'النص ده مش PGN ولا FEN مفهوم. اتأكد إن مفيش حاجة ناقصة.');
+      status.textContent = t('This is not a PGN or a FEN we can read. Check that nothing is missing.', 'هذا النص ليس PGN ولا FEN مفهومًا. تأكّد من أنه كامل.');
       text.focus();
       return;
     }
@@ -51,48 +52,48 @@ export function openAnalysisPicker(doc: Document, ar: boolean, client: GambitCli
   });
 
   const list = (title: string): { root: HTMLElement; fill: (rows: Node[], empty: string) => void } => {
-    const body = el(doc, 'div', { class: 'rd-list' }, t('Loading…', 'بيتحمّل…'));
+    const body = el(doc, 'div', { class: 'rd-list' }, t('Loading…', 'جارٍ التحميل…'));
     return { root: el(doc, 'details', { class: 'rd-more' }, el(doc, 'summary', {}, title), body),
       fill: (rows, empty) => body.replaceChildren(...(rows.length ? rows : [empty])) };
   };
   const games = list(t('My finished games', 'مبارياتي المنتهية'));
   const saved = list(t('Saved analyses', 'التحليلات المحفوظة'));
-  const failed = t('Could not load. Close and try again.', 'ما اتحمّلش. اقفل وحاول تاني.');
-  const nothing = t('Nothing saved yet. Press Save under the board.', 'لسه مفيش حاجة محفوظة. دوس «احفظ» وانت بتحلّل.');
-  const day = (iso: string): string => new Date(iso).toLocaleDateString(ar ? 'ar-EG' : 'en-GB', { day: 'numeric', month: 'short' });
+  const failed = t('Could not load. Close and try again.', 'تعذّر التحميل. أغلق وحاول مرة أخرى.');
+  const nothing = t('Nothing saved yet. Press Save under the board.', 'لا شيء محفوظ بعد. اضغط «احفظ» أثناء التحليل.');
+  const day = (iso: string): string => new Date(iso).toLocaleDateString(ar ? dateLocale('ar') : 'en-GB', { day: 'numeric', month: 'short' });
   const gameRow = (game: GameSummary): HTMLElement => {
     const white = game.whiteId === session!.userId;
     const won = game.result === (white ? '1-0' : '0-1');
-    const result = game.result === '1/2-1/2' ? t('Draw', 'تعادل') : won ? t('Won', 'كسبت') : t('Lost', 'خسرت');
+    const result = game.result === '1/2-1/2' ? t('Draw', 'تعادل') : won ? t('Won', 'فزت') : t('Lost', 'خسرت');
     return buttonOf(doc, `${result} · ${game.opponentHandle ?? '?'} · ${Math.ceil(game.plyCount / 2)} ${t('moves', 'نقلة')} · ${day(game.startedAt)}`,
       () => { dialog.close(); actions.openGame(game.id); }, 'rd-row');
   };
   const studyRow = (study: StudyView): HTMLElement => {
     const row = el(doc, 'div', { class: 'rd-pair' });
     const open = buttonOf(doc, study.name, () => {
-      status.textContent = t('Opening…', 'بيتفتح…');
+      status.textContent = t('Opening…', 'جارٍ الفتح…');
       client.studies.exportPgn(study.id).then((pgn) => start({ root: parsePgn(pgn).root, tags: savedTags(study.description) }))
-        .catch(() => { status.textContent = t('This analysis could not be opened.', 'التحليل ده ما اتفتحش.'); });
+        .catch(() => { status.textContent = t('This analysis could not be opened.', 'تعذّر فتح هذا التحليل.'); });
     }, 'rd-row');
     let sure = false;
-    const remove = buttonOf(doc, t('Delete', 'امسح'), () => {
+    const remove = buttonOf(doc, t('Delete', 'احذف'), () => {
       if (!sure) { sure = true; remove.textContent = t('Really delete?', 'متأكد؟'); return; }
       client.studies.remove(study.id).then(() => { row.remove(); if (!saved.root.querySelector('.rd-row')) saved.fill([], nothing); },
-        () => { status.textContent = t('It could not be deleted. Try again.', 'ما اتمسحش. حاول تاني.'); });
+        () => { status.textContent = t('It could not be deleted. Try again.', 'تعذّر الحذف. حاول مرة أخرى.'); });
     });
     row.append(open, remove);
     return row;
   };
   if (session) {
     client.users.games(session.handle, { limit: 20 }).then(
-      (all) => games.fill(all.filter((game) => game.result && game.plyCount > 0).map(gameRow), t('No finished games yet.', 'لسه مفيش مباريات منتهية.')),
+      (all) => games.fill(all.filter((game) => game.result && game.plyCount > 0).map(gameRow), t('No finished games yet.', 'لا توجد مباريات منتهية بعد.')),
       () => games.fill([], failed));
     // Studies written by hand stay out of this list: it opens one chapter only, and it can delete.
     client.studies.listStudies({ ownerId: session.userId, search: SAVED_ANALYSIS, limit: 50 }).then(
       ({ items }) => saved.fill(items.filter((study) => isSavedAnalysis(study.description)).map(studyRow), nothing),
       () => saved.fill([], failed));
   } else {
-    for (const part of [games, saved]) part.fill([], t('Sign in to see them.', 'سجّل دخولك عشان تشوفها.'));
+    for (const part of [games, saved]) part.fill([], t('Sign in to see them.', 'سجّل الدخول لرؤيتها.'));
   }
 
   const dialog = openDialog(doc, t('New analysis', 'تحليل جديد'), t('Close', 'إغلاق'),
@@ -117,14 +118,14 @@ export function openSave(doc: Document, ar: boolean, client: GambitClient, sugge
     event.preventDefault();
     if (!name.value.trim()) { name.focus(); return; }
     save.disabled = true;
-    status.textContent = t('Saving…', 'بيتحفظ…');
+    status.textContent = t('Saving…', 'جارٍ الحفظ…');
     client.studies.create({ name: name.value.trim(), description: savedDescription(tags), visibility: 'private', variant }, pgn).then(({ id }) => {
       const link = el(doc, 'a', { href: `/studies/${id}` }, t('Open it in Studies', 'افتحه في الدراسات'));
-      status.replaceChildren(t('Saved. Only you can see it. ', 'اتحفظ، ومحدش غيرك يشوفه. '), link);
+      status.replaceChildren(t('Saved. Only you can see it. ', 'تم الحفظ، ولا يراه أحد غيرك. '), link);
       save.hidden = true;
     }, () => {
       save.disabled = false;
-      status.textContent = t('It was not saved. Try again.', 'ما اتحفظش. حاول تاني.');
+      status.textContent = t('It was not saved. Try again.', 'تعذّر الحفظ. حاول مرة أخرى.');
     });
   });
   openDialog(doc, t('Save analysis', 'احفظ التحليل'), t('Close', 'إغلاق'), form);

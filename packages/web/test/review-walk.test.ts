@@ -53,7 +53,7 @@ test('an error is explained by the change in standing when the API sends winning
   const said = (before: number, after: number, ar = false) =>
     moveReason(review([move('mistake', { winBefore: before, winAfter: after })]), 0, ar);
   assert.equal(said(0.9, 0.5), 'Black was winning and is now equal.');
-  assert.equal(said(0.9, 0.5, true), 'الأسود كان كسبان وبقى متعادل.');
+  assert.equal(said(0.9, 0.5, true), 'الأسود كان فائزًا وأصبح متعادلًا.');
   assert.equal(said(0.75, 0.62), 'Black is still better, but gave up \u206613%\u2069 of the winning chances.');
   assert.match(said(0.5, 0.5), /fell by 1\.50 pawns/);
 });

@@ -56,7 +56,7 @@ export function openPositionEditor(doc: Document, ar: boolean, from: Position, f
   let held = '';
 
   const names: Record<string, string> = ar
-    ? { K: 'ملك', Q: 'وزير', R: 'طابية', B: 'فيل', N: 'حصان', P: 'بيدق' }
+    ? { K: 'ملك', Q: 'وزير', R: 'رخ', B: 'فيل', N: 'حصان', P: 'بيدق' }
     : { K: 'king', Q: 'queen', R: 'rook', B: 'bishop', N: 'knight', P: 'pawn' };
   const nameOf = (piece: string): string => {
     const white = piece < 'a', kind = names[piece.toUpperCase()]!;
@@ -88,7 +88,7 @@ export function openPositionEditor(doc: Document, ar: boolean, from: Position, f
         const pale = (file.charCodeAt(0) + rank) % 2 === 0;
         const cell = el(doc, 'button', {
           type: 'button', class: `cb-sq ${pale ? 'cb-light' : 'cb-dark'}${held === square ? ' cb-selected' : ''}`,
-          'data-square': square, 'aria-label': `${square} ${piece ? nameOf(piece) : t('empty', 'فاضي')}`,
+          'data-square': square, 'aria-label': `${square} ${piece ? nameOf(piece) : t('empty', 'فارغ')}`,
         }, ...(piece ? [art(piece)] : []));
         cell.addEventListener('click', () => press(square));
         if (piece) {
@@ -132,12 +132,12 @@ export function openPositionEditor(doc: Document, ar: boolean, from: Position, f
     return node;
   };
   const palette = el(doc, 'div', { class: 'pe-tools', role: 'group', 'aria-label': t('Pieces', 'القطع'), dir: 'ltr' },
-    tool(null, t('Move pieces', 'حرّك القطع'), '✥'), ...PIECES.map((p) => tool(p, nameOf(p), art(p))),
-    tool('', t('Remove pieces', 'امسح القطع'), '✕'), ...PIECES.map((p) => tool(p.toLowerCase(), nameOf(p.toLowerCase()), art(p.toLowerCase()))));
+    tool(null, t('Move pieces', 'تحريك القطع'), '✥'), ...PIECES.map((p) => tool(p, nameOf(p), art(p))),
+    tool('', t('Remove pieces', 'إزالة القطع'), '✕'), ...PIECES.map((p) => tool(p.toLowerCase(), nameOf(p.toLowerCase()), art(p.toLowerCase()))));
 
   const side = el(doc, 'select', {}, el(doc, 'option', { value: 'w' }, t('White to move', 'الدور على الأبيض')),
     el(doc, 'option', { value: 'b' }, t('Black to move', 'الدور على الأسود')));
-  side.setAttribute('aria-label', t('Side to move', 'الدور على مين'));
+  side.setAttribute('aria-label', t('Side to move', 'الدور على'));
   side.addEventListener('change', () => { turn = side.value; render(); });
   const boxes = new Map(CASTLES.map(([right]) => {
     const box = el(doc, 'input', { type: 'checkbox' });
@@ -161,14 +161,14 @@ export function openPositionEditor(doc: Document, ar: boolean, from: Position, f
     node.addEventListener('click', run);
     return node;
   };
-  const done = plain(t('Analyse this position', 'حلّل الوضع ده'), () => {
+  const done = plain(t('Analyse this position', 'حلّل هذا الوضع'), () => {
     try {
       const position = positionFrom(fen.value, variant);
       dialog.close();
       use(position);
     } catch {
       status.textContent = t('This position cannot be played. Each side needs one king, no pawns on the first or last row, and the side that just moved cannot be in check.',
-        'الوضع ده ما ينفعش يتلعب. لازم ملك واحد لكل طرف، ومفيش بيادق على أول أو آخر صف، واللي لسه لاعب ما يكونش في كش.');
+        'لا يمكن اللعب من هذا الوضع. يجب أن يكون لكل طرف ملك واحد، وألا توجد بيادق على الصف الأول أو الأخير، وألا يكون من لعب للتو في كش.');
     }
   }, 'button primary');
 
@@ -180,7 +180,7 @@ export function openPositionEditor(doc: Document, ar: boolean, from: Position, f
         castle('k', t('Black short', 'أسود قصير')), castle('q', t('Black long', 'أسود طويل'))),
       el(doc, 'div', { class: 'rg-actions' },
         plain(t('Start position', 'وضع البداية'), () => read(Position.initial(variant).fen())),
-        plain(t('Clear', 'فضّي الرقعة'), () => read('8/8/8/8/8/8/8/8 w - - 0 1')),
+        plain(t('Clear', 'أفرغ الرقعة'), () => read('8/8/8/8/8/8/8/8 w - - 0 1')),
         plain(t('Flip', 'اقلب'), () => { flipped = !flipped; render(); })),
       fen, status, done)));
   dialog.classList.add('rd-wide');

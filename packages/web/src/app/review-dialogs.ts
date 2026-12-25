@@ -29,7 +29,7 @@ export function openReviewSettings(doc: Document, ar: boolean, walking = true): 
   const toggle = (text: string, name: 'arrows' | 'marks' | 'bar' | 'times' | 'voice'): HTMLLabelElement =>
     check(doc, text, now[name], (on) => setReviewPreferences(doc, { [name]: on }));
   const delay = el(doc, 'select', {}, ...([1, 2, 3] as const).map((seconds) =>
-    el(doc, 'option', { value: String(seconds) }, t(seconds === 1 ? '1 second' : `${seconds} seconds`, ['ثانية', 'ثانيتين', '3 ثواني'][seconds - 1]!))));
+    el(doc, 'option', { value: String(seconds) }, t(seconds === 1 ? '1 second' : `${seconds} seconds`, ['ثانية', 'ثانيتين', '3 ثوانٍ'][seconds - 1]!))));
   delay.value = String(now.delay);
   delay.addEventListener('change', () => setReviewPreferences(doc, { delay: Number(delay.value) as ReviewPreferences['delay'] }));
   openDialog(doc, walking ? t('Review settings', 'إعدادات المراجعة') : t('Board settings', 'إعدادات الرقعة'), t('Close', 'إغلاق'),
@@ -38,6 +38,6 @@ export function openReviewSettings(doc: Document, ar: boolean, walking = true): 
     toggle(t('Evaluation bar', 'شريط التقييم'), 'bar'),
     ...(!walking ? [] : [
     toggle(t('Time spent on each move', 'وقت كل نقلة'), 'times'),
-    toggle(t('Read explanations aloud', 'اقرا الشرح بصوت'), 'voice'),
+    toggle(t('Read explanations aloud', 'قراءة الشرح بصوت'), 'voice'),
     el(doc, 'label', { class: 'rd-switch' }, el(doc, 'span', {}, t('Pause between moves when playing', 'الوقفة بين النقلات في التشغيل')), delay)]));
 }

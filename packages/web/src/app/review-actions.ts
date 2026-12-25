@@ -28,7 +28,7 @@ export interface ReviewStage {
 type Mode = 'explain' | 'best' | 'retry';
 const REPLY = '#a39a8c';
 const PIECES: Record<string, readonly [string, string]> = {
-  K: ['king', 'الملك'], O: ['king', 'الملك'], Q: ['queen', 'الوزير'], R: ['rook', 'الطابية'],
+  K: ['king', 'الملك'], O: ['king', 'الملك'], Q: ['queen', 'الوزير'], R: ['rook', 'الرخ'],
   B: ['bishop', 'الفيل'], N: ['knight', 'الحصان'],
 };
 const san = (text: string): string => '\u2066' + text + '\u2069';
@@ -54,7 +54,7 @@ export function reviewActions(root: HTMLElement, ar: boolean, stage: ReviewStage
   const openers = {
     explain: button(t('Explain', 'اشرح'), () => explain()),
     best: button(t('Best', 'الأفضل'), () => mode === 'best' ? leave() : best()),
-    retry: button(t('Retry', 'جرّب تاني'), () => retry()),
+    retry: button(t('Retry', 'حاول مجددًا'), () => retry()),
   };
   openers.best.setAttribute('aria-pressed', 'false');
   const row = el(doc, 'div', { class: 'rg-actions' }, ...Object.values(openers));
@@ -133,7 +133,7 @@ export function reviewActions(root: HTMLElement, ar: boolean, stage: ReviewStage
     });
     const previous = button('‹', () => step(at - 1), t('Previous step', 'الخطوة السابقة'));
     const next = button('›', () => step(at + 1), t('Next step', 'الخطوة التالية'));
-    const done = button(t('Done', 'تمام'), leave);
+    const done = button(t('Done', 'تم'), leave);
     done.classList.add('primary');
     body.append(el(doc, 'div', { class: 'rg-line', dir: 'ltr' }, ...names));
     if (sentence) body.append(el(doc, 'p', {}, sentence));
@@ -175,7 +175,7 @@ export function reviewActions(root: HTMLElement, ar: boolean, stage: ReviewStage
   }
 
   function retry(): void {
-    const m = open('retry', t('Retry this position', 'جرّب الوضع ده تاني'));
+    const m = open('retry', t('Retry this position', 'أعد تجربة هذا الوضع'));
     const answer = m && bestLine(m)[0];
     if (!answer) return;
     asking = true;
@@ -188,7 +188,7 @@ export function reviewActions(root: HTMLElement, ar: boolean, stage: ReviewStage
       hints++;
       point();
       const piece = PIECES[answer.san[0]!] ?? ['pawn', 'البيدق'];
-      say(hints === 1 ? t('Move the ' + piece[0] + ' on ' + san(from) + '.', 'حرّك ' + piece[1] + ' اللي على ' + san(from) + '.') :
+      say(hints === 1 ? t('Move the ' + piece[0] + ' on ' + san(from) + '.', 'حرّك ' + piece[1] + ' الموجود على ' + san(from) + '.') :
         t('Play ' + san(answer.san) + '.', 'العب ' + san(answer.san) + '.'));
       if (hints < 2) return;
       exit.focus({ preventScroll: true });
@@ -201,21 +201,21 @@ export function reviewActions(root: HTMLElement, ar: boolean, stage: ReviewStage
       if (!tried || (uci !== answer.uci && !tried.san.endsWith('#'))) {
         stage.show(m.fenBefore);
         point();
-        say((tried ? san(tried.san) + ' · ' : '') + t('Not the best here. Try again.', 'مش أفضل نقلة هنا. جرّب تاني.'));
+        say((tried ? san(tried.san) + ' · ' : '') + t('Not the best here. Try again.', 'ليست أفضل نقلة هنا. حاول مرة أخرى.'));
         return;
       }
       asking = false;
       stage.show(tried.fen, starred(m, uci, tried.san));
       stage.listen(null);
       hint.hidden = true;
-      exit.textContent = t('Done', 'تمام');
+      exit.textContent = t('Done', 'تم');
       exit.setAttribute('aria-label', exit.textContent);
-      say('★ ' + san(tried.san) + ' · ' + t('Correct, well found!', 'صح، برافو عليك!'));
+      say('★ ' + san(tried.san) + ' · ' + t('Correct, well found!', 'صحيح، أحسنت!'));
     };
     stage.show(m.fenBefore);
     stage.listen(play);
-    say(whiteToMove(m) ? t('Find a better move for White on the board.', 'دوّر على نقلة أحسن للأبيض على الرقعة.') :
-      t('Find a better move for Black on the board.', 'دوّر على نقلة أحسن للأسود على الرقعة.'));
+    say(whiteToMove(m) ? t('Find a better move for White on the board.', 'ابحث عن نقلة أفضل للأبيض على الرقعة.') :
+      t('Find a better move for Black on the board.', 'ابحث عن نقلة أفضل للأسود على الرقعة.'));
     panel.scrollIntoView?.({ block: 'nearest' });
     hint.focus({ preventScroll: true });
   }
