@@ -1,3 +1,13 @@
+# The address the visitor used, for the few places that must write it out in full.
+map $http_x_forwarded_proto $visitor_scheme {
+    default $scheme;
+    https   https;
+}
+map $http_host $visitor_host {
+    default                    "";
+    "~^[A-Za-z0-9.:\[\]-]+$"  $http_host;
+}
+
 server {
     listen 8080;
     server_name _;
@@ -64,6 +74,10 @@ server {
         add_header X-Frame-Options "DENY" always;
         add_header Cache-Control "no-cache";
         try_files $uri $uri/ /index.html;
+
+        # A link preview needs a whole address for its picture, and only here is the address known.
+        sub_filter 'content="/morphy/share.jpg"' 'content="$visitor_scheme://$visitor_host/morphy/share.jpg"';
+        sub_filter_last_modified on;
     }
 
     # The Prometheus registry is an operational surface, not a public one. Its `route` label

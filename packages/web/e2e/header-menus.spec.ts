@@ -29,6 +29,14 @@ test.describe('touch shortcuts',()=>{
     await page.tap('#open-settings');
     await page.selectOption('#locale-select','ar');
     await page.tap('.settings-title button');
+    // One row, for a guest too: there the settings wait in the menu beside the offer of an account.
+    const headerHeight=()=>page.locator('.topbar').evaluate(el=>el.getBoundingClientRect().height);
+    expect(await headerHeight()).toBeLessThan(80);
+    await page.evaluate(()=>{ document.getElementById('auth-join')!.hidden=false; });
+    expect(await headerHeight()).toBeLessThan(80);
+    await expect(page.locator('#main-nav')).toBeHidden();
+    await page.tap('#nav-menu');
+    await expect(page.locator('#open-settings')).toBeVisible();
     await page.tap('[aria-controls=shortcuts-courses]');
     const panel=page.locator('#shortcuts-courses');
     await expect(panel).toBeVisible();
@@ -40,5 +48,12 @@ test.describe('touch shortcuts',()=>{
     await page.tap('.nav [data-route=courses]');
     await expect(panel).toBeHidden();
     await expect(page).toHaveURL(/\/courses$/);
+    await expect(page.locator('#main-nav')).toBeHidden();
+    await expect(page.locator('#nav-menu')).toHaveAttribute('aria-expanded','false');
+    await page.tap('#nav-menu');
+    await expect(page.locator('#main-nav')).toBeVisible();
+    await page.tap('.topbar .brand');
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.locator('#main-nav')).toBeHidden();
   });
 });

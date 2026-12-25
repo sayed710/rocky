@@ -3,6 +3,7 @@ import type { MessagesCatalog } from './index.js';
 /** Complete Modern Standard Arabic catalogue for client-owned Morphy Chess copy. */
 export const arMessages = {
   "shell.title": "Morphy Chess",
+  "shell.menu": "القائمة",
   "shell.brand": "Morphy Chess",
   "shell.language": "اللغة",
   "shell.navigation": "التنقل الرئيسي",
@@ -297,6 +298,8 @@ export const arMessages = {
   "game.actions.acceptDraw": "قبول",
   "game.actions.declineDraw": "رفض",
   "game.actions.playComputer": "اللعب ضد الحاسوب",
+  "game.page": "المباراة",
+  "game.analysis.page": "رقعة التحليل",
   "game.moves.title": "النقلات",
   "game.moves.first": "أول وضعية",
   "game.moves.previous": "النقلة السابقة",

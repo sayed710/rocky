@@ -8,6 +8,7 @@
 export const enMessages = {
   // Application Shell & Global Elements
   'shell.title': 'Morphy Chess',
+  'shell.menu': 'Menu',
   'shell.brand': 'Morphy Chess',
   'shell.language': 'Language',
   'shell.navigation': 'Main navigation',
@@ -325,6 +326,8 @@ export const enMessages = {
   'game.actions.playComputer': 'Play computer',
 
   // Finished-game PGN export
+  'game.page': 'Game',
+  'game.analysis.page': 'Analysis board',
   'game.moves.title': 'Moves',
   'game.moves.first': 'First position',
   'game.moves.previous': 'Previous move',

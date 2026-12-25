@@ -1,8 +1,8 @@
 /* Morphy Chess • common theme, navigation and play surfaces. */
-@font-face{font-family:Manrope;src:url('/morphy/sans.ttf');font-display:swap}
-@font-face{font-family:MorphyArabic;src:url('/morphy/arabic.ttf');font-display:swap}
-@font-face{font-family:Cormorant;src:url('/morphy/serif.ttf');font-display:swap}
-@font-face{font-family:Amiri;src:url('/morphy/amiri.ttf');font-display:swap}
+@font-face{font-family:Manrope;src:url('/morphy/sans.woff2');font-display:swap}
+@font-face{font-family:MorphyArabic;src:url('/morphy/arabic.woff2');font-display:swap}
+@font-face{font-family:Cormorant;src:url('/morphy/serif.woff2');font-display:swap}
+@font-face{font-family:Amiri;src:url('/morphy/amiri.woff2');font-display:swap}
 :root {
   --brand:#ffb279;
   --line:color-mix(in srgb,var(--fg) 18%,transparent);
@@ -132,6 +132,7 @@ body:has(#blindfold-game[aria-pressed=true]) :is(#board .cb-piece,.cb-float,.cap
 body:has(#blindfold-game[aria-pressed=true]) #board :is(.cb-last,.cb-premove)::before,
 body:has(#blindfold-game[aria-pressed=true]) #board :is(.cb-legal,.cb-capture)::after{display:none}
 .nav{flex:1;justify-content:center;font-weight:650}
+#nav-menu{display:none}
 .nav-search{position:relative}
 #site-settings select,#auth-logout{
   background:transparent;color:var(--fg);border:1px solid var(--line);
@@ -215,7 +216,7 @@ select :is(option,optgroup){background-color:var(--bg);color:var(--fg)}
 }
 #app-main:has(#lobby:not([hidden])) #auth::before{
   content:"";grid-area:1/2/10/3;
-  background:url('/morphy/players.png') center/contain no-repeat;
+  background:url('/morphy/players.webp') center/contain no-repeat;
   min-height:clamp(300px,32vw,430px);
 }
 #app-main:has(#lobby:not([hidden])) #auth>*{grid-column:1;min-width:0}
@@ -425,15 +426,26 @@ select :is(option,optgroup){background-color:var(--bg);color:var(--fg)}
 #game-review :is(.game-review-mistake,.game-review-inaccuracy){border-inline-start-color:var(--brand)}
 #game-review :is(.game-review-blunder,.game-review-missed_win){border-inline-start-color:var(--ember)}
 #game-review .game-review-brilliant{border-inline-start-color:var(--review-brilliant)}
+@media(max-width:719px){
+  /* One row: the mark, who you are, settings, and a button that opens the rest. */
+  .topbar{gap:8px;justify-content:start}
+  .topbar #auth-status{flex:1;min-width:0;max-width:none;text-align:end;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .topbar :is(#open-settings,#player-tools,#auth-join,#auth-logout){min-height:40px;padding:4px 10px}
+  #nav-menu{display:grid;place-content:center;order:4;width:44px;min-height:40px;padding:0;color:var(--fg);background:transparent;border:1px solid var(--line);border-radius:8px}
+  #nav-menu::before{content:"";width:18px;height:12px;border-block:2px solid;background:linear-gradient(currentColor,currentColor) center/100% 2px no-repeat}
+  .topbar:not(.nav-open) :is(.nav,#player-tools,#auth-logout){display:none}
+  .topbar:has(#auth-join:not([hidden])):not(.nav-open) #auth-status{display:none}
+  .topbar:has(#auth-join:not([hidden])) .brand{margin-inline-end:auto}
+  .topbar:has(#auth-join:not([hidden])):not(.nav-open) #open-settings{display:none}
+  .topbar .nav{flex-direction:column;align-items:stretch;gap:0;font-size:1rem;border-block-start:1px solid var(--line);padding-block-start:6px}
+  .topbar .nav-group{display:flex;justify-content:space-between}
+  .topbar .nav a{flex:1;display:flex;align-items:center;min-height:44px;padding:0}
+  .topbar .nav-toggle{width:44px;min-height:44px}
+  .topbar .nav-search{padding-block:6px}
+  .topbar .nav-search input[type=search]{flex:1;width:100%;min-height:44px}
+  .topbar :is(#player-tools,#auth-logout),.topbar:has(#auth-join:not([hidden])) #open-settings{order:6;flex:1}
+}
 @media(max-width:670px){
-  .topbar{gap:6px 10px;justify-content:center}
-  .topbar #auth-status{max-width:50%;margin-inline-end:0}
-  .topbar .nav{flex-wrap:wrap;justify-content:center;column-gap:16px;row-gap:2px;overflow:visible;font-size:.8rem}
-  .topbar .nav a{padding:5px 0}
-  .topbar :is(#open-settings,#player-tools,#auth-join,#auth-logout){min-height:34px;padding:4px 9px;font-size:.8rem}
-  .topbar:has(:is(#auth-join,#auth-logout):not([hidden])) #auth-status{flex-basis:46%}
-  .topbar:has(:is(#auth-join,#auth-logout):not([hidden])) .brand{margin-inline-end:auto}
-  .topbar .nav-search{max-width:100%}
   #lobby .morphy-players{max-height:124px}
   #lobby .lobby-title{font-size:1.9rem}
   #lobby #quick-play small{font-size:.75rem}
@@ -541,7 +553,7 @@ select :is(option,optgroup){background-color:var(--bg);color:var(--fg)}
 .studio-knight img{width:100%;height:100%;min-height:0;object-fit:contain}
 .studio-knight{background:#a78d70}
 .studio-tile{grid-template-columns:1fr 1fr;direction:ltr;--grain:none}
-[data-board=walnut]{--light:#efcf98;--dark:#99613a;--grain:url(/morphy/walnut-grain.png)}
+[data-board=walnut]{--light:#efcf98;--dark:#99613a;--grain:url(/morphy/walnut-grain.webp)}
 .studio-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
 #wood-kit{font-size:.86rem;min-height:36px;color:var(--bg);background:var(--fg);font-weight:700;padding:5px 14px}
 @media(max-width:740px){#wood-kit{width:100%}}
@@ -578,11 +590,11 @@ summary{padding-inline-start:6px}
 }
 
 /* Additional wood finishes, stone and solid palettes. */
-[data-board=birch]{--light:#ffe6ba;--dark:#b47a47;--grain:url(/morphy/walnut-grain.png)}
-[data-board=cedar]{--light:#f4c99b;--dark:#93432a;--grain:url(/morphy/walnut-grain.png)}
-[data-board=ebony]{--light:#d6bd9f;--dark:#513936;--grain:url(/morphy/walnut-grain.png)}
-[data-board=teak]{--light:#edcc87;--dark:#865424;--grain:url(/morphy/walnut-grain.png)}
-[data-board=ashwood]{--light:#eedecd;--dark:#857163;--grain:url(/morphy/walnut-grain.png)}
+[data-board=birch]{--light:#ffe6ba;--dark:#b47a47;--grain:url(/morphy/walnut-grain.webp)}
+[data-board=cedar]{--light:#f4c99b;--dark:#93432a;--grain:url(/morphy/walnut-grain.webp)}
+[data-board=ebony]{--light:#d6bd9f;--dark:#513936;--grain:url(/morphy/walnut-grain.webp)}
+[data-board=teak]{--light:#edcc87;--dark:#865424;--grain:url(/morphy/walnut-grain.webp)}
+[data-board=ashwood]{--light:#eedecd;--dark:#857163;--grain:url(/morphy/walnut-grain.webp)}
 [data-board=marble]{--light:#faf8f0;--dark:#717d85;--grain:repeating-radial-gradient(ellipse at 0 150%,transparent 0 21%,#8885 22%,#fff9 23%,transparent 25% 32%)}
 [data-board=lagoon]{--light:#d9f5f1;--dark:#268794}
 [data-board=nightfall]{--light:#b5c8e5;--dark:#293f64}

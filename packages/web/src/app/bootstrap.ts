@@ -68,6 +68,7 @@ import { mountAnalysisPage } from './analysis-page.js';
 import { mountPublicDocument, type MountedPublicDocument } from './public-document.js';
 import { readBuildSourceMetadata } from './source-metadata.js';
 import { applyRouteSurface } from './route-surface.js';
+import { titleRoute } from './route-title.js';
 import { localizeShell } from '../i18n/index.js';
 import { renderInterpolatedText } from '../i18n/bidi.js';
 
@@ -232,6 +233,7 @@ export function bootstrap(
   };
   const app = createApp(appDeps);
   const shellLocalizationHandle = localizeShell(doc, app.i18n);
+  const offTitle = titleRoute(doc, app.i18n, route);
 
   // --- Capabilities-driven navigation ---
   void applyNavCapabilities(doc, app.api);
@@ -421,6 +423,7 @@ export function bootstrap(
       offPieces();
       themeButtonEl?.removeEventListener('click', changeTheme);
       shellLocalizationHandle.dispose();
+      offTitle();
     },
   };
 

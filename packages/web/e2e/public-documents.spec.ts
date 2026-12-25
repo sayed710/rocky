@@ -139,7 +139,7 @@ test('back and forward move between a public document and the previous route', a
   await expect(page.locator('#lobby')).toBeVisible();
   await expect(page.locator('#public-document')).toBeHidden();
   await expect(page.locator('#public-document article')).toHaveCount(0);
-  await expect(page).toHaveTitle('Morphy Chess'); // the document title does not leak to other routes
+  await expect(page).toHaveTitle('Play Chess · Morphy Chess'); // the document title does not leak to other routes
 
   await page.goForward();
   await expect(page.getByRole('article', { name: 'Privacy' })).toBeVisible();

@@ -5,6 +5,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#112E26" />
     <title>Morphy Chess</title>
+    <meta name="description" content="Play chess online with people or the computer, with or without an account. Review your games, solve puzzles and train endgames, in English and Arabic. العب الشطرنج وراجع مبارياتك وتدرّب." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Morphy Chess" />
+    <meta property="og:title" content="Morphy Chess" />
+    <meta property="og:description" content="Play, review your games and train, in English and Arabic. No account needed to start." />
+    <meta property="og:image" content="/morphy/share.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
     <script src="/locale-init.js"></script>
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="alternate icon" type="image/png" sizes="192x192" href="/icon-192.png" />
@@ -26,7 +35,8 @@
           <span class="brand-name sr-only" data-i18n="shell.brand">Morphy Chess</span>
         </a>
       </h1>
-      <nav class="nav" aria-label="Main navigation" data-i18n-aria-label="shell.navigation">
+      <button type="button" id="nav-menu" aria-expanded="false" aria-controls="main-nav" data-i18n-aria-label="shell.menu" aria-label="Menu"></button>
+      <nav class="nav" id="main-nav" aria-label="Main navigation" data-i18n-aria-label="shell.navigation">
         <a data-i18n="nav.play" href="/" data-route="lobby">Play</a>
         <a data-i18n="nav.learn" href="/courses" data-route="courses">Learn</a>
         <a data-i18n="nav.profile" href="/profile" data-route="profile">Profile</a>
@@ -382,7 +392,7 @@
       <div id="create-game" class="create-game"></div>
       <div id="play-bot-mount" class="play-bot"></div>
         </div>
-        <img class="morphy-players" src="/morphy/players.png" alt="" fetchpriority="high" />
+        <img class="morphy-players" src="/morphy/players.webp" alt="" fetchpriority="high" />
       </div>
       <section class="home-seeks">
       <h2 data-i18n="lobby.openSeeks">Open seeks</h2>

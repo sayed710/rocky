@@ -357,6 +357,13 @@ describe('Real Nginx Path Acceptance: Web Delivery Caching and Compression Contr
     }
   });
 
+  test('13. The link preview picture has the whole address the visitor used', async () => {
+    const page = async (headers = {}) => (await fetch(`http://127.0.0.1:${nginxPort}/play`, { headers })).text();
+    const host = `127.0.0.1:${nginxPort}`;
+    assert.ok((await page()).includes(`content="http://${host}/morphy/share.jpg"`));
+    assert.ok((await page({ 'X-Forwarded-Proto': 'https' })).includes(`content="https://${host}/morphy/share.jpg"`));
+  });
+
   test('5. gzip: compressible production resource with Accept-Encoding: gzip demonstrates Content-Encoding: gzip', async () => {
     for (const assetFile of [hashedJsFile, hashedCssFile]) {
       // 4a. Verify fetch sees Content-Encoding: gzip
