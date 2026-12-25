@@ -212,11 +212,12 @@ export function routeToPath(route: Route): string {
 }
 
 /** The analysis board at one position: a move of a finished game, or any FEN. */
-export function analysisPath(start: { game?: string; ply?: number; fen?: string; flipped?: boolean }): string {
+export function analysisPath(start: { game?: string; ply?: number; fen?: string; variant?: string; flipped?: boolean }): string {
   const query = new URLSearchParams();
   if (start.game) query.set('game', start.game);
   if (start.ply) query.set('ply', String(start.ply));
   if (start.fen) query.set('fen', start.fen);
+  if (start.fen && start.variant && start.variant !== 'standard') query.set('variant', start.variant);
   if (start.flipped) query.set('flip', '1');
   const text = query.toString();
   return text ? `/analysis?${text}` : '/analysis';

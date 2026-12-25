@@ -142,6 +142,8 @@ export interface AnalyzeInput {
    * last missing link between a client disconnecting and a worker giving up its search.
    */
   readonly signal?: AbortSignal | undefined;
+  /** Where the search queues for a worker. Live analysis when omitted: someone is watching. */
+  readonly priority?: JobPriority | undefined;
 }
 
 export class AnalysisService implements AnalysisPort {
@@ -260,7 +262,7 @@ export class AnalysisService implements AnalysisPort {
         variant: input.variant,
         limits,
         multiPv: applied.multiPv,
-        priority: JobPriority.LiveAnalysis,
+        priority: input.priority ?? JobPriority.LiveAnalysis,
         signal,
       };
 

@@ -440,6 +440,14 @@ test('a narrow panel keeps its title, its buttons and its moves whole', async ({
   }
 });
 
+test('a clock that ran out to zero is shown as zero at its move', async ({ page }) => {
+  await openReview(page, 'en');
+  await page.locator('.rg-start').click();
+  await page.locator('#game-review-moves button').nth(7).click();
+  await expect(page.locator('#clock-black .clock-time')).toHaveText('0:00');
+  await expect(page.locator('#clock-white .clock-time')).toHaveText('4:54');
+});
+
 test('every move is marked, a great one celebrates, and the open list is the site’s own', async ({ page }) => {
   await openReview(page, 'en');
   const rows = page.locator('#game-review-moves button');

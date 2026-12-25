@@ -3,6 +3,7 @@ import { ReviewBatches } from '../src/game-review/batches.js';
 import assert from 'node:assert/strict';
 import { Position } from '@chess-platform/core';
 import { BundledOpeningDatabase } from '@chess-platform/ai-features';
+import { JobPriority } from '@chess-platform/engine';
 import type { AnalysisPort, AnalyzeInput } from '../src/analysis/service.js';
 import { createMistakePrediction } from '../src/analysis/composition.js';
 import type { MistakePredictionInput, MistakePredictionOutcome } from '../src/analysis/mistake-prediction-service.js';
@@ -253,6 +254,8 @@ test('a review searches each position once, the last one included, with two line
   assert.equal(result.moves.length, 3);
   assert.equal(seen.searches.length, 4);
   assert.ok(seen.searches.every((search) => search.multiPv === 2 && search.movetimeMs === 500));
+  // Someone watching a live evaluation is served before a review.
+  assert.ok(seen.searches.every((search) => search.priority === JobPriority.Batch));
 });
 
 test('reviews use every worker, never more between them, and keep the moves in order', async () => {

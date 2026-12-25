@@ -274,7 +274,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
     const at = (white: boolean): number | undefined =>
       moves.slice(0, index + 1).filter((move) => whiteToMove(move) === white).at(-1)?.clockMs ?? initial;
     const white = at(true), black = at(false);
-    if (index < 0 || !moves[index]?.clockMs || white === undefined || black === undefined) {
+    if (index < 0 || moves[index]?.clockMs === undefined || white === undefined || black === undefined) {
       writeClocks(finalClocks.white, finalClocks.black, false);
     } else writeClocks(white, black, false);
   }

@@ -23,6 +23,12 @@ const RESULTS: ReadonlySet<string> = new Set(['1-0', '0-1', '1/2-1/2', '*']);
 const VARIANTS: ReadonlySet<string> = new Set<Variant>(
   ['standard', 'chess960', 'kingofthehill', 'atomic', 'crazyhouse', 'threecheck', 'horde', 'racingkings']);
 
+/** A variant by any usual spelling of its name (`Three-check`); standard chess when it is not one we know. */
+export function variantNamed(name: string): Variant {
+  const plainName = name.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return (VARIANTS.has(plainName) ? plainName : 'standard') as Variant;
+}
+
 export function startNode(position: Position): MoveNode {
   return { parent: null, position, fen: position.fen(), uci: '', san: '', ply: 0, comment: '', children: [] };
 }
@@ -112,8 +118,7 @@ export function parsePgn(text: string): ParsedGame {
     tags[tag[1]!] = tag[2]!.replace(/\\(.)/g, '$1');
     rest = rest.slice(tag[0].length);
   }
-  const named = (tags['Variant'] ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  const variant = (VARIANTS.has(named) ? named : 'standard') as Variant;
+  const variant = variantNamed(tags['Variant'] ?? '');
   const root = startNode(tags['FEN'] ? positionFrom(tags['FEN'], variant) : Position.initial(variant));
   // Another game in the same file starts with its own tags.
   const next = rest.search(/\n\s*\[\w+\s+"/);

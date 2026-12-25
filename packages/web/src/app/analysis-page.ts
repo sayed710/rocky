@@ -13,7 +13,7 @@ import { el } from './dom.js';
 import { mountEvalBar, type Evaluation } from './eval-bar.js';
 import { gradeMove } from './move-grade.js';
 import { moveAudio } from './move-sounds.js';
-import { lineEnd, onMainLine, parsePgn, pathTo, playMove, positionFrom, promoteLine, removeFrom, rootOf, startNode, toPgn, moveNumber,
+import { lineEnd, onMainLine, parsePgn, pathTo, playMove, positionFrom, promoteLine, removeFrom, rootOf, startNode, toPgn, moveNumber, variantNamed,
   type MoveNode, type PgnTags } from './move-tree.js';
 import { MAX_OPENING_PLIES } from './opening-controller.js';
 import { openPositionEditor } from './position-editor.js';
@@ -128,18 +128,18 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
   function address(): void {
     const start = rootOf(node);
     win.history.replaceState(win.history.state, '', analysisPath(gameId ? { game: gameId, ply: onMainLine(node) ? node.ply : 0, flipped }
-      : usualStart(node) ? { flipped } : { fen: start.fen, flipped }));
+      : usualStart(node) ? { flipped } : { fen: start.fen, variant: variantOf(node), flipped }));
   }
 
-  /** Stand on a position. Everything on the page follows from `node`. */
-  function go(next: MoveNode, sound = true): void {
+  /** Stand on a position. Everything on the page follows from `node`. `played` when the player just moved there on the board. */
+  function go(next: MoveNode, sound = true, played = false): void {
     const moved = next !== node;
     node = next;
     if (moved && sound && next.san) void sounds.play(next.san, known.get(next)?.grade ?? '');
     address();
     draw();
     look();
-    void reply();
+    void reply(played);
   }
   function open(analysis: OpenedAnalysis, ply = 0): void {
     ({ tags } = analysis);
@@ -159,10 +159,10 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
     go(start, false);
   }
 
-  /** The computer's turn in practice. */
-  async function reply(): Promise<void> {
+  /** The computer's turn in practice. Stepping back to a move it already answered does not make it answer again. */
+  async function reply(played: boolean): Promise<void> {
     const at = node;
-    if (!practice || at.position.turn === practice.side || at.children.length || ending(at)) return;
+    if (!practice || at.position.turn === practice.side || (at.children.length && !played) || ending(at)) return;
     const { level } = practice;
     try {
       const { lines } = await client.analysis.analyse({ ...question(at), movetimeMs: 400, multiPv: level === 'hard' ? 1 : 5 });
@@ -172,7 +172,7 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
       if (next) go(next);
     } catch {
       if (disposed || node !== at || !practice) return;
-      setTimeout(() => { if (!disposed && node === at) void reply(); }, 4000);
+      setTimeout(() => { if (!disposed && node === at) void reply(played); }, 4000);
     }
   }
 
@@ -225,12 +225,12 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
 
     // --- Actions ---
     const players = (): string => (tags['White'] && tags['White'] !== '?' ? `${tags['White']} – ${tags['Black'] ?? '?'}` : '');
-    const setUp = (): void => openPositionEditor(doc, ar, node.fen, flipped, (position) => open({ root: startNode(position), tags: {} }));
+    const setUp = (): void => openPositionEditor(doc, ar, node.position, flipped, (position) => open({ root: startNode(position), tags: {} }));
     const fresh = button(t('New', 'جديد'), t('New analysis', 'تحليل جديد'), () => openAnalysisPicker(doc, ar, client, session(), {
       open: (analysis) => open(analysis), openGame: (id) => void loadGame(id, 0), setUp,
     }));
     const save = button(t('Save', 'احفظ'), t('Save this analysis', 'احفظ التحليل ده'), () =>
-      openSave(doc, ar, client, players() || t('Analysis', 'تحليل'), variantOf(node), toPgn(rootOf(node), tags)));
+      openSave(doc, ar, client, players() || t('Analysis', 'تحليل'), variantOf(node), toPgn(rootOf(node), tags), tags));
     const place = button(t('Set up', 'رتّب وضع'), t('Set up a position', 'رتّب وضع'), setUp);
     const train = button(t('Practice', 'اتدرّب'), t('Play this position against the computer', 'العب الوضع ده ضد الكمبيوتر'), () => {
       if (practice) { practice = null; go(node, false); return; }
@@ -246,7 +246,7 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
         el(doc, 'div', { class: 'rg-actions' }, level(t('Easy', 'سهل'), 'easy'), level(t('Medium', 'متوسط'), 'medium'), level(t('Hard', 'صعب'), 'hard')));
     });
     const share = button(t('Share', 'شارك'), t('Share', 'شارك'), () => openShare(doc, ar, {
-      link: win.location.origin + (gameId && onMainLine(node) ? analysisPath({ game: gameId, ply: node.ply, flipped }) : analysisPath({ fen: node.fen, flipped })),
+      link: win.location.origin + (gameId && onMainLine(node) ? analysisPath({ game: gameId, ply: node.ply, flipped }) : analysisPath({ fen: node.fen, variant: variantOf(node), flipped })),
       position: node.position, last: node.uci, flipped, name: gameId ? `game-${gameId}` : 'analysis',
       pgn: () => Promise.resolve(toPgn(rootOf(node), tags)),
     }));
@@ -263,7 +263,7 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
     };
     const board = mountBoard({ boardEl, feedbackEl: feedback }, { oracle, i18n, onMove: (uci) => {
       const played = playMove(node, uci) ?? playMove(node, uci.slice(0, 4));
-      if (played) go(played);
+      if (played) go(played, true, true);
     } });
     const bar = mountEvalBar(doc, boardEl, t('Evaluation', 'التقييم'));
 
@@ -427,7 +427,7 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
   const askedGame = query.get('game'), askedFen = query.get('fen');
   if (askedGame) void loadGame(askedGame, Number(query.get('ply')) || 0);
   else if (askedFen) {
-    try { open({ root: startNode(positionFrom(askedFen)), tags: {} }); } catch { /* a damaged link opens the usual start */ }
+    try { open({ root: startNode(positionFrom(askedFen, variantNamed(query.get('variant') ?? ''))), tags: {} }); } catch { /* a damaged link opens the usual start */ }
   }
   const signedIn = (): void => { if (!disposed) { draw(); look(); } };
   void restored.then(signedIn, signedIn);

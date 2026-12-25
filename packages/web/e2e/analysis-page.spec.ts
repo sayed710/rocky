@@ -18,7 +18,7 @@ function engineAnswer(fen: string, multiPv: number) {
   return { fen, variant: 'standard', applied: { depth: 16, movetimeMs: 1000, multiPv }, lines };
 }
 
-async function openLab(page: Page, path = '/analysis', signedIn = true): Promise<string[]> {
+async function openLab(page: Page, path = '/analysis', signedIn = true, studies: readonly Record<string, unknown>[] = []): Promise<string[]> {
   const asked: string[] = [];
   await page.route('**/v1/**', async (route) => {
     const { pathname } = new URL(route.request().url());
@@ -31,6 +31,11 @@ async function openLab(page: Page, path = '/analysis', signedIn = true): Promise
       asked.push(fen);
       body = engineAnswer(fen, multiPv ?? 3);
     } else if (pathname === '/v1/openings/explore') body = { moves: [], found: false, eco: null, name: null, matchedMoves: 0, outOfBook: true, continuations: [] };
+    else if (pathname === '/v1/studies') body = { total: studies.length, items: studies };
+    else if (pathname.endsWith('/export.pgn')) {
+      await route.fulfill({ contentType: 'application/x-chess-pgn', body: '[Event "Kept"]\n[Result "*"]\n\n1. e4 e5 *' });
+      return;
+    }
     await route.fulfill({ json: body });
   });
   await page.addInitScript((known) => {
@@ -101,6 +106,38 @@ test('a pasted game, a pasted position and a set-up position open, and nonsense 
   await dialog.getByRole('button', { name: 'Clear' }).click();
   await dialog.getByRole('button', { name: 'Analyse this position' }).click();
   await expect(dialog).toContainText('cannot be played');
+});
+
+test('in practice the computer answers a move the opened game already had, and stepping back stays back', async ({ page }) => {
+  await openLab(page);
+  await button(page, 'New analysis').click();
+  await page.locator('dialog.review-dialog textarea').fill('1. e4 e5 2. Nf3 Nc6 *');
+  await page.locator('dialog.review-dialog').getByRole('button', { name: 'Load' }).click();
+  await button(page, 'Play this position against the computer').click();
+  await button(page, 'Hard').click();
+  await play(page, 'e2', 'e4');
+  await expect(page.locator('#lab-board [data-square=e4] .cb-piece')).toHaveCount(1);
+  await expect(page.locator('.lab-variation')).toHaveCount(1);
+  await button(page, 'Previous move').click();
+  await expect(current(page)).toContainText('e4');
+  await page.waitForTimeout(300);
+  await expect(current(page)).toContainText('e4');
+});
+
+test('saved analyses open with the names of their game, and studies written by hand are left alone', async ({ page }) => {
+  const study = { ownerId: 'lab-user', visibility: 'private', variant: 'standard', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' };
+  await openLab(page, '/analysis', true, [
+    { ...study, id: 's1', name: 'My analysis board', description: 'Ten chapters' },
+    { ...study, id: 's2', name: 'Kept game', description: 'Analysis board\n{"White":"Morphy","Black":"Duke","Result":"1-0"}' },
+  ]);
+  await expect(page.locator('.lab-lines li')).toHaveCount(3);
+  await button(page, 'New analysis').click();
+  const dialog = page.locator('dialog.review-dialog');
+  await dialog.getByText('Saved analyses').click();
+  await expect(dialog.getByRole('button', { name: 'Delete' })).toHaveCount(1);
+  await expect(dialog).not.toContainText('My analysis board');
+  await dialog.getByRole('button', { name: 'Kept game' }).click();
+  await expect(page.locator('.lab-said')).toContainText('Morphy – Duke');
 });
 
 test('the board works signed out, and says how to get the engine', async ({ page }) => {

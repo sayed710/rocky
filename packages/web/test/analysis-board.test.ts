@@ -6,9 +6,10 @@ import { readAnalysis } from '../src/app/analysis-open.js';
 import { practiceMove } from '../src/app/analysis-practice.js';
 import { gradeMove } from '../src/app/move-grade.js';
 import { lineEnd, onMainLine, parsePgn, pathTo, playMove, positionFrom, promoteLine, removeFrom, startNode, toPgn, type MoveNode } from '../src/app/move-tree.js';
-import { readPlacement, writeFen } from '../src/app/position-editor.js';
+import { readExtras, readPlacement, writeFen } from '../src/app/position-editor.js';
 import { positionEngine } from '../src/app/position-engine.js';
 import { onReviewPreferences, reviewPreferences, setReviewPreferences } from '../src/app/review-preferences.js';
+import { isSavedAnalysis, savedDescription, savedTags } from '../src/app/saved-analysis.js';
 import { keptReview } from '../src/app/review-handoff.js';
 import { analysisPath, parseRoute } from '../src/app/router.js';
 
@@ -148,8 +149,40 @@ test('a position built by hand keeps only the castling its kings and rooks allow
   assert.equal(writeFen({}, 'w', 'KQkq'), '8/8/8/8/8/8/8/8 w - - 0 1');
 });
 
+test('a position opened in the editor and left alone keeps its rules: en passant, counters, pockets and checks', () => {
+  const same = (fen: string, variant?: Parameters<typeof writeFen>[4]): void => {
+    const [, turn, castling] = fen.split(' ') as [string, string, string];
+    assert.equal(writeFen(readPlacement(fen), turn, castling, readExtras(fen), variant), fen);
+  };
+  same('rnbqkbnr/ppp1p1pp/8/3pPp2/8/8/PPPP1PPP/RNBQKBNR w KQkq f6 0 3');
+  same('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR[Qn] w KQkq - 12 40', 'crazyhouse');
+  same('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 1+3 4 9', 'threecheck');
+  same('bnrkrbnq/pppppppp/8/8/8/8/PPPPPPPP/BNRKRBNQ w KQkq - 0 1', 'chess960');
+  // The pawn that made the double step is gone, or it is the other side's move.
+  const fen = 'rnbqkbnr/ppp1p1pp/8/3pPp2/8/8/PPPP1PPP/RNBQKBNR w KQkq f6 0 3';
+  const { f5: _pawn, ...without } = readPlacement(fen);
+  assert.match(writeFen(without, 'w', 'KQkq', readExtras(fen)), / w KQkq - 0 3$/);
+  assert.match(writeFen(readPlacement(fen), 'b', 'KQkq', readExtras(fen)), / b KQkq - 0 3$/);
+});
+
+test('a three-check position opens with its counter, and in the older form without one', () => {
+  const canonical = START.replace(' - 0 1', ' - 3+3 0 1');
+  for (const fen of [START, canonical]) assert.equal(parsePgn(`[Variant "Three-check"]\n[FEN "${fen}"]\n\n1. e4 *`).root.fen, canonical);
+});
+
+test('a saved analysis keeps every tag of its game, and a study written by hand is not one', () => {
+  const tags = { White: 'A "B"', Black: 'C', Date: '2026.01.02', Result: '1-0', Opening: 'line\nline' };
+  const description = savedDescription(tags);
+  assert.equal(isSavedAnalysis(description), true);
+  assert.deepEqual(savedTags(description), tags);
+  assert.equal(isSavedAnalysis('Analysis board ideas'), false);
+  assert.deepEqual(savedTags('Analysis board\nmy own words'), {});
+});
+
 test('an analysis link opens the analysis page and leaves out what is usual', () => {
   assert.equal(analysisPath({}), '/analysis');
+  assert.equal(analysisPath({ fen: 'f', variant: 'standard' }), '/analysis?fen=f');
+  assert.equal(analysisPath({ fen: 'f', variant: 'atomic' }), '/analysis?fen=f&variant=atomic');
   assert.equal(analysisPath({ game: 'g 1', ply: 3, flipped: true }), '/analysis?game=g+1&ply=3&flip=1');
   assert.deepEqual(parseRoute('/analysis'), { name: 'analysis' });
 });

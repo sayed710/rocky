@@ -39,6 +39,8 @@ const moves: GameReviewMove[] = GAME.map(([move, classification, before, after, 
   position = position.play(played);
   return {
     ply: index + 1, san, move, fenBefore: fen, classification, winBefore, winAfter, accuracy: 80,
+    // Black plays move 4 on the last tick.
+    clockMs: index === 7 ? 0 : 300_000 - index * 1000,
     assessment: {
       fen, variant: 'standard', move, classification: 'ok', before: evaluation(before),
       after: { kind: 'evaluation', ...evaluation(after) },

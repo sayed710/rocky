@@ -97,10 +97,10 @@ import { EngineBackedEvaluator } from '@chess-platform/anti-cheat/engine';
 import { AntiCheatAnalysisService } from './anti-cheat/analysis-service';
 import {
   analysisCacheSettingsFromEnv,
-  analysisSettingsFromEnv,
   createAnalysisFromEnv,
   createMistakePrediction,
   createPuzzleGeneration,
+  workersPerEngine,
 } from './analysis/composition';
 import { createAnalysisCacheComposition } from './analysis/durable-cache';
 import { createOpeningExploration } from './openings/composition';
@@ -422,7 +422,7 @@ export function createPgDependencies(options: PgBootstrapOptions = {}): {
   });
   const gameReview = analysisComposition
     ? createGameReview(analysisComposition.service, new DurableFinishedGameReviewArchive(eventStore), repos.ratings, logger,
-      analysisSettingsFromEnv().maxWorkers)
+      workersPerEngine())
     : undefined;
 
   const searchEnabled = process.env['SEARCH_ENABLED'] !== '0';

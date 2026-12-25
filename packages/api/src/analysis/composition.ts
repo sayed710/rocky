@@ -200,6 +200,11 @@ function configuredPlugins(env: NodeJS.ProcessEnv): readonly EnginePlugin[] {
   });
 }
 
+/** Searches one engine runs at once: `maxWorkers` is the ceiling of all the configured engines together. */
+export function workersPerEngine(env: NodeJS.ProcessEnv = process.env): number {
+  return Math.max(1, Math.floor(analysisSettingsFromEnv(env).maxWorkers / Math.max(1, configuredPlugins(env).length)));
+}
+
 export function createAnalysisEngine(
   env: NodeJS.ProcessEnv = process.env,
   options: Partial<CreateEngineManagerOptions> = {},
@@ -216,13 +221,12 @@ export function createAnalysisEngine(
   // Floor of 1, because a pool that cannot run a single search is not a smaller bound, it is an
   // outage.
   const poolCount = Math.max(1, plugins.length);
-  const perPoolWorkers = Math.max(1, Math.floor(settings.maxWorkers / poolCount));
   const perPoolQueue = Math.max(1, Math.floor(settings.queueCapacity / poolCount));
 
   return createEngineManager({
     plugins,
     minWorkers: 0,
-    maxWorkers: perPoolWorkers,
+    maxWorkers: workersPerEngine(env),
     capacityPerClass: perPoolQueue,
     config: { threads: settings.threadsPerWorker, hashMb: settings.hashMbPerWorker },
     fenValidator: coreFenValidator,

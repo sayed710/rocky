@@ -1,4 +1,4 @@
-import { Position } from '@chess-platform/core';
+import { Position, type Variant } from '@chess-platform/core';
 import { el } from './dom.js';
 import { positionFrom } from './move-tree.js';
 import { openDialog } from './review-dialogs.js';
@@ -11,7 +11,7 @@ type Placement = Readonly<Record<string, string>>;
 
 export function readPlacement(fen: string): Placement {
   const placed: Record<string, string> = {};
-  fen.split(' ')[0]!.split('/').slice(0, 8).forEach((row, r) => {
+  fen.split(/[ []/)[0]!.split('/').slice(0, 8).forEach((row, r) => {
     let file = 0;
     for (const ch of row) {
       if (/\d/.test(ch)) file += Number(ch);
@@ -21,19 +21,36 @@ export function readPlacement(fen: string): Placement {
   return placed;
 }
 
-/** Castling is offered only where king and rook still stand on their own squares. */
-export function writeFen(placed: Placement, turn: string, castling: string): string {
+/** What a FEN says besides the pieces on the board, the side to move and castling. */
+export interface FenExtras { readonly pocket: string; readonly enPassant: string; readonly counters: string }
+const NO_EXTRAS: FenExtras = { pocket: '', enPassant: '-', counters: '0 1' };
+
+export function readExtras(fen: string): FenExtras {
+  const [placement = '', , , enPassant = '-', ...counters] = fen.trim().split(/\s+/);
+  return { pocket: /\[.*\]$/.exec(placement)?.[0] ?? '', enPassant, counters: counters.join(' ') || NO_EXTRAS.counters };
+}
+
+/** A pawn can be taken in passing only while it stands where its double step ended, with the way behind it clear. */
+function passable(placed: Placement, turn: string, square: string): boolean {
+  const file = square[0]!, white = turn === 'b';
+  return square[1] === (white ? '3' : '6') && !placed[square] && !placed[file + (white ? 2 : 7)] && placed[file + (white ? 4 : 5)] === (white ? 'P' : 'p');
+}
+
+/** Castling is offered only where king and rook still stand on their own squares; in Chess960 the rules find the rooks. */
+export function writeFen(placed: Placement, turn: string, castling: string, extras = NO_EXTRAS, variant: Variant = 'standard'): string {
   const rows = RANKS.map((rank) => [...'abcdefgh'].map((file) => placed[file + rank] ?? '1').join('').replace(/1+/g, (gap) => String(gap.length)));
-  const rights = CASTLES.filter(([right, king, rook]) => castling.includes(right)
+  const rights = variant === 'chess960' ? castling.replace('-', '') : CASTLES.filter(([right, king, rook]) => castling.includes(right)
     && placed[king] === (right < 'a' ? 'K' : 'k') && placed[rook] === (right < 'a' ? 'R' : 'r')).map(([right]) => right).join('');
-  return `${rows.join('/')} ${turn} ${rights || '-'} - 0 1`;
+  return `${rows.join('/')}${extras.pocket} ${turn} ${rights || '-'} ${passable(placed, turn, extras.enPassant) ? extras.enPassant : '-'} ${extras.counters}`;
 }
 
 /** Build a position by hand: drag pieces, or choose one and press the squares it should stand on. */
-export function openPositionEditor(doc: Document, ar: boolean, from: string, flipped: boolean, use: (position: Position) => void): void {
+export function openPositionEditor(doc: Document, ar: boolean, from: Position, flipped: boolean, use: (position: Position) => void): void {
   const t = (en: string, arabic: string): string => (ar ? arabic : en);
-  let placed = readPlacement(from);
-  let [, turn = 'w', castling = '-'] = from.split(' ');
+  const { variant } = from;
+  let placed = readPlacement(from.fen());
+  let [, turn = 'w', castling = '-'] = from.fen().split(' ');
+  let extras = readExtras(from.fen());
   /** A piece letter to place, '' to erase, or null to pick up and move. */
   let brush: string | null = null;
   let held = '';
@@ -92,7 +109,7 @@ export function openPositionEditor(doc: Document, ar: boolean, from: string, fli
         return cell;
       }))));
     if (focus) board.querySelector<HTMLElement>(`[data-square=${focus}]`)?.focus({ preventScroll: true });
-    fen.value = writeFen(placed, turn, castling);
+    fen.value = writeFen(placed, turn, castling, extras, variant);
     for (const [right, box] of boxes) box.checked = castling.includes(right);
     side.value = turn;
     status.textContent = '';
@@ -133,7 +150,8 @@ export function openPositionEditor(doc: Document, ar: boolean, from: string, fli
   const castle = (right: string, name: string): HTMLElement => el(doc, 'label', {}, boxes.get(right)!, name);
   const read = (text: string): void => {
     placed = readPlacement(text);
-    [, turn = 'w', castling = '-'] = text.split(' ');
+    [, turn = 'w', castling = '-'] = text.split(/\s+/);
+    extras = readExtras(text);
     held = '';
     render();
   };
@@ -145,7 +163,7 @@ export function openPositionEditor(doc: Document, ar: boolean, from: string, fli
   };
   const done = plain(t('Analyse this position', 'حلّل الوضع ده'), () => {
     try {
-      const position = positionFrom(fen.value);
+      const position = positionFrom(fen.value, variant);
       dialog.close();
       use(position);
     } catch {
@@ -161,7 +179,7 @@ export function openPositionEditor(doc: Document, ar: boolean, from: string, fli
         castle('K', t('White short', 'أبيض قصير')), castle('Q', t('White long', 'أبيض طويل')),
         castle('k', t('Black short', 'أسود قصير')), castle('q', t('Black long', 'أسود طويل'))),
       el(doc, 'div', { class: 'rg-actions' },
-        plain(t('Start position', 'وضع البداية'), () => read(Position.initial().fen())),
+        plain(t('Start position', 'وضع البداية'), () => read(Position.initial(variant).fen())),
         plain(t('Clear', 'فضّي الرقعة'), () => read('8/8/8/8/8/8/8/8 w - - 0 1')),
         plain(t('Flip', 'اقلب'), () => { flipped = !flipped; render(); })),
       fen, status, done)));

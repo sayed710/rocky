@@ -1,5 +1,5 @@
 import type { MoveUci, OpeningDatabase } from '@chess-platform/ai-features';
-import type { EngineResult } from '@chess-platform/engine';
+import { JobPriority, type EngineResult } from '@chess-platform/engine';
 import type { AnalysisOutcome, AnalysisPort, AnalyzeInput } from '../analysis/service.js';
 import { LimitedAnalysis } from '../analysis/limited-analysis.js';
 import type { RequestedAnalysisLimits } from '../analysis/limits.js';
@@ -34,10 +34,11 @@ const REVIEW_BATCH_SIZE = 16;
 /**
  * Every search of one review, under the review's own policy. The position after a move is the
  * position before the next one, so asking both questions the same way answers both with one search.
+ * A review is long work, so its searches let anyone watching a live evaluation go first.
  */
 class ReviewAnalysis extends RequestScopedAnalysis {
   override analyze(input: AnalyzeInput): Promise<AnalysisOutcome> {
-    return super.analyze({ ...input, ...GAME_REVIEW_ANALYSIS_LIMITS, movetimeMs: REVIEW_MOVETIME_MS });
+    return super.analyze({ ...input, ...GAME_REVIEW_ANALYSIS_LIMITS, movetimeMs: REVIEW_MOVETIME_MS, priority: JobPriority.Batch });
   }
 }
 

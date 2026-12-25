@@ -9,6 +9,7 @@ import {
   createAnalysisEngine,
   createAnalysisFromEnv,
   createPuzzleGeneration,
+  workersPerEngine,
 } from '../src/analysis/composition';
 import { AnalysisService } from '../src/analysis/service';
 import { PuzzleGenerationService } from '../src/analysis/puzzle-generation-service';
@@ -132,6 +133,13 @@ test('createAnalysisEngine: creates dedicated EngineManager instance', () => {
     ANALYSIS_ENGINE_QUEUE_CAPACITY: '20',
   });
   assert.ok(engine instanceof EngineManager);
+});
+
+test('workersPerEngine: the configured engines share the ceiling, and each keeps at least one worker', () => {
+  const both = { STOCKFISH_PATH: '/s', FAIRY_STOCKFISH_PATH: '/f' };
+  assert.equal(workersPerEngine({ STOCKFISH_PATH: '/s', ANALYSIS_ENGINE_MAX_WORKERS: '4' }), 4);
+  assert.equal(workersPerEngine({ ...both, ANALYSIS_ENGINE_MAX_WORKERS: '4' }), 2);
+  assert.equal(workersPerEngine({ ...both, ANALYSIS_ENGINE_MAX_WORKERS: '1' }), 1);
 });
 
 test('createAnalysisFromEnv: returns undefined when no engine binary is configured', () => {

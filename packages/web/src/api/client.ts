@@ -1326,10 +1326,10 @@ export class StudiesApi {
   }
 
   /** Keep an analysis as a private study with one chapter. A study that stayed empty is taken away again. */
-  async saveAnalysis(name: string, variant: string, pgn: string): Promise<StudyView> {
+  async saveAnalysis(name: string, variant: string, pgn: string, description: string): Promise<StudyView> {
     const study = await this.execute<StudyView>({
       method: 'POST', path: '/v1/studies', auth: true, permanentStatuses: STUDIES_PERMANENT_STATUSES,
-      body: { name, visibility: 'private', variant },
+      body: { name, description, visibility: 'private', variant },
     });
     try {
       await this.execute<ChapterList>({

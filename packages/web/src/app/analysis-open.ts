@@ -1,8 +1,9 @@
 import type { GambitClient } from '../api/client.js';
 import type { GameSummary, StudyView } from '../api/models.js';
 import { el } from './dom.js';
-import { startNode, parsePgn, positionFrom, type ParsedGame } from './move-tree.js';
+import { startNode, parsePgn, positionFrom, type ParsedGame, type PgnTags } from './move-tree.js';
 import { openDialog } from './review-dialogs.js';
+import { SAVED_ANALYSIS, isSavedAnalysis, savedDescription, savedTags } from './saved-analysis.js';
 
 export interface OpenedAnalysis extends ParsedGame { readonly gameId?: string }
 
@@ -70,7 +71,7 @@ export function openAnalysisPicker(doc: Document, ar: boolean, client: GambitCli
     const row = el(doc, 'div', { class: 'rd-pair' });
     const open = buttonOf(doc, study.name, () => {
       status.textContent = t('Opening…', 'بيتفتح…');
-      client.studies.exportPgn(study.id).then((pgn) => start(parsePgn(pgn)))
+      client.studies.exportPgn(study.id).then((pgn) => start({ root: parsePgn(pgn).root, tags: savedTags(study.description) }))
         .catch(() => { status.textContent = t('This analysis could not be opened.', 'التحليل ده ما اتفتحش.'); });
     }, 'rd-row');
     let sure = false;
@@ -86,8 +87,9 @@ export function openAnalysisPicker(doc: Document, ar: boolean, client: GambitCli
     client.users.games(session.handle, { limit: 20 }).then(
       (all) => games.fill(all.filter((game) => game.result && game.plyCount > 0).map(gameRow), t('No finished games yet.', 'لسه مفيش مباريات منتهية.')),
       () => games.fill([], failed));
-    client.studies.listStudies({ ownerId: session.userId, limit: 50 }).then(
-      ({ items }) => saved.fill(items.map(studyRow), nothing),
+    // Studies written by hand stay out of this list: it opens one chapter only, and it can delete.
+    client.studies.listStudies({ ownerId: session.userId, search: SAVED_ANALYSIS, limit: 50 }).then(
+      ({ items }) => saved.fill(items.filter((study) => isSavedAnalysis(study.description)).map(studyRow), nothing),
       () => saved.fill([], failed));
   } else {
     for (const part of [games, saved]) part.fill([], t('Sign in to see them.', 'سجّل دخولك عشان تشوفها.'));
@@ -104,7 +106,7 @@ export function openAnalysisPicker(doc: Document, ar: boolean, client: GambitCli
 }
 
 /** Keep an analysis on the server as a private study. */
-export function openSave(doc: Document, ar: boolean, client: GambitClient, suggested: string, variant: string, pgn: string): void {
+export function openSave(doc: Document, ar: boolean, client: GambitClient, suggested: string, variant: string, pgn: string, tags: PgnTags): void {
   const t = (en: string, arabic: string): string => (ar ? arabic : en);
   const status = el(doc, 'p', { class: 'rd-status', role: 'status' });
   const name = el(doc, 'input', { maxlength: '100', 'aria-label': t('Name', 'الاسم') });
@@ -116,7 +118,7 @@ export function openSave(doc: Document, ar: boolean, client: GambitClient, sugge
     if (!name.value.trim()) { name.focus(); return; }
     save.disabled = true;
     status.textContent = t('Saving…', 'بيتحفظ…');
-    client.studies.saveAnalysis(name.value.trim(), variant, pgn).then(({ id }) => {
+    client.studies.saveAnalysis(name.value.trim(), variant, pgn, savedDescription(tags)).then(({ id }) => {
       const link = el(doc, 'a', { href: `/studies/${id}` }, t('Open it in Studies', 'افتحه في الدراسات'));
       status.replaceChildren(t('Saved. Only you can see it. ', 'اتحفظ، ومحدش غيرك يشوفه. '), link);
       save.hidden = true;
