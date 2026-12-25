@@ -378,7 +378,7 @@ for (const locale of ['en', 'ar'] as const) {
     await page.keyboard.press('Enter');
     await page.locator('[data-square=g6]').focus();
     await page.keyboard.press('Enter');
-    await expect(said).toContainText(ar ? 'برافو' : 'Correct');
+    await expect(said).toContainText(ar ? 'أحسنت' : 'Correct');
     await expect(page.locator('[data-square=g6] .review-badge [data-grade=best]')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(square(page, 'f6')).toHaveCount(1);
