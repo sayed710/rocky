@@ -13,7 +13,8 @@ whether they were getting better. The other big sites give each player a puzzle 
 1. The server hands out one puzzle at a time, near the player's rating or 250 points to either side when they ask for
    easier or harder ones, and within one theme when they choose it. A puzzle they have answered is not given again
    while others near that level are left.
-2. The puzzle stays theirs until they answer it, so reloading does not trade a hard one for an easy one.
+2. The puzzle stays theirs until they answer it or ask for another difficulty or theme, so reloading does not trade a
+   hard one for an easy one. When two pages ask at once, both get the same puzzle.
 3. The first try decides: a wrong move, a hint or showing the solution counts as missed. The rating is Glicko-2
    against the puzzle's own rating. A new player starts at 1200 and moves fast. The deviation never falls below 60,
    so a rating keeps following its player.

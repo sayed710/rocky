@@ -51,7 +51,11 @@ export function mountPuzzleTrainer({ doc, root: page, client, i18n, restored, se
   /** The first try, or the first help, settles how it went. */
   let answered: boolean | null = null;
   let change: number | null = null;
-  let saving: Promise<void> = Promise.resolve();
+  /** The latest request. The next one waits for it, so that the server sees them in order. */
+  let busy: Promise<void> = Promise.resolve();
+  let saved: 'yes' | 'no' | 'trying' = 'yes';
+  /** Counts what was asked for, so that only the reply to the latest is shown. */
+  let asks = 0;
   let message = '';
   let owner: string | null = null;
   let started = false;
@@ -75,26 +79,28 @@ export function mountPuzzleTrainer({ doc, root: page, client, i18n, restored, se
   }
 
   async function load(): Promise<void> {
+    const mine = ++asks;
     win.clearTimeout(timer);
     const user = session()?.userId ?? null;
     if (user !== owner) player = null;
     owner = user;
     started = true;
-    task = null;
+    task = answered = change = null;
+    saved = 'yes';
     state = user ? 'loading' : 'signed-out';
     draw();
     if (!user) return;
-    const asked = `${theme},${difficulty}`;
-    const stale = (): boolean => disposed || owner !== user || asked !== `${theme},${difficulty}`;
+    const stale = (): boolean => disposed || mine !== asks;
     try {
-      await saving;
-      const got = await client.puzzles.next(theme, difficulty);
-      if (stale()) return;
+      const reply = busy.then(() => (stale() ? null : client.puzzles.next(theme, difficulty)));
+      busy = reply.then(() => {}, () => {});
+      const got = await reply;
+      if (stale() || !got) return;
       task = got;
       player = got.player;
       steps = lineSteps(got.puzzle.fen, got.puzzle.line, got.puzzle.line.length);
       at = 0;
-      otherMate = answered = change = null;
+      otherMate = null;
       hinted = revealing = false;
       message = '';
       state = 'asking';
@@ -105,19 +111,37 @@ export function mountPuzzleTrainer({ doc, root: page, client, i18n, restored, se
     draw();
   }
 
+  /** On to another puzzle. The server gives none while it waits for the answer to this one. */
+  async function advance(): Promise<void> {
+    const mine = ++asks;
+    await busy;
+    if (saved === 'no' && mine === asks) { save(); await busy; }
+    if (!disposed && mine === asks && saved === 'yes') void load();
+  }
+
   function settle(solved: boolean): void {
     if (answered !== null || !task) return;
     answered = solved;
-    const { id } = task.puzzle, user = owner;
-    saving = client.puzzles.answer(id, solved).then((outcome) => {
-      if (disposed || owner !== user) return;
-      player = outcome.player;
-      if (task?.puzzle.id === id) change = outcome.change;
+    save();
+  }
+
+  function save(): void {
+    const answering = task!, { id } = answering.puzzle;
+    if (saved === 'no') { saved = 'trying'; draw(); }
+    busy = client.puzzles.answer(id, answered!).catch(async (error: unknown) => {
+      if (!(error instanceof ApiError && error.status === 409)) throw error;
+      // Answered already, in another tab or in a request whose reply was lost: that answer stands.
+      const now = await client.puzzles.player();
+      return { player: now, change: now.recent.find((attempt) => attempt.id === id)?.change ?? null };
+    }).then((outcome) => {
+      if (disposed || task !== answering) return;
+      saved = 'yes';
+      ({ player, change } = outcome);
+      if (change === null) message = t('Another puzzle was opened in another tab, so this one was not rated.', 'فُتح لغز آخر في علامة تبويب أخرى، فلم يُحتسب هذا اللغز.');
       draw();
-    }, (error: unknown) => {
-      // Answered in another tab already: that answer stands.
-      if (disposed || task?.puzzle.id !== id || (error instanceof ApiError && error.status === 409)) return;
-      message = t('The result was not saved, so your rating did not change.', 'لم تُحفظ النتيجة، فلم يتغير تقييمك.');
+    }, () => {
+      if (disposed || task !== answering) return;
+      saved = 'no';
       draw();
     });
   }
@@ -195,7 +219,7 @@ export function mountPuzzleTrainer({ doc, root: page, client, i18n, restored, se
   function choose(nextTheme: string, nextDifficulty: PuzzleDifficulty): void {
     [theme, difficulty] = [nextTheme, nextDifficulty];
     try { win.localStorage.setItem(CHOICE_KEY, `${theme},${difficulty}`); } catch { /* The choice holds for this visit. */ }
-    void load();
+    void advance();
   }
 
   function build(): void {
@@ -225,11 +249,12 @@ export function mountPuzzleTrainer({ doc, root: page, client, i18n, restored, se
 
     const help = button(t('Hint', 'تلميح'), hint);
     const show = button(t('Show the solution', 'اعرض الحل'), reveal);
-    const forward = button(t('Next puzzle', 'اللغز التالي'), () => void load(), 'button primary');
+    const forward = button(t('Next puzzle', 'اللغز التالي'), () => void advance(), 'button primary');
+    const again = button(t('Save the result', 'احفظ النتيجة'), () => { if (saved === 'no') save(); });
     const retry = button(t('Try again', 'حاول مرة أخرى'), () => void load(), 'button primary');
     const signIn = el(doc, 'a', { class: 'button primary', href: '#auth' }, t('Sign in', 'سجّل الدخول'));
     const analyse = el(doc, 'a', { class: 'button' }, t('Analyse', 'حلّلها'));
-    const actions = el(doc, 'div', { class: 'rg-actions' }, help, show, forward, analyse, retry, signIn);
+    const actions = el(doc, 'div', { class: 'rg-actions' }, help, show, forward, analyse, again, retry, signIn);
 
     const line = el(doc, 'div', { class: 'rg-line', dir: 'ltr', role: 'group', 'aria-label': t('The solution', 'الحل') });
     const idea = el(doc, 'p');
@@ -284,6 +309,12 @@ export function mountPuzzleTrainer({ doc, root: page, client, i18n, restored, se
     }
 
     function words(): string {
+      const kept = saved === 'yes' ? '' : saved === 'trying' ? t(' Saving the result…', ' جارٍ حفظ النتيجة…')
+        : t(' The result was not saved, so your rating did not change.', ' لم تُحفظ النتيجة، فلم يتغير تقييمك.');
+      return told() + kept;
+    }
+
+    function told(): string {
       const white = task?.puzzle.fen.split(' ')[1] === 'w';
       switch (state) {
         case 'signed-out': return t('Sign in, or play as a guest, and get puzzles that follow your level.', 'سجّل الدخول أو العب كضيف، وستأتيك ألغاز تتبع مستواك.');
@@ -346,12 +377,14 @@ export function mountPuzzleTrainer({ doc, root: page, client, i18n, restored, se
       forward.hidden = analyse.hidden = state !== 'done';
       if (task) analyse.href = analysisPath({ fen: task.puzzle.fen, flipped: task.puzzle.fen.split(' ')[1] === 'b' });
       retry.hidden = state !== 'failed';
+      again.hidden = saved === 'yes' || (state !== 'asking' && state !== 'done');
       signIn.hidden = state !== 'signed-out';
       choices.hidden = state === 'signed-out';
       paint();
       drawSolution();
       // The pressed button is switched off while the solution plays, which drops its focus.
       if (state === 'done' && (focused === show || focused === doc.body || boardEl.contains(focused))) forward.focus({ preventScroll: true });
+      else if (focused === again && again.hidden) (forward.hidden ? show : forward).focus({ preventScroll: true });
       else if (focused === help && help.disabled && asking) show.focus({ preventScroll: true });
     };
     tearDown = () => board.dispose();
@@ -372,6 +405,7 @@ export function mountPuzzleTrainer({ doc, root: page, client, i18n, restored, se
       win.clearTimeout(timer);
       offLocale();
       tearDown();
+      sounds.close();
       page.replaceChildren();
     },
   };

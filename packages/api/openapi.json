@@ -4049,6 +4049,16 @@
               }
             }
           },
+          "409": {
+            "description": "Other pages of the caller keep asking at the same time",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Unknown theme or difficulty",
             "content": {
@@ -4070,7 +4080,7 @@
             }
           }
         },
-        "description": "The same one comes back until it is answered, unless another theme or difficulty is asked for.",
+        "description": "The same one comes back until it is answered, unless another difficulty or a theme it lacks is asked for.",
         "security": [
           {
             "bearerAuth": []

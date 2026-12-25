@@ -19,8 +19,8 @@ export const PUZZLE_DIFFICULTIES = { easier: -250, normal: 0, harder: 250 } as c
 export type PuzzleDifficulty = keyof typeof PUZZLE_DIFFICULTIES;
 /** How far from the wanted rating to look, step by step. */
 const REACH = [75, 150, 300, 600, 4000] as const;
-const TRIES = 60;
 const RECENT = 30;
+const TURNS = 5;
 
 /** The library the site trains with, read once. The web package ships the same file to the browser. */
 export function filePuzzleLibrary(path = join(__dirname, '..', '..', 'web', 'public', 'training-v1.json')): PuzzleLibrary {
@@ -56,14 +56,19 @@ export class PuzzleTrainer {
   /** The puzzle the player already holds while it suits what they ask for, so leaving a hard one does not lose it. */
   async next(userId: string, theme: string | undefined, difficulty: PuzzleDifficulty) {
     const rows = await this.rows();
-    const player = await this.repo.find(userId);
-    const target = Math.min(HIGHEST, Math.max(LOWEST, (player ?? FRESH).rating + PUZZLE_DIFFICULTIES[difficulty]));
     const themed = theme ? rows.filter((row) => row[4].split(' ').includes(theme)) : rows;
     if (themed.length === 0) throw HttpError.validation('no puzzles have this theme', { theme: 'unknown theme' });
-    const held = player?.current && themed.find((row) => row[0] === player.current && Math.abs(row[3] - target) <= REACH[1]);
-    const chosen = held || await this.pick(userId, themed, target);
-    if (!held) await this.repo.assign(userId, chosen[0], FRESH);
-    return { puzzle: puzzleView(chosen), player: await this.player(userId) };
+    // Two pages may ask at once. The one that comes second looks again, and so both show the puzzle that counts.
+    for (let turn = 0; turn < TURNS; turn++) {
+      const player = await this.repo.find(userId);
+      const held = player?.difficulty === difficulty && themed.find((row) => row[0] === player.current);
+      const chosen = held || this.pick(themed, await this.repo.answered(userId),
+        Math.min(HIGHEST, Math.max(LOWEST, (player ?? FRESH).rating + PUZZLE_DIFFICULTIES[difficulty])));
+      if (held || await this.repo.assign(userId, player?.current ?? null, chosen[0], difficulty, FRESH)) {
+        return { puzzle: puzzleView(chosen), player: await this.player(userId) };
+      }
+    }
+    throw HttpError.conflict('another page asked for a puzzle at the same time');
   }
 
   async answer(userId: string, puzzleId: string, solved: boolean) {
@@ -74,7 +79,7 @@ export class PuzzleTrainer {
     const rated = updateRating(before, [{ rating: puzzle[3], rd: PUZZLE_RD, score: solved ? 1 : 0 }]);
     const streak = solved ? before.streak + 1 : 0;
     const after: PuzzlePlayer = {
-      rating: Math.min(HIGHEST, Math.max(LOWEST, rated.rating)), rd: Math.max(LEAST_RD, rated.rd), vol: rated.vol,
+      ...before, rating: Math.min(HIGHEST, Math.max(LOWEST, rated.rating)), rd: Math.max(LEAST_RD, rated.rd), vol: rated.vol,
       played: before.played + 1, solved: before.solved + (solved ? 1 : 0), streak, bestStreak: Math.max(before.bestStreak, streak), current: null,
     };
     const rating = Math.round(after.rating), change = rating - Math.round(before.rating);
@@ -90,17 +95,10 @@ export class PuzzleTrainer {
   }
 
   /** One near the level that the player has not met, or, once they have met them all, any near it. */
-  private async pick(userId: string, rows: readonly LibraryPuzzle[], target: number): Promise<LibraryPuzzle> {
-    let near: LibraryPuzzle[] = [];
-    for (const reach of REACH) {
-      const within = rows.filter((row) => Math.abs(row[3] - target) <= reach);
-      if (within.length === 0) continue;
-      // ponytail: a sample instead of the whole band; a player who met nearly all of a band is sent a little further out.
-      near = Array.from({ length: Math.min(TRIES, within.length) }, () => within.splice(Math.floor(this.random() * within.length), 1)[0]!);
-      const met = await this.repo.answered(userId, near.map((row) => row[0]));
-      const fresh = near.find((row) => !met.has(row[0]));
-      if (fresh) return fresh;
-    }
-    return near[0]!;
+  private pick(rows: readonly LibraryPuzzle[], met: ReadonlySet<string>, target: number): LibraryPuzzle {
+    const unmet = rows.filter((row) => !met.has(row[0]));
+    const open = unmet.length > 0 ? unmet : rows;
+    const near = REACH.map((reach) => open.filter((row) => Math.abs(row[3] - target) <= reach)).find((within) => within.length > 0)!;
+    return near[Math.floor(this.random() * near.length)]!;
   }
 }

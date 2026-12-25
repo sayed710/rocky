@@ -8,21 +8,22 @@ export class PgPuzzleRatingsRepository implements PuzzleRatingsRepository {
 
   async find(userId: string): Promise<PuzzlePlayer | null> {
     const { rows } = await this.pool.query<PuzzlePlayer>(
-      `SELECT rating, rd, vol, played, solved, streak, best_streak AS "bestStreak", current
+      `SELECT rating, rd, vol, played, solved, streak, best_streak AS "bestStreak", current, difficulty
        FROM puzzle_players WHERE user_id = $1`, [userId]);
     return rows[0] ?? null;
   }
 
-  async assign(userId: string, puzzleId: string, fresh: Glicko2Rating): Promise<void> {
-    await this.pool.query(
-      `INSERT INTO puzzle_players (user_id, rating, rd, vol, current) VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (user_id) DO UPDATE SET current = EXCLUDED.current`,
-      [userId, fresh.rating, fresh.rd, fresh.vol, puzzleId]);
+  async assign(userId: string, held: string | null, puzzleId: string, difficulty: string, fresh: Glicko2Rating): Promise<boolean> {
+    const { rowCount } = await this.pool.query(
+      `INSERT INTO puzzle_players (user_id, rating, rd, vol, current, difficulty) VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (user_id) DO UPDATE SET current = EXCLUDED.current, difficulty = EXCLUDED.difficulty
+         WHERE puzzle_players.current IS NOT DISTINCT FROM $7`,
+      [userId, fresh.rating, fresh.rd, fresh.vol, puzzleId, difficulty, held]);
+    return rowCount === 1;
   }
 
-  async answered(userId: string, puzzleIds: readonly string[]): Promise<ReadonlySet<string>> {
-    const { rows } = await this.pool.query<{ id: string }>(
-      'SELECT puzzle_id AS id FROM puzzle_attempts WHERE user_id = $1 AND puzzle_id = ANY($2::text[])', [userId, puzzleIds]);
+  async answered(userId: string): Promise<ReadonlySet<string>> {
+    const { rows } = await this.pool.query<{ id: string }>('SELECT puzzle_id AS id FROM puzzle_attempts WHERE user_id = $1', [userId]);
     return new Set(rows.map((row) => row.id));
   }
 

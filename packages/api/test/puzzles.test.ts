@@ -38,6 +38,35 @@ test('once every puzzle is met, one is given again', async () => {
   }
 });
 
+test('two pages that ask at once get the same puzzle, and the answer to it counts', async () => {
+  let pick = 0;
+  const puzzles = new PuzzleTrainer(new InMemoryPuzzleRatingsRepository(),
+    async () => [row('one', 1200), row('two', 1210), row('three', 1220)], () => 1_000, () => (pick++ % 3) / 3);
+  const given = await Promise.all([1, 2, 3].map(() => puzzles.next('me', undefined, 'normal')));
+  assert.equal(new Set(given.map(({ puzzle }) => puzzle.id)).size, 1);
+  assert.equal((await puzzles.answer('me', given[2]!.puzzle.id, true)).player.played, 1);
+});
+
+test('no puzzle is repeated while another near the level was never met', async () => {
+  const rows = Array.from({ length: 150 }, (_, i) => row(`p${i}`, 400));
+  const puzzles = trainer(rows);
+  const met = new Set<string>();
+  for (let i = 0; i < rows.length; i++) {
+    const { puzzle } = await puzzles.next('me', undefined, 'normal');
+    met.add(puzzle.id);
+    await puzzles.answer('me', puzzle.id, false);
+  }
+  assert.equal(met.size, rows.length);
+});
+
+test('a puzzle from far off stays until it is answered or another difficulty is asked for', async () => {
+  const puzzles = trainer([row('far', 1900, 'fork'), row('further', 2100, 'fork'), row('easy', 950)]);
+  assert.equal((await puzzles.next('me', 'fork', 'normal')).puzzle.id, 'far');
+  assert.equal((await puzzles.next('me', 'fork', 'normal')).puzzle.id, 'far');
+  assert.equal((await puzzles.next('me', undefined, 'normal')).puzzle.id, 'far');
+  assert.equal((await puzzles.next('me', undefined, 'easier')).puzzle.id, 'easy');
+});
+
 test('difficulty and theme choose the puzzle', async () => {
   const puzzles = trainer([row('easy', 950), row('even', 1200), row('hard', 1450), row('fork', 1900, 'fork middlegame')]);
   const id = async (theme: string | undefined, level: 'easier' | 'normal' | 'harder') => (await puzzles.next('me', theme, level)).puzzle.id;

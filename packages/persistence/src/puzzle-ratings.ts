@@ -8,6 +8,8 @@ export interface PuzzlePlayer extends Glicko2Rating {
   readonly bestStreak: number;
   /** The puzzle handed out and not answered yet. */
   readonly current: string | null;
+  /** How hard the latest puzzle was asked to be, in the caller's own terms. */
+  readonly difficulty: string;
 }
 
 export interface PuzzleAttempt {
@@ -21,10 +23,13 @@ export interface PuzzleAttempt {
 
 export interface PuzzleRatingsRepository {
   find(userId: string): Promise<PuzzlePlayer | null>;
-  /** Hand a puzzle out. A player seen for the first time starts as `fresh`. */
-  assign(userId: string, puzzleId: string, fresh: Glicko2Rating): Promise<void>;
-  /** Which of these puzzles the player has answered before. */
-  answered(userId: string, puzzleIds: readonly string[]): Promise<ReadonlySet<string>>;
+  /**
+   * Hand a puzzle out in place of `held`. A player seen for the first time starts as `fresh`.
+   * False when they hold something else by now, as when two pages ask at once.
+   */
+  assign(userId: string, held: string | null, puzzleId: string, difficulty: string, fresh: Glicko2Rating): Promise<boolean>;
+  /** Every puzzle the player has answered. */
+  answered(userId: string): Promise<ReadonlySet<string>>;
   /** Close the puzzle the player holds. False when it is no longer theirs, as after the same answer sent twice. */
   record(userId: string, before: PuzzlePlayer, after: PuzzlePlayer, attempt: PuzzleAttempt): Promise<boolean>;
   /** The latest answers, newest first. */
@@ -39,14 +44,15 @@ export class InMemoryPuzzleRatingsRepository implements PuzzleRatingsRepository 
     return this.players.get(userId) ?? null;
   }
 
-  async assign(userId: string, puzzleId: string, fresh: Glicko2Rating): Promise<void> {
+  async assign(userId: string, held: string | null, puzzleId: string, difficulty: string, fresh: Glicko2Rating): Promise<boolean> {
     const player = this.players.get(userId) ?? { ...fresh, played: 0, solved: 0, streak: 0, bestStreak: 0, current: null };
-    this.players.set(userId, { ...player, current: puzzleId });
+    if (player.current !== held) return false;
+    this.players.set(userId, { ...player, current: puzzleId, difficulty });
+    return true;
   }
 
-  async answered(userId: string, puzzleIds: readonly string[]): Promise<ReadonlySet<string>> {
-    const mine = new Set((this.attempts.get(userId) ?? []).map((attempt) => attempt.puzzleId));
-    return new Set(puzzleIds.filter((id) => mine.has(id)));
+  async answered(userId: string): Promise<ReadonlySet<string>> {
+    return new Set((this.attempts.get(userId) ?? []).map((attempt) => attempt.puzzleId));
   }
 
   async record(userId: string, before: PuzzlePlayer, after: PuzzlePlayer, attempt: PuzzleAttempt): Promise<boolean> {

@@ -11,24 +11,27 @@ const LONG = { id: 'long', fen: 'rnbqkb1r/pppp1ppp/5n2/4p3/2B1P3/8/PPPP1PPP/RNBQ
 const MATE = { id: 'mate', fen: '6k1/5ppp/8/8/8/8/8/RR4K1 w - - 0 1', line: ['a1a8'], rating: 900, themes: ['mateIn1'] };
 const PLAYER = { rating: 1200, provisional: true, played: 0, solved: 0, streak: 0, bestStreak: 0, recent: [] };
 
-interface Mocks { readonly signedIn?: boolean; readonly locale?: 'en' | 'ar'; readonly answer?: number; readonly next?: number }
+interface Mocks { readonly signedIn?: boolean; readonly locale?: 'en' | 'ar'; readonly answer?: readonly number[]; readonly next?: number; readonly counted?: object; readonly slow?: boolean }
 
-async function open(page: Page, puzzles: readonly object[], { signedIn = true, locale = 'en', answer = 200, next = 200 }: Mocks = {}): Promise<string[]> {
+async function open(page: Page, puzzles: readonly object[], { signedIn = true, locale = 'en', answer = [], next = 200, counted, slow }: Mocks = {}): Promise<string[]> {
   const sent: string[] = [];
-  let asked = 0, player = PLAYER as typeof PLAYER & { recent: object[] };
+  let asked = 0, answers = 0, player = PLAYER as typeof PLAYER & { recent: object[] };
   await page.route('**/v1/**', async (route) => {
     const request = route.request(), { pathname } = new URL(request.url());
     if (pathname === '/v1/auth/refresh') { await route.fulfill(signedIn ? { json: SESSION } : { status: 401, json: {} }); return; }
     if (pathname === '/v1/me/puzzles/next') {
       sent.push(`next ${JSON.stringify(request.postDataJSON())}`);
       const puzzle = puzzles[Math.min(asked++, puzzles.length - 1)];
+      if (slow) await new Promise((done) => { setTimeout(done, 600); });
       await route.fulfill(asked === 1 && next !== 200 ? { status: next, json: {} } : { json: { puzzle, player } });
       return;
     }
+    if (pathname === '/v1/me/puzzles') { await route.fulfill({ json: { ...player, recent: counted ? [counted] : [] } }); return; }
     if (pathname.endsWith('/answer')) {
       const id = pathname.split('/').at(-2)!, { solved } = request.postDataJSON() as { solved: boolean };
       sent.push(`${id} ${solved}`);
-      if (answer !== 200) { await route.fulfill({ status: answer, json: {} }); return; }
+      const status = answer[Math.min(answers++, answer.length - 1)] ?? 200;
+      if (status !== 200) { await route.fulfill({ status, json: {} }); return; }
       const change = solved ? 150 : -120, rating = player.rating + change;
       player = {
         ...player, rating, played: player.played + 1, solved: player.solved + Number(solved), streak: solved ? player.streak + 1 : 0,
@@ -135,15 +138,40 @@ test('a puzzle that does not load can be asked for again', async ({ page }) => {
   await expect(said(page)).toContainText('Find the best move for White.');
 });
 
-test('an answer that is not saved is said so, and one given in another tab already is not', async ({ page }) => {
-  await open(page, [MATE], { answer: 500 });
+test('an answer that is not saved can be sent again, and Next sends it before asking for another', async ({ page }) => {
+  const sent = await open(page, [MATE, LONG], { answer: [500, 500, 200] });
   await play(page, 'a1', 'a8');
   await expect(said(page)).toContainText('The result was not saved');
-  await page.unrouteAll();
-  await open(page, [MATE], { answer: 409 });
-  await play(page, 'a1', 'a8');
-  await expect(said(page)).toContainText('This puzzle is rated 900.');
+  await button(page, 'Next puzzle').click();
+  await expect.poll(() => sent.length).toBe(3);
+  await expect(said(page)).toContainText('The result was not saved');
+  await expect(board(page)).toHaveAttribute('data-orientation', 'white');
+  await button(page, 'Save the result').click();
+  await expect(said(page)).toContainText('+150');
   await expect(said(page)).not.toContainText('not saved');
+  await expect(button(page, 'Next puzzle')).toBeFocused();
+  await button(page, 'Next puzzle').click();
+  await expect(board(page)).toHaveAttribute('data-orientation', 'black');
+  expect(sent.slice(1)).toEqual(['mate true', 'mate true', 'mate true', 'next {"difficulty":"normal"}']);
+});
+
+test('an answer that already counted shows what it was worth, and a puzzle no longer held says so', async ({ page }) => {
+  await open(page, [MATE], { answer: [409], counted: { id: 'mate', solved: true, rating: 1290, change: 90 } });
+  await play(page, 'a1', 'a8');
+  await expect(said(page)).toContainText('+90');
+  await page.unrouteAll();
+  await open(page, [MATE], { answer: [409] });
+  await play(page, 'a1', 'a8');
+  await expect(said(page)).toContainText('this one was not rated');
+});
+
+test('only the latest choice is shown, and what was asked before it is not lost', async ({ page }) => {
+  const sent = await open(page, [LONG, MATE], { slow: true });
+  await choice(page, 'Difficulty').selectOption('harder');
+  await choice(page, 'Difficulty').selectOption('easier');
+  await choice(page, 'Difficulty').selectOption('harder');
+  await expect(said(page)).toContainText('Find the best move for White.');
+  expect(sent).toEqual(['next {"difficulty":"normal"}', 'next {"difficulty":"harder"}']);
 });
 
 test('without an account the page says what it is for, and the library needs none', async ({ page }) => {
@@ -154,6 +182,17 @@ test('without an account the page says what it is for, and the library needs non
   await page.getByRole('link', { name: 'Practise without a rating' }).click();
   await expect(page).toHaveURL(/\/puzzles\/library$/);
   await expect(page.locator('#puzzle-page')).toBeVisible();
+});
+
+test('the menu leads to the rated puzzles and to the library', async ({ page }) => {
+  await open(page, [MATE]);
+  const menu = page.getByRole('button', { name: 'Menu: Learn', exact: true });
+  await menu.click();
+  await button(page, 'Puzzle library').click();
+  await expect(page).toHaveURL(/\/puzzles\/library$/);
+  await menu.click();
+  await button(page, 'Puzzles at your level').click();
+  await expect(page).toHaveURL(/\/puzzles$/);
 });
 
 test('it reads in Arabic, right to left', async ({ page }) => {

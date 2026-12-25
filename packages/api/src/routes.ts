@@ -2411,13 +2411,14 @@ export function buildRouter(deps: RouteDeps): Router {
     '/v1/me/puzzles/next',
     doc({
       summary: 'Hand out a puzzle near the caller’s level',
-      description: 'The same one comes back until it is answered, unless another theme or difficulty is asked for.',
+      description: 'The same one comes back until it is answered, unless another difficulty or a theme it lacks is asked for.',
       tags: ['users'],
       security: 'bearer',
       requestSchema: 'PuzzleRequest',
       responses: {
         200: ['PuzzleTask', 'The puzzle and the player'],
         401: ['Error', 'Authentication required'],
+        409: ['Error', 'Other pages of the caller keep asking at the same time'],
         422: ['Error', 'Unknown theme or difficulty'],
         503: ['Error', 'The puzzle library is not available'],
       },
