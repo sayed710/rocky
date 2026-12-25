@@ -7,7 +7,7 @@ import type { AuthResponse, LoginRequest, RegisterRequest } from '../src/api/mod
 import type { StoredSession, KeyValueStorage } from '../src/net/session.js';
 import { MemoryTokenStore } from '../src/net/session.js';
 import { json } from './support/fake-transport.js';
-import { ForbiddenError, NetworkError, UnauthorizedError } from '../src/net/errors.js';
+import { ConflictError, ForbiddenError, NetworkError, UnauthorizedError } from '../src/net/errors.js';
 import { createI18nManager } from '../src/i18n/index.js';
 
 /** Provide isolated Web Storage semantics for each controller test. */
@@ -286,6 +286,38 @@ function captureAuthBody<T>(method: 'register' | 'login'): {
   });
   return { controller, bodies };
 }
+
+test('a guest session says so, and registering turns it into a member session under the same id', async () => {
+  const account = (handle: string, role: string) => async () => ({
+    user: { id: 'u9', handle, country: null, createdAt: '2026-01-01T00:00:00Z', roles: [role] },
+    tokens: { accessToken: 't', tokenType: 'Bearer', expiresIn: 900, refreshExpiresAt: '2030-01-01T00:00:00Z' },
+  });
+  const client = makeFakeClient({ guest: account('Guest-1a2b3c4d', 'guest'), register: account('nora', 'user') }) as any;
+  const sessions: (AuthSession | null)[] = [];
+  const ctrl = new AuthController({ client, callbacks: {
+    onSessionChange: (session) => sessions.push(session), onPending: () => {}, onError: assert.fail,
+  } });
+  await ctrl.playAsGuest();
+  await ctrl.register('nora', 'passw0rd!!', 'nora@example.test');
+  assert.deepEqual(sessions, [
+    { handle: 'Guest-1a2b3c4d', userId: 'u9', guest: true },
+    { handle: 'nora', userId: 'u9' },
+  ]);
+});
+
+test('a name already in use is explained in the language of the page', async () => {
+  const i18n = createI18nManager({ initialLocale: 'ar' });
+  const errors: string[] = [];
+  const client = makeFakeClient({ register: async () => {
+    throw new ConflictError({ status: 409, code: 'conflict', message: 'handle is already taken', retryable: false });
+  } }) as any;
+  const ctrl = new AuthController({ client, i18n, callbacks: {
+    onSessionChange: () => {}, onPending: () => {}, onError: (message, info) => errors.push(message, info?.key ?? ''),
+  } });
+  await ctrl.register('nora', 'passw0rd!!', 'nora@example.test');
+  assert.deepEqual(errors, [i18n.t('auth.error.handleTaken'), 'auth.error.handleTaken']);
+  assert.match(errors[0]!, /[\u0600-\u06ff]/);
+});
 
 test('register forwards a trimmed email', async () => {
   const { controller, bodies } = captureAuthBody<RegisterRequest>('register');

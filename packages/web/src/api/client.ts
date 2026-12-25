@@ -25,7 +25,7 @@ import { FetchTransport } from '../ports/http.js';
 import type { HttpTransport } from '../ports/http.js';
 import { HttpClient } from '../net/http-client.js';
 import type { RequestSpec } from '../net/http-client.js';
-import { UnauthorizedError } from '../net/errors.js';
+import { ForbiddenError, UnauthorizedError } from '../net/errors.js';
 import { isTransientRefreshFailure, NoSessionError, SessionManager } from '../net/session.js';
 import type { TokenStore } from '../net/session.js';
 import { DEFAULT_RETRY_POLICY } from '../net/retry.js';
@@ -207,6 +207,8 @@ export class GambitClient {
   readonly studyPartner: StudyPartnerApi;
   /** The read layer (ADR-0073). Degrades to null answers when the flag is off. */
   readonly graphql: GraphQLApi;
+  /** Told when a guest asks for something that needs an account. What it returns is the error's message. */
+  onAccountNeeded: (() => string) | null = null;
   private readonly http: HttpClient;
 
   constructor(options: GambitClientOptions) {
@@ -319,6 +321,9 @@ export class GambitClient {
         }
         return this.execute<T>(spec, true);
       }
+      if (error instanceof ForbiddenError && error.details?.['reason'] === 'guest' && this.onAccountNeeded) {
+        throw new ForbiddenError({ ...error, message: this.onAccountNeeded() });
+      }
       throw error;
     }
   };
@@ -388,6 +393,16 @@ export class AuthApi {
         body,
         credentials: 'include',
       });
+      await this.adoptOrRevokeStale(auth, expectedGeneration, cookieOrder);
+      return auth;
+    });
+  }
+
+  /** Start playing without an account, and adopt the guest's session as {@link register} does. */
+  async guest(expectedGeneration = this.session.captureGeneration()): Promise<AuthResponse> {
+    return this.cookieCoordinator.run(async (cookieOrder) => {
+      this.session.assertGeneration(expectedGeneration);
+      const auth = await this.execute<AuthResponse>({ method: 'POST', path: '/v1/auth/guest', credentials: 'include' });
       await this.adoptOrRevokeStale(auth, expectedGeneration, cookieOrder);
       return auth;
     });

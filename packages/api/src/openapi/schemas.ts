@@ -140,7 +140,7 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
       handle: { type: 'string' },
       country: nullableString,
       createdAt: dateTime,
-      roles: { type: 'array', items: { type: 'string', enum: [...ROLES] } },
+      roles: { type: 'array', items: { type: 'string', enum: [...ROLES, 'guest'] } },
     },
   },
 

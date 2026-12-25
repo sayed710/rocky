@@ -212,6 +212,37 @@
         }
       }
     },
+    "/v1/auth/guest": {
+      "post": {
+        "summary": "Start playing without an account",
+        "tags": [
+          "auth"
+        ],
+        "operationId": "post_v1_auth_guest",
+        "responses": {
+          "201": {
+            "description": "A guest: unrated games only. Registering with this session keeps them",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/auth/login": {
       "post": {
         "summary": "Log in with a password",
@@ -15067,7 +15098,8 @@
                 "coach",
                 "tournament_director",
                 "moderator",
-                "admin"
+                "admin",
+                "guest"
               ]
             }
           }

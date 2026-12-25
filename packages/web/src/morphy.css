@@ -221,9 +221,12 @@ select :is(option,optgroup){background-color:var(--bg);color:var(--fg)}
 #app-main:has(#lobby:not([hidden])) #auth>*{grid-column:1;min-width:0}
 #app-main:has(#auth:not([hidden])) .morphy-intro{display:none}
 #auth input{min-height:42px;border-radius:8px}
+#auth-guest{justify-self:stretch;width:100%;min-height:46px;margin-block-end:20px;font-weight:700;border-radius:8px}
 #auth .auth-actions{gap:10px}
 #auth .auth-actions button{min-height:44px}
 #auth .auth-actions #auth-submit{flex:1}
+.auth-joining .auth-actions #auth-submit{grid-column:auto;background:transparent;color:var(--fg);border:1px solid var(--fg);font-weight:400}
+.auth-joining .auth-actions #auth-register{order:-1;grid-column:1/-1;background:var(--fg);color:var(--bg);border:0;font-weight:750}
 .cg-challenge{display:grid;gap:.4rem;font-size:.9rem}
 .cg-challenge input{box-sizing:border-box;width:100%;min-width:0;border-radius:8px;padding:.55rem .7rem}
 @media(max-width:1290px){
@@ -267,7 +270,7 @@ select :is(option,optgroup){background-color:var(--bg);color:var(--fg)}
 .topbar{padding-block:11px;gap:10px 16px}
 .topbar .nav{gap:4px 10px;flex-wrap:wrap;justify-content:center;overflow:visible}
 .topbar .nav a{white-space:nowrap}
-.topbar :is(#auth-logout,#auth-status){font-size:.8rem}
+.topbar :is(#open-settings,#player-tools,#auth-join,#auth-logout,#auth-status){font-size:.8rem}
 #lobby{width:min(100%,1340px);padding-block:clamp(16px,2.2vw,32px)}
 #lobby .morphy-intro{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);margin:0;padding:0 3% 22px;gap:6%}
 .morphy-players{max-height:clamp(245px,23vw,326px);object-fit:contain}
@@ -427,9 +430,9 @@ select :is(option,optgroup){background-color:var(--bg);color:var(--fg)}
   .topbar #auth-status{max-width:50%;margin-inline-end:0}
   .topbar .nav{flex-wrap:wrap;justify-content:center;column-gap:16px;row-gap:2px;overflow:visible;font-size:.8rem}
   .topbar .nav a{padding:5px 0}
-  .topbar :is(#open-settings,#player-tools,#auth-logout){min-height:34px;padding:4px 9px;font-size:.8rem}
-  .topbar:has(#auth-logout:not([hidden])) #auth-status{flex-basis:46%}
-  .topbar:has(#auth-logout:not([hidden])) .brand{margin-inline-end:auto}
+  .topbar :is(#open-settings,#player-tools,#auth-join,#auth-logout){min-height:34px;padding:4px 9px;font-size:.8rem}
+  .topbar:has(:is(#auth-join,#auth-logout):not([hidden])) #auth-status{flex-basis:46%}
+  .topbar:has(:is(#auth-join,#auth-logout):not([hidden])) .brand{margin-inline-end:auto}
   .topbar .nav-search{max-width:100%}
   #lobby .morphy-players{max-height:124px}
   #lobby .lobby-title{font-size:1.9rem}

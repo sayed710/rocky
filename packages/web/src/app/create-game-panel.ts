@@ -116,6 +116,7 @@ export interface CreateGamePanelOptions {
   readonly mount: HTMLElement;
   readonly callbacks: CreateGamePanelCallbacks;
   readonly initialAuthenticated?: boolean | undefined;
+  readonly initialGuest?: boolean | undefined;
   /** Persists the last successful settings. */
   readonly storage?: KeyValueStorage | undefined;
   readonly i18n: I18nManager;
@@ -143,6 +144,8 @@ export class CreateGamePanel {
   private readonly storage: KeyValueStorage | undefined;
   private readonly i18n: I18nManager;
   private readonly unsubscribeLocale: () => void;
+  /** What a guest cannot choose: a rated game, a daily one, and an opponent by name. */
+  private readonly memberOnly: readonly HTMLElement[];
   private timeLegend!: HTMLLegendElement;
   private customMinutesLabel!: HTMLSpanElement;
   private customIncrementLabel!: HTMLSpanElement;
@@ -242,11 +245,16 @@ export class CreateGamePanel {
       this.opponent.placeholder = this.i18n.t('lobby.challengeName');
     };
     localizeChallenge();
+    const timeField = this.createTimeField(prefs?.time ?? DEFAULT_PRESET_ID);
+    const modeField = this.createModeField(prefs?.mode ?? 'casual');
+    const challenge = el(this.doc, 'label', { class: 'cg-challenge' }, challengeLabel, this.opponent);
+    const daily = timeField.querySelector<HTMLElement>('input[value="daily"]')?.closest('label');
+    this.memberOnly = [modeField, challenge, ...(daily ? [daily] : [])];
     this.form.append(
-      this.createTimeField(prefs?.time ?? DEFAULT_PRESET_ID),
-      this.createModeField(prefs?.mode ?? 'casual'),
+      timeField,
+      modeField,
       this.createColorField(prefs?.color ?? DEFAULT_CREATE_GAME_COLOR),
-      el(this.doc, 'label', { class: 'cg-challenge' }, challengeLabel, this.opponent),
+      challenge,
       this.moreToggle,
       this.advancedRegion,
       el(this.doc, 'div', { class: 'cg-actions' }, this.submitBtn, this.cancelBtn),
@@ -257,7 +265,7 @@ export class CreateGamePanel {
     // the section rather than sitting behind a closed row.
     this.setAdvancedOpen(this.hasAdvancedState());
     opts.mount.replaceChildren(this.trigger, this.form);
-    this.setAuthenticated(opts.initialAuthenticated ?? false);
+    this.setAuthenticated(opts.initialAuthenticated ?? false, opts.initialGuest);
 
     this.unsubscribeLocale = this.i18n.onLocaleChange(() => {
       localizeChallenge();
@@ -620,6 +628,11 @@ export class CreateGamePanel {
     );
   }
 
+  private check(name: string, value: string): void {
+    const radio = this.form.querySelector<HTMLInputElement>(`input[name="${name}"][value="${value}"]`);
+    if (radio) radio.checked = true;
+  }
+
   /** Read the selected value from a named native radio group. */
   private readChecked(name: string): string | null {
     return this.form.querySelector<HTMLInputElement>(`input[name="${name}"]:checked`)?.value ?? null;
@@ -874,7 +887,16 @@ export class CreateGamePanel {
   }
 
   /** Gate the entire flow and collapse it immediately when authentication is lost. */
-  setAuthenticated(authenticated: boolean): void {
+  setAuthenticated(authenticated: boolean, guest = false): void {
+    for (const field of this.memberOnly) field.hidden = guest;
+    if (guest) {
+      this.opponent.value = '';
+      this.check('cg-mode', 'casual');
+      if (this.readChecked('cg-time') === 'daily') {
+        this.check('cg-time', DEFAULT_PRESET_ID);
+        this.syncTimeSelection(false);
+      }
+    }
     this.trigger.disabled = !authenticated;
     this.trigger.title = authenticated ? '' : this.i18n.t('lobby.signInToCreate');
     if (!authenticated && this.expanded) this.setExpanded(false);

@@ -118,6 +118,9 @@ export interface RateLimitConfig {
   readonly register: {
     readonly perIp: RateLimitEndpointConfig;
   };
+  readonly guest: {
+    readonly perIp: RateLimitEndpointConfig;
+  };
   readonly refresh: {
     readonly perIp: RateLimitEndpointConfig;
   };
@@ -269,6 +272,10 @@ export const DEFAULT_RATE_LIMIT: RateLimitConfig = {
   },
   register: {
     perIp: { maxRequests: 5, windowMs: 60 * 60 * 1000 }, // 5 / 60 min
+  },
+  // Each guest is a stored account, but a classroom behind one address may bring a whole class.
+  guest: {
+    perIp: { maxRequests: 30, windowMs: 60 * 60 * 1000 }, // 30 / 60 min
   },
   refresh: {
     perIp: { maxRequests: 60, windowMs: 5 * 60 * 1000 }, // 60 / 5 min

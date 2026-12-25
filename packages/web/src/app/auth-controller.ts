@@ -21,7 +21,7 @@
  * or absent, the session is not restored (user must log in again).
  */
 import type { GambitClient } from '../api/client.js';
-import type { RegisterRequest } from '../api/models.js';
+import type { RegisterRequest, UserRole } from '../api/models.js';
 import type { KeyValueStorage } from '../net/session.js';
 import { HttpError } from '../net/errors.js';
 import { isTransientRefreshFailure, NoSessionError } from '../net/session.js';
@@ -39,6 +39,8 @@ export type AuthErrorMessageKey =
   | 'auth.error.passkeyUnsupported'
   | 'auth.error.passkeyFailed'
   | 'auth.error.emailRequired'
+  | 'auth.error.handleTaken'
+  | 'auth.error.guestFailed'
   | 'auth.error.handleOrEmailRequired'
   | 'auth.notice.verificationSent';
 
@@ -106,6 +108,8 @@ export interface AuthSession {
   readonly handle: string;
   /** The authenticated user's ID. */
   readonly userId: string;
+  /** Set for somebody playing without an account (ADR-0179). */
+  readonly guest?: true;
 }
 
 /**
@@ -338,7 +342,28 @@ export class AuthController {
       return this.adoptSession(result.user);
     } catch (err) {
       if (!this.authOperationIsCurrent(generation, managerGeneration) || err instanceof NoSessionError) return null;
-      this.callbacks.onError(err instanceof Error ? err.message : String(err));
+      if (err instanceof HttpError && err.status === 409) {
+        this.callbacks.onError(this.i18n.t('auth.error.handleTaken'), { key: 'auth.error.handleTaken' });
+      } else this.callbacks.onError(err instanceof Error ? err.message : String(err));
+      return null;
+    } finally {
+      this.finishPendingOperation();
+    }
+  }
+
+  /** Start playing without an account. Returns the guest's session on success. */
+  async playAsGuest(): Promise<AuthSession | null> {
+    if (this.disposed || this.pendingOperations > 0) return null;
+    const managerGeneration = this.client.session.captureGeneration();
+    const generation = this.sessionGeneration;
+    this.beginPendingOperation();
+    try {
+      const result = await this.client.auth.guest(managerGeneration);
+      if (this.disposed || generation !== this.sessionGeneration) return null;
+      return this.adoptSession(result.user);
+    } catch (err) {
+      if (!this.authOperationIsCurrent(generation, managerGeneration) || err instanceof NoSessionError) return null;
+      this.callbacks.onError(this.i18n.t('auth.error.guestFailed'), { key: 'auth.error.guestFailed' });
       return null;
     } finally {
       this.finishPendingOperation();
@@ -489,13 +514,14 @@ export class AuthController {
    *
    * Peer-tab adoptions for a newly signed-in user or different identity still transition cleanly.
    */
-  private adoptSession(user: { handle: string; id: string }): AuthSession {
+  private adoptSession(user: { handle: string; id: string; roles?: readonly UserRole[] }): AuthSession {
     if (this.session && this.session.userId === user.id && this.session.handle === user.handle) {
       return this.session;
     }
     this.session = {
       handle: user.handle,
       userId: user.id,
+      ...(user.roles?.includes('guest') ? { guest: true as const } : {}),
     };
     this.persist();
     // However the session arrived — password, passkey, registration, restore — step-up is over.

@@ -97,6 +97,28 @@ export class InMemoryUsersRepository implements UsersRepository {
     return row;
   }
 
+  async createGuest(user: NewUser): Promise<UserRow> {
+    if (this.hasHandle(user.handle)) throw new DuplicateUserError();
+    const row = this.insert(user);
+    this.roles.set(row.id, new Set(['guest']));
+    return row;
+  }
+
+  async upgradeGuest(user: NewUser, secretHash: string): Promise<UserRow | null> {
+    const guest = this.byId.get(user.id);
+    if (!guest || !this.roles.get(user.id)?.has('guest')) return null;
+    if (this.hasHandle(user.handle) || (user.email && this.hasEmail(user.email))) throw new DuplicateUserError();
+    const row = { ...guest, handle: user.handle, email: user.email ?? null, emailHash: user.emailHash ?? null };
+    this.byId.set(row.id, row);
+    this.passwords.set(row.id, secretHash);
+    this.roles.set(row.id, new Set(['user']));
+    return row;
+  }
+
+  private hasEmail(email: string): boolean {
+    return [...this.byId.values()].some((row) => row.email?.toLowerCase() === email.toLowerCase());
+  }
+
   private insert(user: NewUser): UserRow {
     const row: UserRow = {
       id: user.id,
