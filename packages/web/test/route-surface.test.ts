@@ -6,6 +6,7 @@ import type { Route } from '../src/app/router.js';
 const SURFACE_IDS = [
   'lobby',
   'puzzle-page',
+  'analysis-page',
   'game-main',
   'endgames',
   'profile',
@@ -39,6 +40,7 @@ interface RouteCase {
 const ROUTE_CASES: Readonly<Record<Route['name'], RouteCase>> = {
   lobby: { route: { name: 'lobby' }, activeSurfaceId: 'lobby' },
   puzzles: { route: { name: 'puzzles' }, activeSurfaceId: 'puzzle-page' },
+  analysis: { route: { name: 'analysis' }, activeSurfaceId: 'analysis-page' },
   game: { route: { name: 'game', gameId: 'g1' }, activeSurfaceId: 'game-main' },
   profile: { route: { name: 'profile', handle: null }, activeSurfaceId: 'profile' },
   leaderboard: { route: { name: 'leaderboard' }, activeSurfaceId: 'leaderboard' },
@@ -114,7 +116,7 @@ test('every route shows only its top-level surface and exposes game controls onl
     }
 
     const isGameRoute = routeName === 'game';
-    assert.equal(surfaceDocument.bodyClasses.has('route-game'), isGameRoute);
+    assert.equal(surfaceDocument.bodyClasses.has('route-game'), isGameRoute || routeName === 'analysis', 'both boards fill the window');
     assert.equal(surfaceDocument.elements.get('flip')?.hidden, !isGameRoute);
     assert.equal(surfaceDocument.elements.get('skip-board')?.hidden, !isGameRoute);
   }

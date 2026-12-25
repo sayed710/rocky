@@ -274,7 +274,7 @@ describe('i18n bootstrap integration regressions', () => {
 
     domStatus.textContent = 'White to move · 12 plies played';
     domConn.textContent = 'Connected (24ms)';
-    domNote.textContent = 'Select a move to see the position before it was played.';
+    domNote.textContent = 'Select a move to see its position.';
 
     // Locale change occurs
     bootstrapped.app.i18n.registerCatalog('ar', { 'shell.brand': 'روك زن' } as unknown as MessagesCatalog);
@@ -283,7 +283,7 @@ describe('i18n bootstrap integration regressions', () => {
     // Live controller data remains intact, NOT overwritten with initial HTML strings
     assert.strictEqual(domStatus.textContent, 'White to move · 12 plies played');
     assert.strictEqual(domConn.textContent, 'Connected (24ms)');
-    assert.strictEqual(domNote.textContent, 'Select a move to see the position before it was played.');
+    assert.strictEqual(domNote.textContent, 'Select a move to see its position.');
   });
 
   it('static shell elements with data-i18n re-localize cleanly on locale change', () => {

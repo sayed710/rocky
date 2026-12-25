@@ -72,9 +72,17 @@ test('play vs computer dialog — open, focus trap, escape close, and game creat
   await whiteRadio.check({ force: true });
   await expect(whiteRadio).toBeChecked();
 
-  // Submit form
+  // The player's own time: a number out of range is refused in place, a valid pair starts the game.
   const submitBtn = dialog.locator('button[type="submit"]');
+  await dialog.locator('input[name="pb-time"][value="custom"]').check({ force: true });
+  await dialog.locator('#pb-minutes').fill('200');
+  await dialog.locator('#pb-increment').fill('4');
   await submitBtn.click();
+  await expect(dialog.locator('#pb-error')).toContainText('180');
+  await dialog.locator('#pb-minutes').fill('7');
+  const created = page.waitForRequest('**/v1/games/bot');
+  await submitBtn.click();
+  expect((await created).postDataJSON().timeControl).toMatchObject({ initialMs: 420_000, incrementMs: 4_000 });
 
   // Assert navigation to game page /game/...
   await expect(page).toHaveURL(/\/game\/[a-zA-Z0-9_-]+/, { timeout: 15_000 });

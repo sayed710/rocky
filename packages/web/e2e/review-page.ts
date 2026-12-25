@@ -48,6 +48,7 @@ const moves: GameReviewMove[] = GAME.map(([move, classification, before, after, 
   };
 });
 const FINAL = position.fen();
+const PGN = `[White "reviewer"]\n[Black "nadia"]\n[Result "1-0"]\n\n${moves.map((m, i) => (i % 2 ? '' : `${i / 2 + 1}. `) + m.san).join(' ')} 1-0\n`;
 
 const player = (side: 0 | 1, accuracy: number, gameRating: number): GameReviewPlayer => ({
   rating: 1200, accuracy, gameRating, phases: { opening: accuracy, middlegame: null, endgame: null },
@@ -72,7 +73,10 @@ export async function openReview(page: Page, locale: 'en' | 'ar'): Promise<strin
     let body: unknown = {};
     if (path === '/v1/auth/refresh') body = SESSION;
     else if (path === '/v1/capabilities') body = { capabilities: { gameReview: true }, gameReviewVariants: ['standard'] };
-    else if (path.endsWith('/review')) body = REVIEW;
+    else if (path.endsWith('/export.pgn')) {
+      await route.fulfill({ contentType: 'application/x-chess-pgn', body: PGN });
+      return;
+    } else if (path.endsWith('/review')) body = REVIEW;
     else if (path === `/v1/games/${GAME_ID}`) {
       body = { id: GAME_ID, whiteHandle: 'reviewer', whiteRating: 1200, blackHandle: 'nadia', blackRating: 1210, endedAt: '2026-01-01T00:00:00Z' };
     } else if (path === '/v1/seeks') body = [];

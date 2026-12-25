@@ -53,7 +53,6 @@ test('compares both sides and merges the two kinds of missed chance', () => {
 
   assert.equal(root.tagName, 'SECTION');
   assert.equal(root.className, 'rs');
-  assert.equal(root.children[0]?.textContent, coachSummary(review({ players: { white: player(), black: player() } }), false));
   assert.deepEqual(row(root, 'accuracy'), ['87.4', 'Accuracy', '60.0']);
   assert.deepEqual(row(root, 'best'), ['7', 'Best move', '0']);
   assert.deepEqual(row(root, 'miss'), ['3', 'Miss', '0']);
@@ -98,7 +97,7 @@ test('an older API shows counts from the moves and no accuracy', () => {
   const one = render(review({ moves: [move(1, undefined, 'best')] }));
   assert.deepEqual(row(one, 'best'), ['Best move', '1']);
   const empty = render(review());
-  assert.equal(empty.children.length, 1);
+  assert.equal(empty.children.length, 0);
 });
 
 test('null ratings show a dash for one side and drop the row for both', () => {

@@ -196,6 +196,7 @@ export class BoardInteraction {
   dragStart(sq: Square): GestureResult {
     if (this.pending || !this.inputEnabled) return { kind: 'none' };
     if (!this.isOwnPiece(sq)) return { kind: 'none' };
+    this.premoves.clear();
     return this.select(sq);
   }
 
@@ -219,6 +220,8 @@ export class BoardInteraction {
   tap(sq: Square): GestureResult {
     if (this.pending || !this.inputEnabled) return { kind: 'none' };
     if (this.selected === null) {
+      // Pressing the board again takes a queued premove back, whichever square is pressed.
+      this.premoves.clear();
       return this.isOwnPiece(sq) ? this.select(sq) : { kind: 'none' };
     }
     if (sq === this.selected) {

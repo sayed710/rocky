@@ -1,0 +1,250 @@
+/* The open review. Its panel is one screen tall: what is said, what can be done, the moves, the graph and the
+   step buttons each keep their place, so the pointer never has to follow a button from move to move. */
+[hidden]:is(.eval-bar,.rg-actions,.rg-lab,.rg-nav,.rg-start,.rg-icon,.rs,.button){display:none!important}
+
+/* --- Who stands better, beside the board --- */
+.eval-bar{position:relative;overflow:hidden;border-radius:5px;background:#26241f;box-shadow:0 0 0 1px var(--line);font-variant-numeric:tabular-nums}
+.eval-fill{position:absolute;inset:auto 0 0;height:var(--white,50%);background:#f6f1e4}
+.eval-number{position:absolute;inset-inline:0;text-align:center;font-size:.68rem;font-weight:700;line-height:1;color:#f6f1e4;inset-block-start:7px}
+.eval-bar[data-ahead=white] .eval-number{color:#26241f;inset-block:auto 7px}
+:is(#game-main,.lab-main):has(.cb-board[data-orientation=black]) .eval-bar{transform:scaleY(-1)}
+:is(#game-main,.lab-main):has(.cb-board[data-orientation=black]) .eval-number{transform:scaleY(-1)}
+@media(prefers-reduced-motion:no-preference){.eval-fill{transition:height 350ms cubic-bezier(.3,.7,.3,1)}}
+@media(min-width:720px){
+  #game-main:has(>.eval-bar:not([hidden])){
+    --bar:26px;
+    grid-template:
+      ". top side" var(--seat)
+      "bar board side" auto
+      ". bottom side" var(--seat)
+      ". . side" minmax(0,1fr)
+      / var(--bar) min(100cqw - 2*var(--pad) - 40px - var(--bar) - var(--side),100cqh - 2*var(--pad) - 2*var(--seat) - 3*var(--gap)) var(--side);
+  }
+  .eval-bar{grid-area:bar;margin-inline-end:-12px}
+}
+@media(min-width:720px) and (max-height:560px){
+  #game-main:has(>.eval-bar:not([hidden])){
+    grid-template:"bar board top" var(--seat) "bar board bottom" var(--seat) "bar board side" 1fr
+      / var(--bar) min(100vw - 2*var(--pad) - 40px - var(--bar) - var(--side),max(300px,100dvh - 2*var(--pad))) var(--side);
+  }
+  #game-main .eval-bar{position:sticky;top:var(--pad);align-self:start;height:min(100vw - 2*var(--pad) - 40px - var(--bar) - var(--side),max(300px,100dvh - 2*var(--pad)))}
+}
+/* On a phone it lies above the board. */
+@media(max-width:719px){
+  .eval-bar{order:2;height:18px}
+  .eval-fill{inset:0 auto 0 0;width:var(--white,50%);height:auto}
+  .eval-number,.eval-bar[data-ahead=white] .eval-number{inset:4px auto auto 8px}
+  .eval-bar[data-ahead=black] .eval-number{inset:4px 8px auto auto}
+  :is(#game-main,.lab-main):has(.cb-board[data-orientation=black]) .eval-bar{transform:scaleX(-1)}
+  :is(#game-main,.lab-main):has(.cb-board[data-orientation=black]) .eval-number{transform:scaleX(-1)}
+}
+
+/* --- The panel --- */
+#game-main:has(#review-guide:not([hidden])) :is(#game-moves,#game-metadata,.game-connection,#sound-toggle){display:none}
+/* The guide says all of this in sight; the status stays for a screen reader. */
+#game-main:has(#review-guide:not([hidden])) .game-head{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#game-main:has(#review-guide:not([hidden]) .rg-analyse:not([hidden])) #analysis{display:none}
+#game-review:has(#review-guide:not([hidden])){display:flex;flex-direction:column;gap:10px}
+#review-guide:not([hidden]){display:contents;font-variant-numeric:tabular-nums}
+#review-guide>*{flex:none;min-width:0}
+.rg-top{order:1}.rg-coach{order:2}#review-guide>.rg-actions,.rg-lab{order:3}.rg-graph{order:4}.rs{order:5}
+.rg-start{order:6}#game-review:has(.rg-playing)>#game-review-moves{order:3}.rg-nav{order:7}
+#game-review:has(#review-guide:not([hidden]))>:is(p,progress,#game-review-error,#game-review-run,#game-review-summary,#game-review-return-final){order:8}
+#game-review:has(#review-guide:not(.rg-playing):not([hidden])) :is(#game-review-moves,.rg-nav){display:none}
+
+.rg-top{display:flex;align-items:center;gap:6px}
+.rg-title{flex:1;min-width:0;font-size:1rem;line-height:1.3}
+.rg-title :is(span,bdi){display:inline-block;white-space:nowrap}
+.rg-top .button{min-height:40px;padding:4px 12px}
+.button.rg-icon{flex:none;min-width:40px;padding:4px 8px;font-size:1.05rem}
+.rg-top .rg-icon:first-child{font-size:1.4rem;line-height:1}
+[dir=rtl] .rg-top .rg-icon:first-child{transform:scaleX(-1)}
+
+.rg-coach{position:relative;box-sizing:border-box;padding:12px 14px;border-radius:12px;background:var(--bg);line-height:1.55;overflow-wrap:anywhere}
+.rg-coach p{margin:0}
+.rg-spoken{display:grid;gap:6px}
+.rg-head{display:flex;align-items:center;gap:8px;min-height:32px}
+.rg-head>strong:not(.rg-chip){flex:1;min-width:0;font-size:1.05rem}
+.rg-badge .grade-mark{width:30px;height:30px}
+.rg-chip{flex:none;padding:3px 9px;border-radius:7px;background:#26241f;color:#f6f1e4;font-size:.875rem;box-shadow:0 0 0 1px var(--line)}
+.rg-chip[data-ahead=white]{background:#f6f1e4;color:#26241f}
+.rg-coach>.rg-icon{position:absolute;inset-block-end:8px;inset-inline-end:8px;min-width:36px;min-height:34px;border-color:transparent;font-size:.9rem;filter:grayscale(1)}
+.rg-coach:has(>.rg-icon:not([hidden])) p{padding-inline-end:36px}
+.rg-voice-status{color:var(--muted)}
+.rg-playing .rg-coach{height:8.4rem;overflow-y:auto;scrollbar-width:thin}
+
+.rg-actions{display:flex;gap:8px}
+.rg-actions .button{flex:1 1 0;min-width:0;min-height:44px;padding:6px 8px;font-weight:600}
+.rg-actions .button[aria-pressed=true]{background:var(--fg);color:var(--bg)}
+.rg-actions .rg-next{flex-grow:1.5}
+/* An open action takes the place of the row that opened it. */
+#review-guide.rg-busy>.rg-actions{display:none}
+.rg-lab{display:grid;gap:10px;padding:12px;border-radius:12px;background:var(--panel-strong)}
+.rg-lab p{margin:0;line-height:1.5}
+.rg-lab-body{display:grid;gap:8px}
+.rg-lab-body:empty{display:none}
+.rg-lab [role=status]{font-weight:600}
+.rg-line{display:flex;flex-wrap:wrap;gap:4px}
+.rg-line button{min-height:32px;padding:3px 9px;border:0;border-radius:6px;background:none;color:inherit;font:inherit;cursor:pointer}
+.rg-line button:hover{background:var(--panel)}
+.rg-line [aria-current]{background:var(--fg);color:var(--bg);font-weight:700}
+
+.rg-graph{position:relative;height:84px;border-radius:8px;overflow:hidden;background:#2f302b;cursor:crosshair;box-shadow:0 0 0 1px var(--line)}
+.rg-graph svg{width:100%;height:100%;display:block}
+.rg-graph input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:crosshair}
+.rg-graph:focus-within{outline:3px solid var(--sel);outline-offset:3px}
+.rg-start{min-height:54px;border-radius:12px;font-size:1.12rem;font-weight:700}
+.rg-nav{display:flex;gap:6px}
+.rg-nav .button{flex:1;min-width:0;min-height:46px;padding:4px;font-size:1.2rem}
+.rg-nav .button:disabled{opacity:.5}
+.review-suggestion.review-reply{fill:#f79a00}
+
+#game-review:has(.rg-playing) #game-review-moves{overflow-y:auto;align-content:start;scrollbar-width:thin}
+#game-review-moves .rg-time{margin-inline-start:auto;color:var(--muted);font-size:.75rem;font-weight:400}
+#game-review-moves.rg-no-times .rg-time{display:none}
+
+/* A narrow panel keeps every control whole: the analysis button is a magnifier, and what is least needed goes. */
+.rg-top,.rg-actions,#game-review-moves{container-type:inline-size}
+@container(max-width:380px){
+  .rg-title{font-size:.95rem}
+  .button.rg-analyse{position:relative;flex:none;width:40px;padding:0;font-size:0}
+  .rg-analyse::before{content:'';position:absolute;inset:11px auto auto 11px;width:10px;height:10px;border:2.5px solid;border-radius:50%}
+  .rg-analyse::after{content:'';position:absolute;inset:23px auto auto 22px;width:8px;height:2.5px;border-radius:2px;background:currentColor;rotate:45deg}
+  .rg-actions .button{flex-basis:auto;padding:6px;font-size:.95rem;white-space:nowrap}
+  #game-review-moves .game-review-move{gap:6px;padding-inline:6px}
+  #game-review-moves .game-review-move[data-number]::before{min-width:1.6rem}
+}
+@container(max-width:290px){
+  .rg-title span,#game-review-moves .rg-time{display:none}
+  .rg-actions .button{padding:4px;font-size:.85rem}
+}
+
+@media(min-width:720px) and (min-height:561px){
+  #game-review:has(#review-guide:not([hidden])){flex:0 0 100%;min-height:0}
+  #game-review:has(.rg-playing)>#game-review-moves{flex:1 1 0;min-height:6rem}
+  .rg-playing>.rg-nav{position:sticky;bottom:0;z-index:3;background:var(--surface);box-shadow:0 16px var(--surface)}
+  /* The summary is longer than the panel: all of it scrolls together, between its title and its one next step. */
+  #game-review:has(#review-guide:not(.rg-playing):not([hidden])){flex:1 0 auto}
+  #review-guide:not(.rg-playing)>:is(.rg-top,.rg-start){position:sticky;z-index:3}
+  #review-guide:not(.rg-playing)>.rg-top{top:-16px;margin:-16px -16px 0;padding:16px 16px 8px;background:var(--surface)}
+  #review-guide:not(.rg-playing)>.rg-start{bottom:0;margin-block-start:auto;box-shadow:0 0 0 16px var(--surface)}
+  .rg-coach{scroll-margin-block-start:72px}
+  .sidebar:has(#review-guide:not(.rg-playing):not([hidden])){scroll-padding-block:72px 88px}
+}
+@media(max-width:719px),(max-height:560px){
+  #game-review:has(.rg-playing)>#game-review-moves{max-height:14rem}
+  .rg-start,.rg-nav{position:sticky;bottom:0;z-index:3}
+  .rg-nav{margin-inline:-16px;padding:8px 16px calc(8px + env(safe-area-inset-bottom));background:var(--surface,var(--bg))}
+}
+@media(max-width:719px) and (orientation:portrait){
+  /* The board stays in view while the review scrolls. */
+  #game-main:has(#review-guide:not([hidden])) #board{position:sticky;top:0;z-index:7}
+  .rg-coach,.rg-lab{scroll-margin-top:calc(100vw + 4px)}
+}
+
+/* --- Its dialogs --- */
+.review-dialog{box-sizing:border-box;width:min(94vw,460px);max-height:92dvh;overflow:auto;padding:18px;border:1px solid var(--line);border-radius:18px;background:var(--bg);color:var(--fg)}
+.review-dialog[open]{display:grid;gap:10px}
+.review-dialog::backdrop{background:rgba(6,24,21,.65)}
+.rd-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.rd-head h2{margin:0;font-size:1.2rem}
+.rd-close{min-width:40px;min-height:40px}
+.rd-switch{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:44px;border-block-start:1px solid var(--line);cursor:pointer}
+.rd-switch select{min-height:36px;border-radius:8px}
+.rd-switch input{appearance:none;flex:none;position:relative;width:44px;height:26px;margin:0;border-radius:13px;background:var(--line);cursor:pointer}
+.rd-switch input::before{content:'';position:absolute;inset-block-start:3px;inset-inline-start:3px;width:20px;height:20px;border-radius:50%;background:var(--fg)}
+.rd-switch input:checked{background:var(--brand)}
+.rd-switch input:checked::before{inset-inline-start:21px;background:var(--bg)}
+.rd-switch input:focus-visible{outline:3px solid var(--sel);outline-offset:2px}
+
+/* --- The free analysis board --- */
+.lab-main:not([hidden]){--surface:color-mix(in srgb,var(--fg) 6%,var(--bg));--pad:12px;--side:clamp(300px,35vw,430px);--bar:26px;box-sizing:border-box;width:100%;padding:var(--pad);display:flex;flex-direction:column;gap:8px}
+.lab-main .cb-board{order:2;grid-area:board}
+.lab-illegal{order:3;margin:0}
+.lab-illegal:empty{display:none}
+.lab-side{order:4;grid-area:side;display:flex;flex-direction:column;gap:10px;min-width:0;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--surface);font-variant-numeric:tabular-nums}
+.lab-side>*{flex:none;order:0;min-width:0;margin:0}
+.lab-side .button{border-color:var(--line)}
+@media(min-width:720px){
+  .lab-main:not([hidden]){
+    display:grid;justify-content:center;gap:8px 20px;flex:1;min-height:0;
+    grid-template:"bar board side" minmax(0,auto) ". note side" minmax(0,1fr) / var(--bar) min(100cqw - 2*var(--pad) - 40px - var(--bar) - var(--side),100cqh - 2*var(--pad) - 8px) var(--side);
+  }
+  .lab-illegal{grid-area:note}
+}
+@media(min-width:720px) and (min-height:561px){
+  .lab-side{height:calc(100cqh - 2*var(--pad));box-sizing:border-box;overflow-y:auto;scrollbar-width:thin}
+  .lab-moves{flex:1 1 0;min-height:7rem}
+}
+@media(min-width:720px) and (max-height:560px){
+  .lab-main:not([hidden]){grid-template-columns:var(--bar) min(100vw - 2*var(--pad) - 40px - var(--bar) - var(--side),max(300px,100dvh - 2*var(--pad))) var(--side)}
+  .lab-main :is(.cb-board,.eval-bar){position:sticky;top:var(--pad);align-self:start}
+}
+body.route-game:has(#auth:not([hidden])) .lab-main:not([hidden]){--fit:min(100vw - 2*var(--pad) - 40px - var(--bar) - var(--side),100dvh - 120px)}
+@media(min-width:720px){body.route-game:has(#auth:not([hidden])) .lab-main:not([hidden]){flex:none;grid-template-columns:var(--bar) var(--fit) var(--side)}
+  body.route-game:has(#auth:not([hidden])) .lab-side{height:var(--fit)}}
+
+.lab-engine-head.rd-switch{min-height:40px;gap:10px;border:0;cursor:auto}
+.lab-engine-name{display:flex;align-items:center;gap:8px;cursor:pointer}
+.lab-depth{flex:1;min-width:0;color:var(--muted);font-size:.85rem;line-height:1.35}
+.lab-depth a{color:inherit}
+.lab-engine-head select{min-height:36px;border-radius:8px}
+.lab-lines{list-style:none;padding:0;display:grid;grid-auto-rows:32px;height:calc(var(--lines)*36px - 4px);gap:4px;overflow:hidden}
+.lab-lines[style*='--lines: 0']{display:none}
+.lab-lines li{display:flex;align-items:center;gap:6px;min-width:0}
+.lab-lines .rg-chip{min-width:3.6em;text-align:center;box-sizing:border-box;font-size:.8rem}
+.lab-line{flex:1;min-width:0;overflow:hidden;white-space:nowrap;mask-image:linear-gradient(to right,#000 90%,#0000)}
+:is(.lab-line,.lab-book) button{min-height:30px;padding:2px 5px;border:0;border-radius:6px;background:none;color:inherit;font:inherit;font-size:.9rem;cursor:pointer}
+:is(.lab-line,.lab-book) button:hover{background:var(--panel-strong)}
+.lab-side .lab-said{padding:10px 12px;height:6.4rem;overflow-y:auto;scrollbar-width:thin}
+.lab-said p{margin-block-start:4px}
+.lab-book{display:flex;gap:4px;align-items:center;height:32px;overflow-x:auto;white-space:nowrap;scrollbar-width:none;font-size:.9rem}
+.lab-book span{color:var(--muted);margin-inline-end:4px}
+.lab-book button{background:var(--panel);font-weight:600}
+.lab-moves{overflow-y:auto;scrollbar-width:thin;border-block:1px solid var(--line);padding-block:6px}
+.lab-row{display:grid;grid-template-columns:2.6rem 1fr 1fr;align-items:center;column-gap:4px}
+.lab-number{color:var(--muted);padding-inline-start:4px}
+.lab-gap{color:var(--muted);padding:4px 8px}
+.lab-move{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:3px 8px;border:0;border-radius:6px;background:none;color:inherit;font:inherit;font-weight:550;text-align:start;cursor:pointer}
+.lab-move .grade-mark{width:18px;height:18px}
+.lab-move:hover{background:var(--panel-strong)}
+.lab-move[aria-current]{background:var(--fg);color:var(--bg);font-weight:700}
+.lab-variation{margin:2px 0 4px 2.6rem;padding:4px 8px;border-inline-start:3px solid var(--line);background:var(--panel);border-radius:0 6px 6px 0;font-size:.9rem;line-height:1.7}
+.lab-variation .lab-move{min-height:26px;padding:1px 4px;font-weight:500}
+.lab-note{color:var(--muted);padding-inline:4px}
+.lab-edit{display:flex;gap:6px}
+.lab-edit .button{flex:1;min-height:34px;padding:2px 8px;font-size:.85rem}
+.lab-edit .button:disabled,.lab-actions .button:disabled{opacity:.5}
+.lab-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(6.2rem,1fr));gap:6px}
+.lab-actions .button{min-height:42px;padding:4px 8px;font-weight:600}
+.lab-actions .button[aria-pressed=true]{background:var(--fg);color:var(--bg)}
+@media(max-width:719px){
+  .lab-main .cb-board{position:sticky;top:0;z-index:7}
+  .lab-moves{max-height:14rem}
+  .lab-side .rg-nav{position:sticky;bottom:0;z-index:3;margin-inline:-14px;padding:8px 14px calc(8px + env(safe-area-inset-bottom));background:var(--surface)}
+}
+
+/* --- Dialogs of the analysis board --- */
+.review-dialog.rd-wide{width:min(96vw,820px)}
+.review-dialog :is(input:not([type=checkbox]),textarea,select){box-sizing:border-box;min-height:42px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--fg);font:inherit;min-width:0}
+.review-dialog textarea{width:100%;resize:vertical;font-size:.85rem;font-family:ui-monospace,monospace}
+.rd-status{margin:0;min-height:1.5em;line-height:1.5}
+.rd-field{display:grid;grid-template-columns:3.6rem minmax(0,1fr) auto;gap:8px;align-items:center}
+.rd-field input{width:100%;font-size:.85rem}
+.rd-pgn,.rd-image,.rd-form{display:grid;gap:8px}
+.rd-form label{display:grid;gap:4px}
+.rd-picture{display:grid;place-items:center;min-height:200px}
+.rd-picture canvas{width:min(100%,260px);height:auto;border-radius:6px}
+.rd-more summary{cursor:pointer;min-height:40px;display:list-item;align-content:center;font-weight:600}
+.rd-list{display:grid;gap:6px;max-height:15rem;overflow-y:auto;scrollbar-width:thin}
+.rd-row{min-width:0;min-height:42px;padding:6px 12px;text-align:start;overflow-wrap:anywhere}
+.rd-pair{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+.pe{display:grid;gap:14px}
+@media(min-width:720px){.pe{grid-template-columns:minmax(0,1fr) 300px;align-items:start}}
+.pe-side{display:grid;gap:10px;min-width:0}
+.pe-board .cb-sq{padding:0;border:0;border-radius:0;min-width:0;cursor:pointer}
+.pe-tools{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.pe-tool{position:relative;aspect-ratio:1;padding:0;border:1px solid var(--line);border-radius:8px;background:var(--dark);color:#fff;font-size:1.2rem;cursor:pointer}
+.pe-tool[aria-pressed=true]{outline:3px solid var(--sel);outline-offset:1px}
+.pe-castling{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:0;padding:8px 12px;border:1px solid var(--line);border-radius:8px}
+.pe-castling label{display:flex;align-items:center;gap:6px;min-height:32px}

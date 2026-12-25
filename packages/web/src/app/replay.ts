@@ -8,13 +8,16 @@ export function playedPosition(move:GameReviewMove){
     return legal ? pos.play(legal).fen() : null;
   } catch { return null; }
 }
-/** A position of a finished game, with the move that led to it. */
+/** The same pieces with the same side to move. A live position is broadcast without its counters. */
+export const samePosition = (a: string, b: string): boolean =>
+  a.split(' ', 2).join(' ') === b.split(' ', 2).join(' ');
+/** A position of a game, with the move that led to it. */
 export interface GamePosition { readonly fen: string; readonly uci: string | null }
 /**
- * Every position of a standard game, from the start to its end. Empty unless the replay arrives at
- * exactly the position the server ended on, so a game from another start is never shown wrongly.
+ * Every position of a standard game, from the start to the latest. Empty unless the replay arrives
+ * at the position the server has, so a game from another start is never shown wrongly.
  */
-export function gamePositions(moves: readonly MoveView[], finalFen: string): readonly GamePosition[] {
+export function gamePositions(moves: readonly MoveView[], latestFen: string): readonly GamePosition[] {
   try {
     let position = Position.initial();
     const positions: GamePosition[] = [{ fen: position.fen(), uci: null }];
@@ -24,6 +27,6 @@ export function gamePositions(moves: readonly MoveView[], finalFen: string): rea
       position = position.play(legal);
       positions.push({ fen: position.fen(), uci });
     }
-    return positions.at(-1)!.fen === finalFen ? positions : [];
+    return samePosition(positions.at(-1)!.fen, latestFen) ? positions : [];
   } catch { return []; }
 }

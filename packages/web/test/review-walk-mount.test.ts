@@ -38,7 +38,7 @@ const REVIEW: GameReviewResponse = {
 };
 
 /** The shared game document, with a DOM rich enough for the guide and for clicks on the board. */
-function reviewDocument(coach: string) {
+function reviewDocument() {
   const { elements } = createGameDocument();
   const rich = createFakeDoc() as unknown as Record<string, unknown> & { activeElement?: FakeElement };
   const make = rich['createElement'] as (tag: string) => FakeElement;
@@ -48,13 +48,12 @@ function reviewDocument(coach: string) {
     style['setProperty'] = (name: string, value: string) => { style[name] = value; };
     return Object.assign(node, { style });
   };
-  const own = new Map(['board', 'review-guide', 'game-review-moves', 'mentor-options'].map((id) => {
+  const own = new Map(['board', 'review-guide', 'game-review-moves'].map((id) => {
     const node = create('div');
     node.id = id;
     return [id, node] as const;
   }));
   for (const [id, node] of own) Object.defineProperty(node, 'childElementCount', { get: () => own.get(id)!.children.length });
-  own.get('mentor-options')!.dataset['coach'] = coach;
   const keys = new Set<(event: unknown) => void>();
   const doc = Object.assign(rich, {
     createElement: create,
@@ -74,8 +73,8 @@ async function until(condition: () => boolean): Promise<void> {
   assert.fail('condition did not become true');
 }
 
-async function setup(coach = 'lyra') {
-  const page = reviewDocument(coach);
+async function setup() {
+  const page = reviewDocument();
   const transport = new AsyncTransport((request) => {
     if (request.url.endsWith('/v1/capabilities')) return json(200, { capabilities: { gameReview: true }, gameReviewVariants: ['standard'] });
     if (new URL(request.url).pathname.endsWith('/review')) return json(200, REVIEW);
@@ -140,13 +139,13 @@ test('Start visits the key moments and ends on the summary with the final positi
     g.button('Start review').click();
     assert.equal(g.rows.children[1]!.getAttribute('aria-current'), 'step', 'the quiet first move is no stop');
     assert.equal(g.guide.querySelector('.rs')!.hidden, true);
-    assert.match(g.guide.querySelector('.rg-walk')!.textContent, /1 \/ 1/);
+    assert.match(g.guide.querySelector('.rg-title')!.textContent, /1 \/ 1/);
     assert.match(g.guide.querySelector('.rg-coach')!.textContent, /Black was equal and is now worse\./);
-    assert.equal(g.focused(), g.button('Summary'));
+    assert.match(g.focused()!.className, /rg-next/);
     g.button('Summary').click();
     assert.equal(g.guide.querySelector('.rs')!.hidden, false);
     assert.ok(g.holds('a6'));
-    assert.equal(g.focused(), g.button('Start review'));
+    assert.ok(g.focused() === g.button('Start review'));
   } finally { g.dispose(); }
 });
 
@@ -158,17 +157,16 @@ test('Explain steps through the engine line and gives the reviewed move back', a
     g.button('Explain').click();
     assert.ok(g.holds('e5') && !g.holds('a6'), 'the first step is on the board at once');
     assert.equal(g.button('Previous step').disabled, true);
-    assert.equal(g.focused(), g.button('Next step'));
+    assert.ok(g.focused() === g.button('Done'), 'the line plays by itself');
     g.button('Next step').click();
     assert.ok(g.holds('f3'));
     assert.match(g.said(), /Nf3.*2 \/ 3/);
     assert.deepEqual(g.guide.querySelector('.rg-line')!.children.map((n) => n.getAttribute('aria-current')), [null, 'step', null]);
     g.button('Next step').click();
     assert.equal(g.button('Next step').disabled, true);
-    assert.equal(g.focused(), g.button('Done'), 'focus leaves a button before it is disabled');
     g.button('Done').click();
     assert.equal(g.board.innerHTML, reviewed);
-    assert.equal(g.focused(), g.button('Explain'));
+    assert.ok(g.focused() === g.button('Explain'));
     g.assertNothingSent();
   } finally { g.dispose(); }
 });
@@ -188,7 +186,9 @@ test('Best toggles, and another move ends it', async () => {
     g.button('Best').click();
     g.rows.children[0]!.click();
     assert.equal(g.guide.querySelector('.rg-lab')!.hidden, true);
-    assert.equal(g.guide.querySelector('.rg-actions')!.hidden, true, 'nothing better than e4 to show');
+    assert.equal(g.button('Best').hidden, true, 'nothing better than e4 to show');
+    assert.equal(g.button('Retry').hidden, true);
+    assert.equal(g.button('Explain').hidden, false);
     assert.ok(g.holds('e4') && !g.holds('e5'));
   } finally { g.dispose(); }
 });
@@ -214,7 +214,7 @@ test('Retry takes a wrong move back, hints, accepts the best move and sends noth
     assert.match(g.said(), /pawn on .*e7/);
     g.button('Hint').click();
     assert.match(g.said(), /Play .*e5/);
-    assert.equal(g.focused(), g.button('Leave'));
+    assert.ok(g.focused() === g.button('Leave'));
     g.tap('e7');
     g.tap('e5');
     assert.ok(g.holds('e5') && !g.holds('e7'));
@@ -234,15 +234,16 @@ test('Escape, a server update and leaving the route each give the board back', a
     g.button('Start review').click();
     const reviewed = g.board.innerHTML;
     const press = () => [...g.keys].forEach((fn) => fn({ key: 'Escape', defaultPrevented: false, preventDefault() {} }));
+    const idle = g.keys.size;
     g.button('Retry').click();
     press();
     assert.equal(g.board.innerHTML, reviewed);
-    assert.equal(g.focused(), g.button('Retry'));
-    assert.equal(g.keys.size, 0, 'the key listener goes with the action');
+    assert.ok(g.focused() === g.button('Retry'));
+    assert.equal(g.keys.size, idle, 'the key listener goes with the action');
 
     g.button('Retry').click();
     g.socket.emit({ t: 'state', gameId: 'g-test-1', state: makeFinishedState(AFTER_E4, 2) });
-    assert.equal(g.keys.size, 0);
+    assert.equal(g.keys.size, idle);
     g.tap('e7');
     g.tap('e5');
     assert.equal(g.holds('e5'), false, 'a refreshed game takes no practice move');
@@ -266,23 +267,23 @@ test('changing the language ends the action on the reviewed move', async () => {
     assert.equal(g.guide.querySelector('.rg-lab')!.hidden, true);
     assert.ok(g.holds('a6') && !g.holds('e5'));
     assert.equal(g.button('اشرح').hidden, false);
-    assert.equal(g.keys.size, 0);
   } finally { g.dispose(); }
 });
 
-test('an open quiz leaves only Retry without hints, and solving it there solves the quiz', async () => {
-  const g = await setup('nour');
+test('the arrow keys step through the review, and Escape is only for an open action', async () => {
+  const g = await setup();
   try {
-    g.button('Start review').click();
-    assert.equal(g.button('Explain').hidden, true);
-    assert.equal(g.button('Best').hidden, true);
-    g.button('Retry').click();
-    assert.equal(g.button('Hint').hidden, true);
-    assert.doesNotMatch(g.guide.querySelector('.rg-lab')!.textContent, /e5/);
-    g.tap('e7');
-    g.tap('e5');
-    g.button('Done').click();
-    assert.equal(g.button('Explain').hidden, false);
+    const press = (key: string, target?: unknown) => [...g.keys].forEach((fn) => fn({ key, target, defaultPrevented: false, preventDefault() {} }));
+    press('ArrowRight');
+    assert.ok(g.holds('e4') && !g.holds('a6'));
+    press('ArrowRight');
+    assert.ok(g.holds('a6'));
+    press('ArrowLeft');
+    assert.ok(!g.holds('a6'));
+    press('ArrowRight', { closest: () => ({}) });
+    assert.ok(!g.holds('a6'), 'a field keeps its own arrow keys');
+    press('Escape');
+    assert.equal(g.rows.children[0]!.getAttribute('aria-current'), 'step');
     g.assertNothingSent();
   } finally { g.dispose(); }
 });

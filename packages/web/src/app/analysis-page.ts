@@ -1,0 +1,455 @@
+import type { GambitClient } from '../api/client.js';
+import type { AnalysisEvaluation, AnalysisResponse, GameReviewClassification, OpeningExplorationResponse } from '../api/models.js';
+import type { Square } from '../core/board.js';
+import type { I18nManager } from '../i18n/manager.js';
+import type { LegalMoveOracle } from '../ports/move-oracle.js';
+import { GRADE_COLORS, NEUTRAL_GRADE, gradeMark } from '../ui/grade-mark.js';
+import { formatEvaluation } from './analysis-format.js';
+import { moveTable } from './analysis-moves.js';
+import { openAnalysisPicker, openSave, type OpenedAnalysis } from './analysis-open.js';
+import { practiceMove, type PracticeLevel } from './analysis-practice.js';
+import { mountBoard } from './board.js';
+import { el } from './dom.js';
+import { mountEvalBar, type Evaluation } from './eval-bar.js';
+import { gradeMove } from './move-grade.js';
+import { moveAudio } from './move-sounds.js';
+import { lineEnd, onMainLine, parsePgn, pathTo, playMove, positionFrom, promoteLine, removeFrom, rootOf, startNode, toPgn, moveNumber,
+  type MoveNode, type PgnTags } from './move-tree.js';
+import { MAX_OPENING_PLIES } from './opening-controller.js';
+import { openPositionEditor } from './position-editor.js';
+import { positionEngine, type EngineState } from './position-engine.js';
+import { openDialog, openReviewSettings } from './review-dialogs.js';
+import { keptReview } from './review-handoff.js';
+import { onReviewPreferences, reviewPreferences, setReviewPreferences, type ReviewPreferences } from './review-preferences.js';
+import { analysisPath } from './router.js';
+import { openShare } from './share-dialog.js';
+import { onStepKeys } from './step-keys.js';
+
+export interface AnalysisPageOptions {
+  readonly doc: Document;
+  readonly root: HTMLElement;
+  readonly client: GambitClient;
+  readonly i18n: I18nManager;
+  /** Settles once the saved sign-in has been tried. */
+  readonly restored: Promise<unknown>;
+  readonly session: () => { readonly userId: string; readonly handle: string } | null;
+}
+
+const LINE_MOVES = 12;
+const BOOK_MOVES = 6;
+const GRADE_KEYS = {
+  brilliant: 'game.review.classification.brilliant', great: 'game.review.classification.great', best: 'game.review.classification.best',
+  excellent: 'game.review.classification.excellent', good: 'game.review.classification.good', book: 'game.review.classification.book',
+  inaccuracy: 'game.review.classification.inaccuracy', mistake: 'game.review.classification.mistake', miss: 'game.review.classification.miss',
+  missed_win: 'game.review.classification.missedWin', blunder: 'game.review.classification.blunder',
+} as const satisfies Record<GameReviewClassification, string>;
+const ltr = (text: string): string => `\u2066${text}\u2069`;
+
+const evaluationOf = (value: AnalysisEvaluation, fen: string): Evaluation => {
+  const mine = fen.split(' ')[1] === 'b' ? -value.value : value.value;
+  return { score: value.type === 'mate' ? Math.sign(mine) : Math.tanh(mine / 400), text: formatEvaluation(value, fen) };
+};
+
+/** The free analysis board: any position, any line, with the engine and the opening book beside it. */
+export function mountAnalysisPage({ doc, root: page, client, i18n, restored, session }: AnalysisPageOptions) {
+  const win = doc.defaultView!;
+  const sounds = moveAudio(win);
+  const query = new URLSearchParams(win.location.search);
+  let tags: PgnTags = {};
+  let node = startNode(parsePgn('').root.position);
+  let gameId = '';
+  let flipped = query.get('flip') === '1';
+  let practice: { readonly side: string; readonly level: PracticeLevel } | null = null;
+  let known = new Map<MoveNode, { readonly grade: string; readonly evaluation: Evaluation }>();
+  const openings = new Map<string, OpeningExplorationResponse | null>();
+  let disposed = false;
+  let draw = (): void => {};
+  let tearDown = (): void => {};
+
+  const engine = positionEngine((body) => client.analysis.analyse(body), () => draw());
+  const variantOf = (at: MoveNode) => at.position.variant;
+  const question = (at: MoveNode) => ({ fen: at.fen, variant: variantOf(at) });
+  const answer = (at: MoveNode | null): AnalysisResponse | undefined => (at ? engine.answer(question(at)) : undefined);
+  const uciPath = (at: MoveNode): string[] => pathTo(at).map((step) => step.uci);
+  const openingKey = (at: MoveNode): string => uciPath(at).join(' ');
+  const usualStart = (at: MoveNode): boolean => {
+    const { fen, position } = rootOf(at);
+    return position.variant === 'standard' && fen === 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+  };
+  const inBook = (at: MoveNode): boolean => {
+    const book = usualStart(at) ? openings.get(openingKey(at)) : null;
+    return !!book && book.found && !book.outOfBook;
+  };
+
+  /** The value of a finished position, read from the rules instead of the engine. */
+  function ending(at: MoveNode): (Evaluation & { readonly winner: string | null }) | null {
+    const status = at.position.status();
+    if (!status.over) return null;
+    const winner = 'winner' in status ? status.winner ?? null : null;
+    return winner ? { winner, score: winner === 'w' ? 1 : -1, text: winner === 'w' ? '1-0' : '0-1' } : { winner, score: 0, text: '½-½' };
+  }
+  function evaluation(at: MoveNode): Evaluation | null {
+    const line = answer(at)?.lines[0];
+    return ending(at) ?? (line ? evaluationOf(line.evaluation, at.fen) : known.get(at)?.evaluation ?? null);
+  }
+  function gradeOf(at: MoveNode): string | undefined {
+    const kept = known.get(at)?.grade;
+    if (kept) return kept;
+    if (!at.parent) return undefined;
+    if (inBook(at)) return 'book';
+    const before = answer(at.parent), end = ending(at), after = answer(at)?.lines[0]?.evaluation;
+    if (!before || (!end && !after)) return undefined;
+    const mover = at.parent.position.turn;
+    return gradeMove({
+      before, variant: variantOf(at), uci: at.uci, after: end ? null : after!,
+      ...(end ? { ended: end.winner === null ? 0.5 : end.winner === mover ? 1 : 0 } : {}),
+      recapture: at.parent.san.includes('x') && at.parent.uci.slice(2, 4) === at.uci.slice(2, 4),
+    }) ?? undefined;
+  }
+
+  function askOpening(at: MoveNode): void {
+    const key = openingKey(at);
+    if (!usualStart(at) || at.ply > MAX_OPENING_PLIES || openings.has(key) || !session()) return;
+    openings.set(key, null);
+    client.analysis.exploreOpening({ variant: 'standard', moves: uciPath(at) }).then((book) => {
+      openings.set(key, book);
+      if (!disposed) draw();
+    }, () => { openings.delete(key); });
+  }
+
+  function look(): void {
+    const { engine: on, lines } = reviewPreferences(doc);
+    const parent = node.parent && !known.has(node) ? [node.parent] : [];
+    engine.want(on && !practice && session() ? [node, ...parent].filter((at) => !ending(at)).map(question) : [], lines);
+    if (session()) askOpening(node);
+  }
+
+  /** The address always opens what is on the board now: the game at this move, or the starting position. */
+  function address(): void {
+    const start = rootOf(node);
+    win.history.replaceState(win.history.state, '', analysisPath(gameId ? { game: gameId, ply: onMainLine(node) ? node.ply : 0, flipped }
+      : usualStart(node) ? { flipped } : { fen: start.fen, flipped }));
+  }
+
+  /** Stand on a position. Everything on the page follows from `node`. */
+  function go(next: MoveNode, sound = true): void {
+    const moved = next !== node;
+    node = next;
+    if (moved && sound && next.san) void sounds.play(next.san, known.get(next)?.grade ?? '');
+    address();
+    draw();
+    look();
+    void reply();
+  }
+  function open(analysis: OpenedAnalysis, ply = 0): void {
+    ({ tags } = analysis);
+    gameId = analysis.gameId ?? '';
+    practice = null;
+    known = new Map();
+    let at = analysis.root;
+    const kept = gameId ? keptReview(doc, gameId) : [];
+    for (const { uci, grade, evaluation: value } of kept) {
+      const next = at.children[0];
+      if (next?.uci !== uci) break;
+      at = next;
+      known.set(at, { grade, evaluation: value });
+    }
+    let start = analysis.root;
+    while (start.ply < ply && start.children[0]) start = start.children[0];
+    go(start, false);
+  }
+
+  /** The computer's turn in practice. */
+  async function reply(): Promise<void> {
+    const at = node;
+    if (!practice || at.position.turn === practice.side || at.children.length || ending(at)) return;
+    const { level } = practice;
+    try {
+      const { lines } = await client.analysis.analyse({ ...question(at), movetimeMs: 400, multiPv: level === 'hard' ? 1 : 5 });
+      const uci = practiceMove(lines, level);
+      if (disposed || !practice || node !== at || !uci) return;
+      const next = playMove(at, uci);
+      if (next) go(next);
+    } catch {
+      if (disposed || node !== at || !practice) return;
+      setTimeout(() => { if (!disposed && node === at) void reply(); }, 4000);
+    }
+  }
+
+  function build(): void {
+    const ar = i18n.locale === 'ar';
+    const t = (en: string, arabic: string): string => (ar ? arabic : en);
+    const button = (text: string, name: string, run: () => void, cls = 'button'): HTMLButtonElement => {
+      const made = el(doc, 'button', { type: 'button', class: cls, title: name, 'aria-label': name }, text);
+      made.addEventListener('click', run);
+      return made;
+    };
+    const prefs = (): ReviewPreferences => reviewPreferences(doc);
+
+    // --- Board ---
+    const boardEl = el(doc, 'section', { id: 'lab-board', 'aria-label': t('Chess board', 'رقعة الشطرنج') });
+    const markTools = el(doc, 'div', { id: 'lab-board-mark-tools' });
+    const feedback = el(doc, 'p', { class: 'error lab-illegal', role: 'status' });
+
+    // --- Engine ---
+    const engineSwitch = el(doc, 'input', { type: 'checkbox', role: 'switch', 'aria-label': t('Engine', 'المحرك') });
+    engineSwitch.addEventListener('change', () => setReviewPreferences(doc, { engine: engineSwitch.checked }));
+    const depth = el(doc, 'span', { class: 'lab-depth', role: 'status' });
+    const count = el(doc, 'select', { 'aria-label': t('Number of lines', 'عدد الخطوط') }, ...[1, 2, 3, 4, 5].map((n) =>
+      el(doc, 'option', { value: String(n) }, t(n === 1 ? '1 line' : `${n} lines`, ['خط', 'خطين', '3 خطوط', '4 خطوط', '5 خطوط'][n - 1]!))));
+    count.addEventListener('change', () => setReviewPreferences(doc, { lines: Number(count.value) as ReviewPreferences['lines'] }));
+    const settings = button('⚙', t('Board settings', 'إعدادات الرقعة'), () => openReviewSettings(doc, ar, false), 'button rg-icon');
+    const engineHead = el(doc, 'div', { class: 'lab-engine-head rd-switch' },
+      el(doc, 'label', { class: 'lab-engine-name' }, engineSwitch, el(doc, 'strong', {}, t('Engine', 'المحرك'))), depth, count, settings);
+    const lines = el(doc, 'ol', { class: 'lab-lines', 'aria-label': t('Engine lines', 'خطوط المحرك') });
+
+    // --- What was played ---
+    const badge = el(doc, 'span', { class: 'rg-badge', 'aria-hidden': 'true' });
+    const title = el(doc, 'strong');
+    const chip = el(doc, 'strong', { class: 'rg-chip', dir: 'ltr' });
+    const said = el(doc, 'p');
+    const bubble = el(doc, 'div', { class: 'rg-coach lab-said', 'aria-live': 'polite' }, el(doc, 'div', { class: 'rg-head' }, badge, title, chip), said);
+
+    // --- Moves ---
+    const book = el(doc, 'div', { class: 'lab-book', dir: 'ltr', role: 'group', 'aria-label': t('Opening moves', 'نقلات الافتتاح') });
+    const moves = el(doc, 'div', { class: 'lab-moves', role: 'group', 'aria-label': t('Moves', 'النقلات') });
+    const promote = button(t('Make main line', 'خليه الخط الرئيسي'), t('Make this the main line', 'خلّي الخط ده الرئيسي'), () => { promoteLine(node); draw(); });
+    const cut = button(t('Delete from here', 'امسح من هنا'), t('Delete this move and everything after it', 'امسح النقلة دي وكل اللي بعدها'), () => go(removeFrom(node), false));
+    const edit = el(doc, 'div', { class: 'lab-edit' }, promote, cut);
+    const first = button('⇤', t('Start', 'البداية'), () => go(rootOf(node), false));
+    const previous = button('‹', t('Previous move', 'النقلة السابقة'), () => { if (node.parent) go(node.parent, false); });
+    const next = button('›', t('Next move', 'النقلة التالية'), () => { if (node.children[0]) go(node.children[0]); });
+    const last = button('⇥', t('Last move', 'آخر نقلة'), () => go(lineEnd(node)));
+    const flip = button('⇅', t('Flip board', 'اقلب الرقعة'), () => { flipped = !flipped; address(); draw(); });
+    const nav = el(doc, 'div', { class: 'rg-nav', dir: 'ltr', role: 'group', 'aria-label': t('Step through the moves', 'التنقل بين النقلات') }, first, previous, next, last, flip);
+
+    // --- Actions ---
+    const players = (): string => (tags['White'] && tags['White'] !== '?' ? `${tags['White']} – ${tags['Black'] ?? '?'}` : '');
+    const setUp = (): void => openPositionEditor(doc, ar, node.fen, flipped, (position) => open({ root: startNode(position), tags: {} }));
+    const fresh = button(t('New', 'جديد'), t('New analysis', 'تحليل جديد'), () => openAnalysisPicker(doc, ar, client, session(), {
+      open: (analysis) => open(analysis), openGame: (id) => void loadGame(id, 0), setUp,
+    }));
+    const save = button(t('Save', 'احفظ'), t('Save this analysis', 'احفظ التحليل ده'), () =>
+      openSave(doc, ar, client, players() || t('Analysis', 'تحليل'), variantOf(node), toPgn(rootOf(node), tags)));
+    const place = button(t('Set up', 'رتّب وضع'), t('Set up a position', 'رتّب وضع'), setUp);
+    const train = button(t('Practice', 'اتدرّب'), t('Play this position against the computer', 'العب الوضع ده ضد الكمبيوتر'), () => {
+      if (practice) { practice = null; go(node, false); return; }
+      const start = (level: PracticeLevel): void => {
+        dialog.close();
+        practice = { side: node.position.turn, level };
+        go(node, false);
+      };
+      const level = (name: string, value: PracticeLevel): HTMLButtonElement => button(name, name, () => start(value), 'button');
+      const dialog = openDialog(doc, t('Play from here', 'العب من هنا'), t('Close', 'إغلاق'),
+        el(doc, 'p', {}, node.position.turn === 'w' ? t('You play White, the side to move. The engine stays hidden until you stop.', 'هتلعب بالأبيض لأن الدور عليه. المحرك هيفضل مستخبي لحد ما توقف.')
+          : t('You play Black, the side to move. The engine stays hidden until you stop.', 'هتلعب بالأسود لأن الدور عليه. المحرك هيفضل مستخبي لحد ما توقف.')),
+        el(doc, 'div', { class: 'rg-actions' }, level(t('Easy', 'سهل'), 'easy'), level(t('Medium', 'متوسط'), 'medium'), level(t('Hard', 'صعب'), 'hard')));
+    });
+    const share = button(t('Share', 'شارك'), t('Share', 'شارك'), () => openShare(doc, ar, {
+      link: win.location.origin + (gameId && onMainLine(node) ? analysisPath({ game: gameId, ply: node.ply, flipped }) : analysisPath({ fen: node.fen, flipped })),
+      position: node.position, last: node.uci, flipped, name: gameId ? `game-${gameId}` : 'analysis',
+      pgn: () => Promise.resolve(toPgn(rootOf(node), tags)),
+    }));
+    const review = button(t('Game review', 'مراجعة المباراة'), t('Back to the game review', 'ارجع لمراجعة المباراة'), () => win.location.assign(`/game/${gameId}`));
+    const actions = el(doc, 'div', { class: 'lab-actions' }, fresh, save, place, train, share, review);
+    const side = el(doc, 'aside', { class: 'lab-side', 'aria-label': t('Analysis', 'تحليل') },
+      engineHead, lines, bubble, book, moves, edit, nav, actions, markTools);
+    page.replaceChildren(el(doc, 'h1', { class: 'sr-only', id: 'analysis-page-title' }, t('Analysis board', 'رقعة التحليل')), boardEl, feedback, side);
+
+    const oracle: LegalMoveOracle = {
+      setPosition: () => {},
+      destinations: (from) => node.position.legalMoves().map((move) => node.position.toUci(move))
+        .filter((uci) => uci.startsWith(from)).map((uci) => uci.slice(2, 4) as Square),
+    };
+    const board = mountBoard({ boardEl, feedbackEl: feedback }, { oracle, i18n, onMove: (uci) => {
+      const played = playMove(node, uci) ?? playMove(node, uci.slice(0, 4));
+      if (played) go(played);
+    } });
+    const bar = mountEvalBar(doc, boardEl, t('Evaluation', 'التقييم'));
+
+    const message = (state: EngineState): string => {
+      const deep = answer(node)?.lines[0]?.depth;
+      if (ending(node)) return t('The game is over here', 'المباراة خلصت هنا');
+      switch (state) {
+        case 'waiting': return t('Many positions at once, continuing in a moment', 'أوضاع كتير ورا بعض، هيكمّل بعد لحظة');
+        case 'active-game': return t('Off while you have a live game', 'مقفول طول ما عندك مباراة شغالة');
+        case 'unauthenticated': return t('Sign in to use the engine', 'سجّل دخولك عشان تستخدم المحرك');
+        case 'unsupported-variant': return t('No engine for this variant', 'مفيش محرك للنوع ده');
+        case 'unavailable': case 'rejected': case 'failed':
+          return deep ? '' : t('The engine did not answer. Switch it off and on to retry.', 'المحرك ما ردّش. اقفله وافتحه تاني.');
+        default: return deep ? t(`Depth ${ltr(String(deep))}`, `عمق ${ltr(String(deep))}`) : t('Thinking…', 'بيفكّر…');
+      }
+    };
+
+    function drawLines(on: boolean): void {
+      const found = on ? answer(node)?.lines.slice(0, prefs().lines) ?? [] : [];
+      // The room stays reserved while the engine thinks, so nothing under it moves.
+      lines.style.setProperty('--lines', String(on && !ending(node) ? prefs().lines : 0));
+      lines.replaceChildren(...found.map((line) => {
+        const value = evaluationOf(line.evaluation, node.fen);
+        const steps: HTMLElement[] = [];
+        let position = node.position;
+        for (const [i, uci] of line.moves.slice(0, LINE_MOVES).entries()) {
+          const move = position.legalMoves().find((m) => position.toUci(m) === uci);
+          if (!move) break;
+          const [, turn, , , , full] = position.fen().split(' ');
+          const number = turn === 'w' ? `${full}.` : i === 0 ? `${full}...` : '';
+          const step = el(doc, 'button', { type: 'button' }, number + position.toSan(move));
+          step.addEventListener('click', () => {
+            let at: MoveNode | null = node;
+            for (const each of line.moves.slice(0, i + 1)) at = at && playMove(at, each);
+            if (at) go(at);
+          });
+          steps.push(step);
+          position = position.play(move);
+        }
+        return el(doc, 'li', { dir: 'ltr' }, el(doc, 'strong', { class: 'rg-chip', 'data-ahead': value.score < 0 ? 'black' : 'white' }, value.text),
+          el(doc, 'span', { class: 'lab-line' }, ...steps));
+      }));
+    }
+
+    function openingName(): string {
+      if (!usualStart(node)) return '';
+      for (let at: MoveNode | null = node; at; at = at.parent) {
+        const found = openings.get(openingKey(at));
+        if (found?.name) return `${found.name}${found.eco ? ` (${found.eco})` : ''}`;
+      }
+      return '';
+    }
+
+    function drawSaid(): void {
+      const grade = practice ? undefined : gradeOf(node);
+      const value = practice ? null : evaluation(node);
+      const name = openingName();
+      badge.hidden = !grade;
+      badge.replaceChildren(...(grade ? [gradeMark(doc, grade)] : []));
+      const label = grade ? i18n.t(GRADE_KEYS[grade as GameReviewClassification]) : '';
+      title.textContent = node.parent ? ltr(moveNumber(node, true) + node.san) + (label ? ` · ${label}` : '') : players() || t('Analysis board', 'رقعة التحليل');
+      chip.hidden = !value;
+      if (value) {
+        chip.textContent = value.text;
+        chip.dataset['ahead'] = value.score < 0 ? 'black' : 'white';
+      }
+      const best = node.parent && answer(node.parent)?.lines[0]?.moves[0];
+      const better = best && best !== node.uci && grade && !['book', 'brilliant'].includes(grade)
+        ? node.parent!.position.legalMoves().find((m) => node.parent!.position.toUci(m) === best) : undefined;
+      const parts = [
+        practice ? (node.position.turn === practice.side ? t('Your move.', 'دورك.') : t('The computer is thinking…', 'الكمبيوتر بيفكّر…')) : '',
+        better ? t(`The best move was ${ltr(node.parent!.position.toSan(better))}.`, `أفضل نقلة كانت ${ltr(node.parent!.position.toSan(better))}.`) : '',
+        name ? ltr(name) : '',
+      ].filter(Boolean);
+      said.textContent = (ending(node) ? `${endingText(node, ar)} ` : '') + (parts.join(' ')
+        || (node.parent ? '' : t('Move a piece, or press New to load a game or a position.', 'حرّك قطعة، أو دوس «جديد» عشان تحمّل مباراة أو وضع.')));
+      paint(grade);
+    }
+
+    let painted: MoveNode | null = null;
+    let shownGrade: string | undefined;
+    function paint(grade: string | undefined): void {
+      const { marks, arrows, engine: on } = prefs();
+      const shown = marks ? grade : undefined;
+      if (painted !== node) {
+        board.setPosition(node.fen);
+        board.setLastMove(null, null);
+      }
+      if (node.uci && (painted !== node || shownGrade !== shown)) {
+        board.view.showVerdict(node.uci, shown ?? '', shown ? GRADE_COLORS[shown] ?? NEUTRAL_GRADE : 'var(--last)', node.san.startsWith('O-O'), painted !== node);
+      }
+      painted = node;
+      shownGrade = shown;
+      board.view.setReviewSuggestion(on && arrows && !practice ? answer(node)?.lines[0]?.moves[0] ?? null : null);
+    }
+
+    function drawBook(): void {
+      const found = usualStart(node) && !practice ? openings.get(openingKey(node)) : null;
+      const options = found?.continuations.slice(0, BOOK_MOVES) ?? [];
+      book.replaceChildren(...(options.length ? [el(doc, 'span', { dir: 'auto' }, t('Book', 'الكتاب'))] : []), ...options.map((option) => {
+        const step = el(doc, 'button', { type: 'button', ...(option.name ? { title: option.name } : {}) }, option.san ?? option.move);
+        step.addEventListener('click', () => { const at = playMove(node, option.move); if (at) go(at); });
+        return step;
+      }));
+    }
+
+    draw = () => {
+      const { engine: wanted, lines: shownLines, bar: showBar } = prefs();
+      const on = wanted && !practice;
+      engineSwitch.checked = wanted;
+      engineSwitch.disabled = practice !== null;
+      count.value = String(shownLines);
+      // The sign-in form is further down this very page.
+      if (!session()) depth.replaceChildren(el(doc, 'a', { href: '#auth' }, t('Sign in to use the engine', 'سجّل دخولك عشان تستخدم المحرك')));
+      else depth.textContent = practice ? t('Hidden while you practise', 'مستخبي وانت بتتدرّب') : wanted ? message(engine.state) : t('Off', 'مقفول');
+      board.setOrientation(flipped ? 'black' : 'white');
+      board.setInputEnabled(!practice || node.position.turn === practice.side);
+      drawLines(on && session() !== null);
+      drawSaid();
+      drawBook();
+      bar.set(showBar && !practice && ((on && session()) || known.has(node)) ? evaluation(node) ?? { score: 0, text: '…' } : null);
+      moves.replaceChildren(...moveTable(doc, rootOf(node), node, practice ? () => undefined : gradeOf, (at) => go(at)));
+      const current = moves.querySelector<HTMLElement>('[aria-current]');
+      if (current) {
+        const box = moves.getBoundingClientRect(), at = current.getBoundingClientRect();
+        if (at.top < box.top || at.bottom > box.bottom) moves.scrollTop += at.top - box.top - box.height / 2;
+      }
+      first.disabled = previous.disabled = !node.parent;
+      next.disabled = last.disabled = !node.children.length;
+      promote.disabled = onMainLine(node);
+      cut.disabled = !node.parent;
+      train.textContent = practice ? t('Stop', 'وقّف') : t('Practice', 'اتدرّب');
+      train.setAttribute('aria-pressed', String(practice !== null));
+      train.disabled = !practice && (ending(node) !== null || !session());
+      save.disabled = !session();
+      review.hidden = !gameId;
+    };
+    tearDown = () => { bar.dispose(); board.dispose(); };
+    draw();
+  }
+
+  async function loadGame(id: string, ply: number): Promise<void> {
+    const t = (en: string, arabic: string): string => (i18n.locale === 'ar' ? arabic : en);
+    try {
+      const parsed = parsePgn(await client.games.exportPgn(id));
+      if (!disposed) open({ ...parsed, gameId: id }, ply);
+    } catch {
+      if (!disposed) openDialog(doc, t('The game did not open', 'المباراة ما اتفتحتش'), t('Close', 'إغلاق'),
+        el(doc, 'p', {}, t('Check that the game has finished and the link is right, then try again.', 'اتأكد إن المباراة خلصت وإن الرابط سليم، وجرّب تاني.')));
+    }
+  }
+
+  build();
+  const offKeys = onStepKeys(doc, (key) => {
+    const to = { ArrowRight: node.children[0], ArrowLeft: node.parent, Home: rootOf(node), End: lineEnd(node) }[key];
+    if (to) go(to, key === 'ArrowRight' || key === 'End');
+    return to !== undefined;
+  });
+  const offLocale = i18n.onLocaleChange(() => { tearDown(); build(); });
+  const offPreferences = onReviewPreferences(doc, () => { draw(); look(); });
+  const askedGame = query.get('game'), askedFen = query.get('fen');
+  if (askedGame) void loadGame(askedGame, Number(query.get('ply')) || 0);
+  else if (askedFen) {
+    try { open({ root: startNode(positionFrom(askedFen)), tags: {} }); } catch { /* a damaged link opens the usual start */ }
+  }
+  const signedIn = (): void => { if (!disposed) { draw(); look(); } };
+  void restored.then(signedIn, signedIn);
+
+  return {
+    onSessionChange: signedIn,
+    dispose(): void {
+      disposed = true;
+      engine.dispose();
+      offLocale();
+      offPreferences();
+      offKeys();
+      tearDown();
+      page.replaceChildren();
+    },
+  };
+}
+
+function endingText(node: MoveNode, ar: boolean): string {
+  const status = node.position.status();
+  if (!status.over) return '';
+  if (status.reason === 'checkmate') return ar ? 'كش مات.' : 'Checkmate.';
+  if (status.reason === 'stalemate') return ar ? 'تعادل بالخنق.' : 'Stalemate.';
+  return 'winner' in status && status.winner ? (ar ? 'المباراة خلصت بفوز.' : 'The game is won.') : (ar ? 'تعادل.' : 'Draw.');
+}

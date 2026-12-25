@@ -90,8 +90,11 @@ export interface GameControllerCallbacks {
    * highlight it. Called with `null` when there are no moves yet.
    */
   onLastMove?: (from: string | null, to: string | null) => void;
-  /** Called when the authoritative move ledger changes, by a move or by a new snapshot. */
-  onMoves?: (moves: readonly MoveView[]) => void;
+  /**
+   * Called when the authoritative move ledger changes, by a move or by a new snapshot. `played` is true
+   * when moves were added to a game already on screen, not when the page first shows it.
+   */
+  onMoves?: (moves: readonly MoveView[], played: boolean) => void;
   /**
    * Called when {@link GameController.lastReplayedMove} changes, including when it becomes `null`.
    *
@@ -159,6 +162,8 @@ export class GameController {
   private currentMyTurn: boolean | undefined = undefined;
   private currentLastMove: { from: string; to: string } | null | undefined = undefined;
   private currentMoves: readonly MoveView[] = [];
+  /** Whether a ledger from the server has been shown, so that later growth is a played move. */
+  private ledgerShown = false;
   private currentClock: { w: number; b: number } | undefined = undefined;
   private lastEmittedSec: { w: number; b: number } | undefined = undefined;
   private currentActionState: GameActionState | undefined = undefined;
@@ -495,8 +500,9 @@ export class GameController {
     if (state.moves.length !== previousMoves.length ||
         state.moves.some((move, i) => move.ply !== previousMoves[i]!.ply || move.san !== previousMoves[i]!.san)) {
       this.currentMoves = state.moves;
-      this.callbacks.onMoves?.(state.moves);
+      this.callbacks.onMoves?.(state.moves, this.ledgerShown && state.moves.length > previousMoves.length);
     }
+    this.ledgerShown ||= state.snapshot !== null;
 
     // --- Action State ---
     const isPlayer = state.myColor !== null;

@@ -14,6 +14,7 @@ const menus: Record<string, Item[]> = {
     ['♜','مات في نقلتين','Mate in two','/','[data-practice=tactics]'],
     ['◷','تحدّي السرعة','Puzzle sprint','/','[data-practice=three]'],
     ['♔','تدريب النهايات','Endgame trainer','/endgames'],
+    ['⌕','رقعة التحليل','Analysis board','/analysis'],
     ['▤','الدراسات','Studies','/studies'],
     ['♙','رقعة حرّة','Free board','/','[data-practice=board]'],
   ],

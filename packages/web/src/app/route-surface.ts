@@ -4,6 +4,7 @@ import type { Route } from './router.js';
 const ROUTE_SURFACE_IDS: Readonly<Record<Route['name'], string | null>> = {
   lobby: 'lobby',
   puzzles: 'puzzle-page',
+  analysis: 'analysis-page',
   game: 'game-main',
   profile: 'profile',
   leaderboard: 'leaderboard',
@@ -41,7 +42,8 @@ const GAME_ONLY_CONTROL_IDS = ['flip', 'skip-board'] as const;
 export function applyRouteSurface(doc: Document, route: Route): void {
   const activeSurfaceId = ROUTE_SURFACE_IDS[route.name];
   const isGameRoute = route.name === 'game';
-  doc.body.classList.toggle('route-game', isGameRoute);
+  // The analysis board uses the same full-height screen.
+  doc.body.classList.toggle('route-game', isGameRoute || route.name === 'analysis');
 
   for (const surfaceId of Object.values(ROUTE_SURFACE_IDS)) {
     if (surfaceId === null) continue;

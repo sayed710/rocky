@@ -3,7 +3,7 @@
  *
  * A trigger button "Play vs Computer" opens a native `<dialog>` modal with options
  * for difficulty (Novice, Club, Master), side preference (White, Random, Black), and
- * time control presets.
+ * time control presets or the player's own minutes and increment.
  *
  * It uses native `<dialog>` for built-in focus trapping and Escape handling. The
  * component owns its DOM and form state, delegating submission to `onSubmit`.
@@ -12,7 +12,9 @@ import type { BotLevel, SeekColor, TimeControl } from '../api/models.js';
 import type { I18nManager } from '../i18n/manager.js';
 import { el } from './dom.js';
 import { BOT_LEVELS, DEFAULT_BOT_LEVEL, parseBotLevel } from './bot-levels.js';
-import { TIME_PRESETS, DEFAULT_PRESET_ID, presetToTimeControl, estimateSpeed } from './time-presets.js';
+import {
+  CUSTOM_LIMITS, CUSTOM_PRESET_ID, DEFAULT_PRESET_ID, TIME_PRESETS, estimateSpeed, presetToTimeControl, validateCustomTime,
+} from './time-presets.js';
 import { getSpeedLabel } from './variant-labels.js';
 
 export interface CreateBotGameParams {
@@ -63,6 +65,11 @@ export class PlayBotDialog {
   private readonly levelLegend: HTMLElement;
   private readonly colorLegend: HTMLElement;
   private readonly timeLegend: HTMLElement;
+  private readonly minutes: HTMLInputElement;
+  private readonly increment: HTMLInputElement;
+  private readonly minutesLabel: HTMLElement;
+  private readonly incrementLabel: HTMLElement;
+  private readonly customFields: HTMLElement;
   private readonly unratedNote: HTMLElement;
   private readonly levelHint: HTMLParagraphElement;
   private readonly errorEl: HTMLParagraphElement;
@@ -138,6 +145,15 @@ export class PlayBotDialog {
         this.chip('pb-time', p.id, p.id, p.id === DEFAULT_PRESET_ID, getSpeedLabel(speed, this.i18n)),
       );
     }
+    presets.append(this.chip('pb-time', CUSTOM_PRESET_ID, this.i18n.t('lobby.timeCustom'), false));
+    const { minMinutes, maxMinutes, minuteStep, minIncrement, maxIncrement } = CUSTOM_LIMITS;
+    this.minutes = this.numberInput('pb-minutes', 10, minMinutes, maxMinutes, minuteStep);
+    this.increment = this.numberInput('pb-increment', 0, minIncrement, maxIncrement, 1);
+    this.minutesLabel = el(d, 'span', {}, this.i18n.t('lobby.minutes'));
+    this.incrementLabel = el(d, 'span', {}, this.i18n.t('lobby.incrementSeconds'));
+    this.customFields = el(d, 'div', { class: 'cg-custom', hidden: '' },
+      el(d, 'label', { class: 'cg-num' }, this.minutesLabel, this.minutes),
+      el(d, 'label', { class: 'cg-num' }, this.incrementLabel, this.increment));
     this.timeLegend = el(d, 'legend', {}, this.i18n.t('bot.timeControl'));
     const timeField = el(
       d,
@@ -145,6 +161,7 @@ export class PlayBotDialog {
       { class: 'cg-field' },
       this.timeLegend,
       presets,
+      this.customFields,
     );
 
     // --- Unrated notice ---
@@ -171,7 +188,7 @@ export class PlayBotDialog {
     const actions = el(d, 'div', { class: 'cg-actions' }, this.submitBtn, this.cancelBtn);
 
     // --- Form ---
-    this.form = el(d, 'form', { class: 'cg-form' });
+    this.form = el(d, 'form', { class: 'cg-form', novalidate: '' });
     this.form.append(levelField, colorField, timeField, this.unratedNote, this.errorEl, actions);
 
     // --- Dialog ---
@@ -203,6 +220,11 @@ export class PlayBotDialog {
       if (t instanceof HTMLInputElement && t.name === 'pb-level') {
         this.updateLevelHint();
       }
+      if (t instanceof HTMLInputElement && t.name === 'pb-time') {
+        this.setError(null);
+        this.customFields.hidden = t.value !== CUSTOM_PRESET_ID;
+        if (!this.customFields.hidden) this.minutes.select();
+      }
     });
 
     this.unsubscribeLocale = this.i18n.onLocaleChange(() => {
@@ -227,6 +249,15 @@ export class PlayBotDialog {
     return el(d, 'label', { class: 'cg-chip' }, ...parts);
   }
 
+  private numberInput(id: string, value: number, min: number, max: number, step: number): HTMLInputElement {
+    const input = el(this.doc, 'input', {
+      type: 'number', id, min: String(min), max: String(max), step: String(step),
+      inputmode: step < 1 ? 'decimal' : 'numeric', dir: 'ltr', 'aria-describedby': 'pb-error',
+    });
+    input.value = String(value);
+    return input;
+  }
+
   private segment(name: string, value: string, label: string, checked: boolean, glyph?: string): HTMLLabelElement {
     const d = this.doc;
     const input = el(d, 'input', { type: 'radio', name, value });
@@ -248,22 +279,34 @@ export class PlayBotDialog {
     this.levelHint.textContent = option ? this.i18n.t(option.blurbKey) : '';
   }
 
-  private gather(): CreateBotGameParams {
+  /** The chosen time, or null after saying which of the player's own numbers is out of range. */
+  private readTime(): TimeControl | null {
+    const id = this.readChecked('pb-time') ?? DEFAULT_PRESET_ID;
+    if (id !== CUSTOM_PRESET_ID) {
+      const preset = TIME_PRESETS.find((p) => p.id === id) ?? TIME_PRESETS.find((p) => p.id === DEFAULT_PRESET_ID)!;
+      return presetToTimeControl(preset.minutes, preset.increment);
+    }
+    // An empty field is not zero: `valueAsNumber` reads it as NaN, which fails validation.
+    const result = validateCustomTime(this.minutes.valueAsNumber, this.increment.valueAsNumber);
+    if (result.ok) return result.timeControl;
+    this.setError(this.i18n.t(result.field === 'minutes'
+      ? 'lobby.createGame.error.customMinutes' : 'lobby.createGame.error.customIncrement'));
+    this[result.field].focus();
+    return null;
+  }
+
+  private gather(): CreateBotGameParams | null {
     const level = parseBotLevel(this.readChecked('pb-level'));
     const color = (this.readChecked('pb-color') ?? 'random') as SeekColor;
-    const timeVal = this.readChecked('pb-time') ?? DEFAULT_PRESET_ID;
-    const preset =
-      TIME_PRESETS.find((p) => p.id === timeVal) ??
-      TIME_PRESETS.find((p) => p.id === DEFAULT_PRESET_ID)!;
-    const timeControl = presetToTimeControl(preset.minutes, preset.increment);
-
-    return { level, color, timeControl };
+    const timeControl = this.readTime();
+    return timeControl && { level, color, timeControl };
   }
 
   private async submit(): Promise<void> {
     if (this.pending) return;
-    const params = this.gather();
     this.setError(null);
+    const params = this.gather();
+    if (!params) return;
     this.setPending(true);
 
     try {
@@ -366,6 +409,11 @@ export class PlayBotDialog {
         speedSpan.textContent = getSpeedLabel(speed, this.i18n);
       }
     }
+    const custom = this.form.querySelector(`input[name="pb-time"][value="${CUSTOM_PRESET_ID}"]`);
+    const customLabel = custom?.closest('label')?.querySelector('.cg-chip-label');
+    if (customLabel) customLabel.textContent = this.i18n.t('lobby.timeCustom');
+    this.minutesLabel.textContent = this.i18n.t('lobby.minutes');
+    this.incrementLabel.textContent = this.i18n.t('lobby.incrementSeconds');
 
     this.updateLevelHint();
   }

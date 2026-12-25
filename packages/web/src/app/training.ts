@@ -16,7 +16,7 @@ type Player = {userId:string;handle:string}|null;
 export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
   const hub=doc.getElementById('training-hub');
   const dialog=doc.getElementById('training-panel') as HTMLDialogElement|null;
-  if(!hub||!dialog)return {puzzles(){},session(_p:Player){},dispose(){},review(_fen:string,_moves:readonly string[]){}};
+  if(!hub||!dialog)return {puzzles(){},session(_p:Player){},dispose(){}};
   const t=(ar:string,en:string)=>i18n.locale==='ar'?ar:en;
   const el=<K extends keyof HTMLElementTagNameMap>(tag:K,text='',cls='')=>{
     const node=doc.createElement(tag);node.textContent=text;node.className=cls;return node;
@@ -1108,16 +1108,6 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
   render();
   return {
     puzzles(){activePage=true;void library(true);},
-    review(fen:string,moves:readonly string[]){
-      const line=[Position.fromFen(fen)];
-      for(const uci of moves){
-        const current=line[line.length-1]!;
-        const move=current.legalMoves().find(m=>current.toUci(m)===uci);
-        if(!move)break;
-        line.push(current.play(move));
-      }
-      if(line.length>1)practice('board',t('تدرّب على نقلة المحرّك','Practice the engine line'),{reviewLine:line});
-    },
     session(p:Player){
       if(player?.userId!==p?.userId){
         verifiedDay=undefined;

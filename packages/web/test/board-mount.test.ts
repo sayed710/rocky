@@ -49,12 +49,13 @@ test('remounting a board does not stack listeners on the same element', () => {
 
   assert.equal(board.liveCount('click'), 1, 'one live click handler after three mounts');
   assert.equal(board.liveCount('pointerdown'), 1, 'one live pointerdown handler after three mounts');
+  assert.equal(board.liveCount('contextmenu'), 1, 'one live contextmenu handler after three mounts');
   assert.equal(board.liveCount('keydown'), 1, 'one live keydown handler after three mounts');
   assert.equal(flip.liveCount('click'), 1, 'one live flip handler after three mounts');
 
   // Sanity: the mounts really did attach each time, so the counts above come from detaching the
   // previous view rather than from never attaching at all.
-  assert.equal(board.totalAdds(), 9, 'each mount attaches its three handlers before the previous detaches');
+  assert.equal(board.totalAdds(), 12, 'each mount attaches its four handlers before the previous detaches');
 
   third.destroy();
   assert.equal(board.liveCount('click'), 0, 'destroy detaches the last view too');
