@@ -269,7 +269,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     return {solved,missed,played:played===undefined?new Set(solved):ids(played)};
   }
   const puzzlePage=doc.getElementById('puzzle-page');
-  const launchLibrary=()=>{doc.defaultView?.open('/puzzles','_blank','noopener');};
+  const launchLibrary=()=>{doc.defaultView?.open('/puzzles/library','_blank','noopener');};
   let activePage=false;
   const previousTitle=doc.title;
   let refreshPage:((accountChanged:boolean)=>void)|undefined;
@@ -1011,6 +1011,10 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     const day=today();
     previewDay=day;
     const grid=el('div','','practice-menu');
+    const rated=el('a',t('ألغاز على مستواك','Puzzles at your level'),'button');
+    rated.href='/puzzles';rated.dataset.route='puzzles';
+    rated.append(el('small',t('بتقييم خاص بك','With your own rating')));
+    grid.append(rated);
     const complete=completedLessons();
     const lesson=lessons.find(l=>!complete.has(lessonId(l)))??lessons[0]!;
     const [,,,,startPosition]=lesson;

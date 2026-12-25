@@ -1390,6 +1390,25 @@ export interface MistakeSet {
 /** `dueAt` is null once the card is memorised. */
 export interface MistakeSchedule { readonly box: number; readonly dueAt: string | null }
 
+export type PuzzleDifficulty = 'easier' | 'normal' | 'harder';
+export interface PuzzlePlayer {
+  readonly rating: number;
+  /** Too few puzzles answered to trust the rating yet. */
+  readonly provisional: boolean;
+  readonly played: number;
+  readonly solved: number;
+  readonly streak: number;
+  readonly bestStreak: number;
+  /** The latest answers, newest first. */
+  readonly recent: readonly { readonly id: string; readonly solved: boolean; readonly rating: number; readonly change: number }[];
+}
+export interface PuzzleTask {
+  /** The side to move in `fen` is the one to play; `line` is the solution in UCI, the replies included. */
+  readonly puzzle: { readonly id: string; readonly fen: string; readonly line: readonly string[]; readonly rating: number; readonly themes: readonly string[] };
+  readonly player: PuzzlePlayer;
+}
+export interface PuzzleOutcome { readonly change: number; readonly player: PuzzlePlayer }
+
 // --- Study Partner v1 -------------------------------------------------------
 
 export type StudyPartnerExplanation = Omit<MoveExplanationResponse, 'providerId' | 'model'>;

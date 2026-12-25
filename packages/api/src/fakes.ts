@@ -46,7 +46,7 @@ import { InMemoryLearningRepository } from '@chess-platform/learning';
 import type { AuditEntry, AuditRepository } from './ports/audit';
 import type { Clock } from './ports/clock';
 import { InMemoryEventStore } from '@chess-platform/persistence';
-import { InMemoryStudyPartnerRepository, InMemoryMistakesRepository, InMemoryPlayerReportsRepository, playerReportAuditMeta } from '@chess-platform/persistence';
+import { InMemoryStudyPartnerRepository, InMemoryMistakesRepository, InMemoryPuzzleRatingsRepository, InMemoryPlayerReportsRepository, playerReportAuditMeta } from '@chess-platform/persistence';
 import { InMemoryAntiCheatReportRepository, InMemoryBotBehaviorReportRepository } from '@chess-platform/anti-cheat';
 import type { GameEvent } from '@chess-platform/game';
 import { systemClock } from './ports/clock';
@@ -1137,6 +1137,7 @@ export interface InMemoryRepositories extends Repositories {
   readonly studyPartner: InMemoryStudyPartnerRepository;
   readonly playerReports: InMemoryPlayerReportsRepository;
   readonly mistakes: InMemoryMistakesRepository;
+  readonly puzzleRatings: InMemoryPuzzleRatingsRepository;
 }
 
 /** Construct a fresh set of in-memory repositories sharing a clock. */
@@ -1175,5 +1176,6 @@ export function createInMemoryRepositories(clock: Clock = systemClock): InMemory
     studyPartner: new InMemoryStudyPartnerRepository(),
     playerReports,
     mistakes: new InMemoryMistakesRepository(),
+    puzzleRatings: new InMemoryPuzzleRatingsRepository(),
   };
 }

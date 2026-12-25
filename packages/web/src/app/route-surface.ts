@@ -3,7 +3,8 @@ import type { Route } from './router.js';
 // A new route must make an explicit visibility decision before TypeScript will compile it.
 const ROUTE_SURFACE_IDS: Readonly<Record<Route['name'], string | null>> = {
   lobby: 'lobby',
-  puzzles: 'puzzle-page',
+  puzzles: 'puzzle-trainer',
+  'puzzle-library': 'puzzle-page',
   analysis: 'analysis-page',
   mistakes: 'mistakes-page',
   game: 'game-main',
@@ -44,7 +45,7 @@ export function applyRouteSurface(doc: Document, route: Route): void {
   const activeSurfaceId = ROUTE_SURFACE_IDS[route.name];
   const isGameRoute = route.name === 'game';
   // These boards use the same full-height screen.
-  doc.body.classList.toggle('route-game', isGameRoute || route.name === 'analysis' || route.name === 'mistakes');
+  doc.body.classList.toggle('route-game', isGameRoute || route.name === 'analysis' || route.name === 'mistakes' || route.name === 'puzzles');
 
   for (const surfaceId of Object.values(ROUTE_SURFACE_IDS)) {
     if (surfaceId === null) continue;

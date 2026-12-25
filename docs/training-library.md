@@ -14,5 +14,6 @@ the IDs when updating so browser progress continues to match.
 
 Each entry holds the puzzle ID, FEN for the player to move, UCI solution,
 rating and space-separated tags. Browser storage tracks completed puzzles,
-mistakes and lesson progress. Solutions are public practice material and
-must not be used to award competitive ratings.
+mistakes and lesson progress. The server reads the same file to hand out rated
+puzzles (ADR-0183). Solutions are public practice material: a puzzle rating is
+only for its player, and must not rank players against each other.

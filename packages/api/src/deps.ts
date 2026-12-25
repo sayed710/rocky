@@ -21,6 +21,7 @@ import type {
   WebAuthnLoginChallengesRepository,
   StudyPartnerRepository,
   MistakesRepository,
+  PuzzleRatingsRepository,
   PlayerReportsRepository,
   EventStore,
 } from '@chess-platform/persistence';
@@ -69,6 +70,9 @@ export interface Repositories {
   readonly studyPartner: StudyPartnerRepository;
   readonly playerReports: PlayerReportsRepository;
   readonly mistakes: MistakesRepository;
+  readonly puzzleRatings: PuzzleRatingsRepository;
+  /** The puzzles to train with. When absent, the trainer responds 503. */
+  readonly puzzleLibrary?: import('./puzzles').PuzzleLibrary;
 }
 
 /** Everything `createApiServer` needs to construct the service. */

@@ -67,6 +67,7 @@ import type { WebAuthnAdapter } from '../ports/webauthn.js';
 import { analysisPath, parseRoute } from './router.js';
 import { mountAnalysisPage } from './analysis-page.js';
 import { mountMistakesPage } from './mistakes-page.js';
+import { mountPuzzleTrainer } from './puzzle-trainer.js';
 import { mountPublicDocument, type MountedPublicDocument } from './public-document.js';
 import { readBuildSourceMetadata } from './source-metadata.js';
 import { applyRouteSurface } from './route-surface.js';
@@ -220,7 +221,7 @@ export function bootstrap(
   const activeResetToken = showPasswordReset ? captureAndStripToken('/password-reset') : null;
   const activeVerificationToken = showEmailVerify ? captureAndStripToken('/email-verify') : null;
   // Complete route surfaces of their own: the sign-in form would sit above the page's content.
-  const hideAuthSection = route.name === 'puzzles' || showPasswordReset || showEmailVerify || route.name === 'not-found'
+  const hideAuthSection = route.name === 'puzzle-library' || showPasswordReset || showEmailVerify || route.name === 'not-found'
     || route.name === 'public-document';
 
   const config = deps?.config ?? resolveConfig();
@@ -438,7 +439,8 @@ export function bootstrap(
   let endgameSessionHandler: (() => void) | null = null;
   let commentarySessionHandler: ((signedIn: boolean) => void) | null = null;
   const guest = mountGuest(doc, app.i18n, {
-    offered: route.name === 'lobby' || route.name === 'analysis' || route.name === 'mistakes' || route.name === 'game',
+    offered: route.name === 'lobby' || route.name === 'analysis' || route.name === 'mistakes' || route.name === 'puzzles'
+      || route.name === 'game',
     hasCard: !hideAuthSection,
     start: () => auth.playAsGuest(),
     onToggle: () => showAuthSection(),
@@ -587,7 +589,7 @@ export function bootstrap(
   training.session(memberOf(auth.currentSession));
 
   applyRouteSurface(doc, route);
-  if (route.name === 'puzzles') {
+  if (route.name === 'puzzle-library') {
     training.puzzles();
     return createBootstrapped(app, auth, theme, shellLocalization, {});
   }
@@ -632,6 +634,16 @@ export function bootstrap(
     });
     gameSessionHandler = mistakes.onSessionChange;
     return createBootstrapped(app, auth, theme, shellLocalization, { analysis: mistakes });
+  }
+
+  // --- Rated puzzles ---
+  const puzzleTrainerEl = doc.getElementById('puzzle-trainer');
+  if (puzzleTrainerEl && route.name === 'puzzles') {
+    const trainer = mountPuzzleTrainer({
+      doc, root: puzzleTrainerEl, client: app.api, i18n: app.i18n, restored: restorePromise, session: () => auth.currentSession,
+    });
+    gameSessionHandler = trainer.onSessionChange;
+    return createBootstrapped(app, auth, theme, shellLocalization, { analysis: trainer });
   }
 
   // --- Game view ---

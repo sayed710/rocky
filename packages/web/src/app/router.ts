@@ -35,6 +35,7 @@ function isPublicDocumentId(segment: string): segment is PublicDocumentId {
 export type Route =
   | { readonly name: 'lobby' }
   | { readonly name: 'puzzles' }
+  | { readonly name: 'puzzle-library' }
   | { readonly name: 'analysis' }
   | { readonly name: 'mistakes' }
   | { readonly name: 'game'; readonly gameId: string }
@@ -66,6 +67,7 @@ export function parseRoute(pathname: string): Route {
   const [pathOnly] = pathname.split('?');
   const segments = (pathOnly ?? '').split('/').filter(Boolean);
   if (segments.length === 1 && segments[0] === 'puzzles') return { name: 'puzzles' };
+  if (segments.length === 2 && segments[0] === 'puzzles' && segments[1] === 'library') return { name: 'puzzle-library' };
   if (segments.length === 1 && segments[0] === 'analysis') return { name: 'analysis' };
   if (segments.length === 1 && segments[0] === 'mistakes') return { name: 'mistakes' };
   if (segments.length === 0) return { name: 'lobby' };
@@ -161,6 +163,7 @@ function decodeSegment(segment: string): string {
 export function routeToPath(route: Route): string {
   switch (route.name) {
     case 'puzzles': return '/puzzles';
+    case 'puzzle-library': return '/puzzles/library';
     case 'analysis': return '/analysis';
     case 'mistakes': return '/mistakes';
     case 'lobby':

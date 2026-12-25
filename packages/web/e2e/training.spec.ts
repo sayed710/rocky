@@ -255,7 +255,7 @@ test('wood and piece swatches update the full board and persist on puzzles',asyn
   await expect(panel.locator('[data-sample=walnut]')).toHaveAttribute('aria-pressed','true');
   await expect(panel.locator('#settings-board')).toHaveCSS('padding-inline-end','40px');
   await expect(panel.locator('#settings-board')).toHaveCSS('background-position',/^14px/);
-  await page.goto('/puzzles');
+  await page.goto('/puzzles/library');
   await expect(page.locator('.practice-cell').first()).toHaveCSS('background-image',/grain/);
   await expect(page.locator('.practice-cell .cb-p-wk')).toHaveCSS('background-image',/carved/);
 });
@@ -319,7 +319,7 @@ test('library filter, hint, solution, retry and unaided completion survive reloa
   const opened=page.context().waitForEvent('page');
   await library.click();
   const tab=await opened;
-  await expect(tab).toHaveURL(/\/puzzles$/);
+  await expect(tab).toHaveURL(/\/puzzles\/library$/);
   const panel=tab.locator('#puzzle-page');
   await expect(panel.locator('.practice-cell')).toHaveCount(64);
   await expect(panel.locator('.puzzle-count')).toHaveText('Puzzles played · 0');
@@ -388,7 +388,7 @@ test('restart keeps the lesson and new puzzle attempts count even without storag
   await panel.getByText('Restart',{exact:true}).click();
   await expect(choice).toHaveValue(/^35 /);
   await page.keyboard.press('Escape');
-  await page.goto('/puzzles');
+  await page.goto('/puzzles/library');
   const surface=page.locator('#puzzle-page');
   await surface.getByText('Change filters').click();
   await surface.getByLabel('Theme').selectOption('mateIn1');

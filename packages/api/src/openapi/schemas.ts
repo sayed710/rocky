@@ -2463,6 +2463,74 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
     },
     additionalProperties: false,
   },
+  PuzzlePlayer: {
+    type: 'object',
+    required: ['rating', 'provisional', 'played', 'solved', 'streak', 'bestStreak', 'recent'],
+    properties: {
+      rating: { type: 'integer' },
+      provisional: { type: 'boolean', description: 'True while too few puzzles are answered to trust the rating.' },
+      played: { type: 'integer', minimum: 0 },
+      solved: { type: 'integer', minimum: 0 },
+      streak: { type: 'integer', minimum: 0, description: 'Solved in a row until now.' },
+      bestStreak: { type: 'integer', minimum: 0 },
+      recent: {
+        type: 'array',
+        description: 'The latest answers, newest first.',
+        items: {
+          type: 'object',
+          required: ['id', 'solved', 'rating', 'change'],
+          properties: {
+            id: { type: 'string' },
+            solved: { type: 'boolean' },
+            rating: { type: 'integer', description: 'The player’s rating after it.' },
+            change: { type: 'integer' },
+          },
+          additionalProperties: false,
+        },
+      },
+    },
+    additionalProperties: false,
+  },
+  PuzzleRequest: {
+    type: 'object',
+    properties: {
+      theme: { type: 'string', maxLength: 40, description: 'Only puzzles with this Lichess theme, such as `fork`.' },
+      difficulty: { type: 'string', enum: ['easier', 'normal', 'harder'], description: 'Against the caller’s own rating.' },
+    },
+    additionalProperties: false,
+  },
+  PuzzleTask: {
+    type: 'object',
+    required: ['puzzle', 'player'],
+    properties: {
+      puzzle: {
+        type: 'object',
+        required: ['id', 'fen', 'line', 'rating', 'themes'],
+        properties: {
+          id: { type: 'string' },
+          fen: { type: 'string', description: 'The side to move is the one to play.' },
+          line: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'The solution in UCI, the replies included.' },
+          rating: { type: 'integer' },
+          themes: { type: 'array', items: { type: 'string' } },
+        },
+        additionalProperties: false,
+      },
+      player: { $ref: '#/components/schemas/PuzzlePlayer' },
+    },
+    additionalProperties: false,
+  },
+  PuzzleAnswer: {
+    type: 'object',
+    required: ['solved'],
+    properties: { solved: { type: 'boolean', description: 'Solved without a wrong move or help.' } },
+    additionalProperties: false,
+  },
+  PuzzleOutcome: {
+    type: 'object',
+    required: ['change', 'player'],
+    properties: { change: { type: 'integer' }, player: { $ref: '#/components/schemas/PuzzlePlayer' } },
+    additionalProperties: false,
+  },
   MistakeAnswer: {
     type: 'object',
     required: ['right'],
