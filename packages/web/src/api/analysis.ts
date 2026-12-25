@@ -19,13 +19,50 @@ import type {
   EndgameAttemptResult,
   CoachRequest,
   CoachResponse,
+  GameReviewProgress,
+  GameReviewResponse,
+  OutsideGameReviewRequest,
 } from './models.js';
+
+/** Each batch of a review has its own server deadline. */
+export const REVIEW_BATCH_MS = 135_000;
+
+/** Ask for a review piece by piece until it is whole. Every answer but the last names the next piece. */
+export async function reviewInBatches(ask: (batch: string) => Promise<GameReviewResponse | GameReviewProgress>,
+  signal?: AbortSignal, progress?: (done: number, total: number) => void): Promise<GameReviewResponse> {
+  let batch = 'start';
+  let last = 0;
+  for (;;) {
+    signal?.throwIfAborted();
+    const result = await ask(batch);
+    if (!('next' in result)) return result;
+    signal?.throwIfAborted();
+    if (!result.next || !Number.isSafeInteger(result.analyzed) || !Number.isSafeInteger(result.total)
+      || result.analyzed <= last || result.analyzed >= result.total) throw new Error('Invalid review progress');
+    last = result.analyzed;
+    batch = result.next;
+    progress?.(last, result.total);
+  }
+}
 
 export class AnalysisApi {
   private readonly execute: Execute;
 
   constructor(execute: Execute) {
     this.execute = execute;
+  }
+
+  /** The full review of a finished game that was not played here. */
+  review(body: OutsideGameReviewRequest, signal?: AbortSignal, progress?: (done: number, total: number) => void): Promise<GameReviewResponse> {
+    return reviewInBatches((batch) => this.execute<GameReviewResponse | GameReviewProgress>({
+      method: 'POST',
+      path: '/v1/analysis/review',
+      query: { batch },
+      body,
+      timeoutMs: REVIEW_BATCH_MS,
+      auth: true,
+      ...(signal !== undefined ? { signal } : {}),
+    }), signal, progress);
   }
 
   /**

@@ -1,3 +1,4 @@
+import type { Variant } from '@chess-platform/core';
 import type { GameReviewResponse } from '../api/models.js';
 import { gradeMark } from '../ui/grade-mark.js';
 import { el } from './dom.js';
@@ -20,6 +21,7 @@ export interface ReviewGuideHost {
   readonly stage: ReviewStage;
   readonly sounds: MoveAudio;
   readonly names?: { readonly white?: string; readonly black?: string };
+  /** What to call the game when it is nobody's own and not between two engines. */ readonly title?: string;
 }
 
 /** The guide beside a finished game: first its story, then one move at a time. */
@@ -130,9 +132,9 @@ export function mountReviewGuide(root: HTMLElement, review: GameReviewResponse, 
     actions.row.hidden = back.hidden = badge.hidden = chip.hidden = !move;
     first.disabled = previous.disabled = index <= 0;
     next.disabled = end.disabled = index === last;
-    actions.offer(move, review.variant);
+    actions.offer(move, review.variant as Variant);
     if (!move) {
-      title.textContent = review.playerColor ? t('Your game', 'مباراتك') : t('The engines’ game', 'مباراة المحركين');
+      title.textContent = host.title ?? (review.playerColor ? t('Your game', 'مباراتك') : t('The engines’ game', 'مباراة المحركين'));
       heading.textContent = t('Game review', 'مراجعة المباراة');
       sentence.textContent = coachSummary(review, ar);
       graph.select(-1, t('Game overview', 'ملخص المباراة'));

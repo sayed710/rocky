@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Position } from '@chess-platform/core';
 import { lineMotif, lineSteps, motifSentence, type Motif } from '../src/app/review-tactics.js';
+import { legalTargets } from '../src/app/review-walk.js';
 
 /** Every asserted line is first replayed by core alone, so a typo cannot pass as "no motif". */
 function idea(fen:string,line:string){
@@ -30,6 +31,12 @@ test('lineSteps keeps six moves by default and honours max',()=>{
   assert.equal(lineSteps(START,line).length,6);
   assert.equal(lineSteps(START,line,7).length,7);
   assert.equal(lineSteps(START,line,0).length,0);
+});
+test('lineSteps plays by the rules of the variant',()=>{
+  // Black's king stands next to White's, which only atomic chess allows.
+  const fen='8/8/8/8/8/8/3kK3/8 w - - 0 1';
+  assert.equal(lineSteps(fen,['e2e1'],1,'atomic').length,1);
+  assert.deepEqual([...legalTargets(fen,'atomic').keys()],['e2']);
 });
 test('an illegal or unknown move ends the line without throwing',()=>{
   assert.equal(lineSteps(START,['e2e4','e2e4','g1f3']).length,1);

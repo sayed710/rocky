@@ -4108,6 +4108,124 @@
         }
       }
     },
+    "/v1/analysis/review": {
+      "post": {
+        "summary": "Review a finished game that was played somewhere else",
+        "tags": [
+          "analysis"
+        ],
+        "operationId": "post_v1_analysis_review",
+        "responses": {
+          "200": {
+            "description": "The review of both players' moves",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameReviewResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Continue the review with the returned batch cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameReviewProgress"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Invalid or expired review cursor, or the caller is participating in an active human game",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid position, illegal or missing moves, or an unsupported variant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Game review is not configured, cancelled, or the engine is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "The game is not saved; only the moves reviewed so far are kept, for ten minutes, until the next request. Send the same body with each batch cursor until the answer is HTTP 200.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "batch",
+            "in": "query",
+            "required": false,
+            "description": "The returned next value, until HTTP 200. Leave it out, or use start, to begin",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutsideGameReviewRequest"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/analysis/puzzle": {
       "post": {
         "summary": "Find a tactic in an exact position using fixed engine policy",
@@ -19633,6 +19751,71 @@
               "leela"
             ],
             "description": "Which engine to ask. Defaults to 'stockfish'."
+          }
+        },
+        "additionalProperties": false
+      },
+      "OutsideGameReviewRequest": {
+        "type": "object",
+        "required": [
+          "variant",
+          "moves",
+          "result"
+        ],
+        "properties": {
+          "variant": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "chess960",
+              "kingofthehill",
+              "atomic",
+              "crazyhouse",
+              "threecheck",
+              "horde",
+              "racingkings"
+            ]
+          },
+          "fen": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Where the game began, when that is not the usual start."
+          },
+          "moves": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 600,
+            "description": "Every move in UCI, in order."
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "1-0",
+              "0-1",
+              "1/2-1/2"
+            ]
+          },
+          "playerColor": {
+            "type": "string",
+            "enum": [
+              "white",
+              "black"
+            ],
+            "description": "The side the reader played. Leave it out for somebody else's game."
+          },
+          "whiteRating": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 4000
+          },
+          "blackRating": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 4000
           }
         },
         "additionalProperties": false

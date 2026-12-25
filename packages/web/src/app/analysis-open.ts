@@ -2,11 +2,12 @@ import { dateLocale } from '../i18n/metadata.js';
 import type { GambitClient } from '../api/client.js';
 import type { GameSummary, StudyView } from '../api/models.js';
 import { el } from './dom.js';
+import { outsideGamesForm } from './outside-games.js';
 import { startNode, parsePgn, positionFrom, type ParsedGame, type PgnTags } from './move-tree.js';
 import { openDialog } from './review-dialogs.js';
 import { SAVED_ANALYSIS, isSavedAnalysis, savedDescription, savedTags } from './saved-analysis.js';
 
-export interface OpenedAnalysis extends ParsedGame { readonly gameId?: string }
+export interface OpenedAnalysis extends ParsedGame { readonly gameId?: string; readonly playerColor?: 'white' | 'black' }
 
 /** A FEN or a PGN, whichever it turns out to be. Throws when it is neither. */
 export function readAnalysis(text: string): ParsedGame {
@@ -31,12 +32,13 @@ export function openAnalysisPicker(doc: Document, ar: boolean, client: GambitCli
     readonly open: (analysis: OpenedAnalysis) => void;
     readonly openGame: (id: string) => void;
     readonly setUp: () => void;
-  }): void {
+  }, importing = false): void {
   const t = (en: string, arabic: string): string => (ar ? arabic : en);
   const status = el(doc, 'p', { class: 'rd-status', role: 'status' });
   const text = el(doc, 'textarea', { rows: '5', dir: 'ltr', spellcheck: 'false', 'aria-label': t('PGN or FEN', 'نص PGN أو FEN'),
     placeholder: t('Paste a PGN or a FEN here', 'الصق PGN أو FEN هنا') });
-  const start = (analysis: OpenedAnalysis): void => { dialog.close(); actions.open(analysis); };
+  let close = (): void => {};
+  const start = (analysis: OpenedAnalysis): void => { close(); actions.open(analysis); };
   const load = (): void => {
     let analysis: ParsedGame;
     try { analysis = readAnalysis(text.value); } catch {
@@ -84,6 +86,14 @@ export function openAnalysisPicker(doc: Document, ar: boolean, client: GambitCli
     row.append(open, remove);
     return row;
   };
+  // The import form comes alone, so nothing is fetched for lists it does not show.
+  const outside = outsideGamesForm(doc, ar, ({ pgn, playerColor }) => start({ ...parsePgn(pgn), playerColor }));
+  if (importing) {
+    const only = openDialog(doc, t('Import a game', 'استيراد مباراة'), t('Close', 'إغلاق'), outside);
+    close = () => only.close();
+    outside.querySelector('input')!.focus();
+    return;
+  }
   if (session) {
     client.users.games(session.handle, { limit: 20 }).then(
       (all) => games.fill(all.filter((game) => game.result && game.plyCount > 0).map(gameRow), t('No finished games yet.', 'لا توجد مباريات منتهية بعد.')),
@@ -96,6 +106,7 @@ export function openAnalysisPicker(doc: Document, ar: boolean, client: GambitCli
     for (const part of [games, saved]) part.fill([], t('Sign in to see them.', 'سجّل الدخول لرؤيتها.'));
   }
 
+  const imports = el(doc, 'details', { class: 'rd-more' }, el(doc, 'summary', {}, t('From Chess.com or Lichess', 'من Chess.com أو Lichess')), outside);
   const dialog = openDialog(doc, t('New analysis', 'تحليل جديد'), t('Close', 'إغلاق'),
     text,
     el(doc, 'div', { class: 'rg-actions' }, buttonOf(doc, t('Load', 'حمّل'), load, 'button primary'), buttonOf(doc, t('Open a file', 'افتح ملف'), () => file.click())),
@@ -103,7 +114,8 @@ export function openAnalysisPicker(doc: Document, ar: boolean, client: GambitCli
     el(doc, 'div', { class: 'rg-actions' },
       buttonOf(doc, t('Start position', 'وضع البداية'), () => start(parsePgn(''))),
       buttonOf(doc, t('Set up a position', 'رتّب وضع'), () => { dialog.close(); actions.setUp(); })),
-    games.root, saved.root);
+    imports, games.root, saved.root);
+  close = () => dialog.close();
 }
 
 /** Keep an analysis on the server as a private study. */

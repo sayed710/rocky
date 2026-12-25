@@ -106,12 +106,12 @@ import {
 import { renderConditionalReply } from './conditional-reply.js';
 import { formatClock, formatTimeControl } from './render-helpers.js';
 import type { AuthSession } from './auth-controller.js';
-import { gameReviewAnnotation } from './game-review-annotation.js';
+import { gameReviewAnnotation, gradeLabel } from './game-review-annotation.js';
 import { mountReviewGuide } from './review-guide.js';
 import { moveAudio } from './move-sounds.js';
 import type { ReviewStage } from './review-actions.js';
 import type { MoveView } from '../net/ws-protocol.js';
-import { legalTargets, reviewErrors, thinkingTime, whiteEvaluation, whiteToMove } from './review-walk.js';
+import { legalTargets, reviewArrow, thinkingTime, whiteEvaluation, whiteToMove } from './review-walk.js';
 import { reviewPreferences } from './review-preferences.js';
 import { mountEvalBar, type Evaluation } from './eval-bar.js';
 import { gamePositions, samePosition, playedPosition, type GamePosition } from './replay.js';
@@ -1861,24 +1861,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
     if (statusEl) renderGameStatusText(statusEl, authoritativeGameStatus);
   };
 
-  const classificationLabel = (name: string): string => {
-    switch (name) {
-      case 'Brilliant': return i18n.t('game.review.classification.brilliant');
-      case 'Great': return i18n.t('game.review.classification.great');
-      case 'Best': return i18n.t('game.review.classification.best');
-      case 'Best move': return i18n.t('game.review.classification.bestMove');
-      case 'Excellent': return i18n.t('game.review.classification.excellent');
-      case 'Good': return i18n.t('game.review.classification.good');
-      case 'Good move': return i18n.t('game.review.classification.goodMove');
-      case 'Book': return i18n.t('game.review.classification.book');
-      case 'Inaccuracy': return i18n.t('game.review.classification.inaccuracy');
-      case 'Mistake': return i18n.t('game.review.classification.mistake');
-      case 'Miss': return i18n.t('game.review.classification.miss');
-      case 'Blunder': return i18n.t('game.review.classification.blunder');
-      case 'Missed win': return i18n.t('game.review.classification.missedWin');
-      default: return i18n.t('game.review.classification.unrated');
-    }
-  };
+  const classificationLabel = (name: string): string => gradeLabel(i18n, name);
 
   /** Name the move under review, and its better alternative unless a quiz is asking for it. */
   const renderReviewStatus = (): void => {
@@ -1893,11 +1876,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   /** After a slip: the move that was better. A brilliant move shows the answer it holds against. */
   const renderReviewArrows = (moves: readonly GameReviewMove[], index: number): void => {
     const move = moves[index]!;
-    const { bestMove, bestLine } = move.assessment;
-    if (!reviewPreferences(doc).arrows) return;
-    if (move.classification === 'brilliant') board.view.setReviewSuggestion(bestLine[0] === move.move ? bestLine[1] ?? null : null, true);
-    if (!reviewErrors.has(move.classification)) return;
-    board.view.setReviewSuggestion(bestMove === move.move ? null : bestMove);
+    if (reviewPreferences(doc).arrows) board.view.setReviewSuggestion(...reviewArrow(move));
   };
 
   /** Where the pieces stood after a reviewed move; null when this client cannot tell. */
@@ -1997,7 +1976,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
     },
     listen(play) {
       retry = play && boardBorrowed && selectedReviewFen !== null
-        ? { play, targets: legalTargets(selectedReviewFen), color: selectedReviewFen.split(' ')[1] === 'b' ? 'black' : 'white' }
+        ? { play, targets: legalTargets(selectedReviewFen, (currentVariant ?? 'standard') as Variant), color: selectedReviewFen.split(' ')[1] === 'b' ? 'black' : 'white' }
         : null;
       syncBoardOwnership();
       board.setTurn(retry !== null);

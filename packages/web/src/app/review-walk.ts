@@ -1,4 +1,4 @@
-import { Position } from '@chess-platform/core';
+import { Position, type Variant } from '@chess-platform/core';
 import type { GameReviewMove, GameReviewResponse } from '../api/models.js';
 import { moveDeed } from './move-deed.js';
 
@@ -70,10 +70,17 @@ export function moveReason(review:GameReviewResponse,index:number,ar:boolean):st
     t('Compare the position before and after this move.','قارن الوضع قبل النقلة وبعدها.'));
 }
 
+/** The arrow a graded move gets: what was better, or what a brilliant one prepared (`true`). */
+export function reviewArrow(m:GameReviewMove):readonly [string|null,boolean]{
+  const {bestMove,bestLine}=m.assessment;
+  if(m.classification==='brilliant')return [bestLine[0]===m.move?bestLine[1]??null:null,true];
+  return [reviewErrors.has(m.classification)&&bestMove!==m.move?bestMove:null,false];
+}
+
 /** Legal destinations by origin square, for the board's own move input. */
-export function legalTargets(fen:string):Map<string,string[]>{
+export function legalTargets(fen:string,variant:Variant='standard'):Map<string,string[]>{
   const targets=new Map<string,string[]>();
-  const pos=Position.fromFen(fen);
+  const pos=Position.fromFen(fen,variant);
   for(const move of pos.legalMoves()){
     const uci=pos.toUci(move),from=uci.slice(0,2);
     targets.set(from,[...(targets.get(from)??[]),uci.slice(2,4)]);

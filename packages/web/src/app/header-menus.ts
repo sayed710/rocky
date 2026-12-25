@@ -15,12 +15,14 @@ const menus: Record<string, Item[]> = {
     ['◷','تحدّي السرعة','Puzzle sprint','/','[data-practice=three]'],
     ['♔','تدريب النهايات','Endgame trainer','/endgames'],
     ['⌕','رقعة التحليل','Analysis board','/analysis'],
+    ['⇩','استيراد مباراة','Import a game','/analysis','#lab-import'],
     ['▤','الدراسات','Studies','/studies'],
     ['♙','رقعة حرّة','Free board','/','[data-practice=board]'],
   ],
   profile: [
     ['◎','ملفي الشخصي','My profile','/profile'],
     ['▤','سجل المباريات','Game history','/profile','#profile-games-filter'],
+    ['⇩','استيراد مباراة','Import a game','/analysis','#lab-import'],
     ['⚙','إعدادات الرقعة','Board settings','','#open-settings'],
   ],
   tournaments: [

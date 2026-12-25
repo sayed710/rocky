@@ -19,6 +19,7 @@ import {
   type GameReviewRatings,
 } from './accuracy.js';
 import type { ReviewAlternative } from './classification.js';
+import type { ReplayedOutsideGame } from './outside-game.js';
 
 /** Engine-work ceiling for one request within a review, independent of client connection lifetime. */
 export const DEFAULT_GAME_REVIEW_DEADLINE_MS = 120_000;
@@ -143,14 +144,16 @@ export class GameReviewService {
    * cancellation or deadline failures return no interrupted engine result.
    */
   async review(
-    input: { readonly batch?: { previous: GameReviewOutcome | undefined }; readonly both?: boolean; readonly gameId: string; readonly userId: string; readonly signal: AbortSignal },
+    input: { readonly batch?: { previous: GameReviewOutcome | undefined }; readonly both?: boolean; readonly gameId: string; readonly userId: string; readonly signal: AbortSignal;
+      /** Review this game, played elsewhere, instead of one from the archive. */ readonly outside?: ReplayedOutsideGame },
     onAccepted: () => Promise<void>,
   ): Promise<GameReviewOutcome> {
     throwIfReviewCancelled(input.signal);
-    const game = await this.archive.finishedGameForReview(input.gameId);
+    const { outside } = input;
+    const game = outside ? outside.game : await this.archive.finishedGameForReview(input.gameId);
     if (!game || game.gameId !== input.gameId) throw HttpError.notFound('completed game not found');
 
-    const playerColor = playerColorFor(game, input.userId);
+    const playerColor = outside ? outside.playerColor : playerColorFor(game, input.userId);
     if (playerColor === undefined) throw HttpError.notFound('completed game not found');
 
     if (!this.supportsVariant(game.variant)) {
@@ -226,7 +229,7 @@ export class GameReviewService {
       const insights = reviewInsights({
         game,
         moves: reviewed,
-        ratings: await this.ratingsFor(game),
+        ratings: outside?.ratings ?? await this.ratingsFor(game),
         bookPly: opening?.ply ?? 0,
         isPartial: isUnfinished || cutoffReason !== null,
       });
