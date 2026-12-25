@@ -1,6 +1,7 @@
 import type {GambitClient} from '../api/client.js';
 import type {TournamentDetail} from '../api/models.js';
 import type {I18n} from '../i18n/manager.js';
+import {HttpError} from '../net/errors.js';
 import {openCreateTournament} from './page-actions.js';
 import {refusal} from './page-form.js';
 
@@ -75,9 +76,19 @@ export function mountSeasons(doc:Document,api:GambitClient,i18n:I18n,id:string|n
     const games=detail.format==='arena'?(await api.tournaments.live(id)).games
       :((await api.tournaments.rounds(id)).at(-1)?.pairings??[]).flatMap(pair=>pair.kind==='game'?[pair]:[]);
     const mine=games.find(game=>game.gameId&&(game.white===user||game.black===user));
+    if(!mine)return null;
+    if(detail.format!=='arena'){
+      // A round keeps the links of its finished games, so ask the game itself. One that has just started may not be listed yet.
+      const game=await api.games.byId(mine.gameId!).catch((error:unknown)=>{
+        if(error instanceof HttpError&&error.status===404)return null;
+        throw error;
+      });
+      if(game?.endedAt)return null;
+    }
     // The game page leads back here when the game ends.
-    return mine?'/game/'+encodeURIComponent(mine.gameId!)+'?tournament='+encodeURIComponent(id):null;
+    return '/game/'+encodeURIComponent(mine.gameId!)+'?tournament='+encodeURIComponent(id);
   }
+  const isIn=(detail:TournamentDetail,user:string)=>detail.participants.includes(user)&&!detail.withdrawn?.includes(user);
 
   async function session(user:string|null){
     if(disposed)return;
@@ -95,7 +106,7 @@ export function mountSeasons(doc:Document,api:GambitClient,i18n:I18n,id:string|n
       status.textContent=t('game.conditional.updating');
       try{
         const next=await action();
-        const playing=user&&next.timeControl.kind!=='daily'&&next.participants.includes(user)&&!next.withdrawn?.includes(user);
+        const playing=user&&next.timeControl.kind!=='daily'&&isIn(next,user);
         const seat=playing?await myBoard(next,user).catch(()=>null):null;
         if(key!==revision)return;
         if(seat)doc.defaultView?.location.assign(seat);
@@ -125,7 +136,7 @@ export function mountSeasons(doc:Document,api:GambitClient,i18n:I18n,id:string|n
         return;
       }
       const left=detail.withdrawn?.includes(user)??false;
-      const joined=detail.participants.includes(user)&&!left;
+      const joined=isIn(detail,user);
       const board=joined?await myBoard(detail,user):null;
       if(key!==revision)return;
       controls.replaceChildren();
@@ -171,7 +182,8 @@ export function mountSeasons(doc:Document,api:GambitClient,i18n:I18n,id:string|n
             // The clock of a live game is already running: take its player there.
             if(now&&now!==board&&!daily)doc.defaultView?.location.assign(now);
             else if(stale)doc.defaultView?.location.reload();
-            else if(now!==board)void session(user);
+            // The game ended, or the player left or came back in another tab.
+            else if(now!==board||isIn(latest,user)!==joined)void session(user);
           }
         }catch{ /* Keep the last visible pairing and try again. */ }
         finally{if(key===revision)poll=setTimeout(check,wait);}

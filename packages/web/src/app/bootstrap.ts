@@ -555,7 +555,7 @@ export function bootstrap(
   // for the access token asynchronously via httpOnly refresh cookie.
   const restorePromise = auth.restore();
   // A signed-out visitor is told how to join, but only once the saved sign-in has been tried.
-  void restorePromise.then((session) => { if (session === null) void seasons?.session(null); });
+  void restorePromise.then(() => { if (currentAuthSession === null) void seasons?.session(null); });
 
   // --- Determine route & game params ---
   const gameId = deps?.gameId ?? (route.name === 'game' ? route.gameId : null);

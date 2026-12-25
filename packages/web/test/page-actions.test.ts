@@ -193,3 +193,47 @@ test('joining an arena that is running leads straight to the board it gives', as
   assert.deepEqual(p.went, ['/game/g7?tournament=t1']);
   seasons.dispose();
 });
+
+test('a round game that is over is not offered as the board to go to, even when asking about it fails once', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let status = 200;
+  const swiss = { id: 't1', format: 'swiss', state: 'running', timeControl: { kind: 'sudden_death' }, participants: [ME, 'x'], roundsGenerated: 1 };
+  const p = page(['daily-entry', 'entry-status'], (_request, path) => {
+    if (path === '/v1/users/me') return json(200, { id: ME, roles: [] });
+    if (path.endsWith('/rounds')) return json(200, [{ roundIndex: 0, pairings: [{ kind: 'game', gameId: 'g1', white: ME, black: 'x' }] }]);
+    if (path === '/v1/games/g1') return json(status, { id: 'g1', result: '1-0', endedAt: '2026-01-01T00:10:00Z' });
+    return json(200, swiss);
+  });
+  const seasons = mountSeasons(p.doc, p.api, p.i18n, 't1');
+  await seasons.session(ME);
+  const host = p.elements.get('daily-entry')!;
+  assert.equal(host.querySelector('#daily-board'), null);
+  assert.match(host.textContent, /opens by itself/);
+  status = 403;
+  t.mock.timers.tick(5000);
+  await settle();
+  assert.deepEqual(p.went, []);
+  seasons.dispose();
+});
+
+test('leaving or coming back to a running arena in another tab changes the buttons here', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let withdrawn: string[] = [];
+  const p = page(['daily-entry', 'entry-status'], (_request, path) => {
+    if (path === '/v1/users/me') return json(200, { id: ME, roles: [] });
+    if (path.endsWith('/live')) return json(200, { games: [], standings: [] });
+    return json(200, { id: 't1', format: 'arena', state: 'running', timeControl: { kind: 'sudden_death' }, participants: [ME, 'x'], withdrawn });
+  });
+  const seasons = mountSeasons(p.doc, p.api, p.i18n, 't1');
+  await seasons.session(ME);
+  const buttons = (): string[] => p.elements.get('daily-entry')!.children.map((child) => child.id).filter(Boolean);
+  assert.deepEqual(buttons(), ['daily-leave']);
+  for (const [now, expected] of [[[ME], 'daily-join'], [[], 'daily-leave']] as const) {
+    withdrawn = [...now];
+    t.mock.timers.tick(5000);
+    await settle();
+    assert.deepEqual(buttons(), [expected]);
+  }
+  assert.deepEqual(p.went, []);
+  seasons.dispose();
+});
