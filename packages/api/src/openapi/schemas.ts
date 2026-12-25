@@ -2429,6 +2429,8 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
       accuracy: { type: 'number', minimum: 0, maximum: 100, description: "How much of the mover's winning chances the move kept." },
       winBefore: { type: 'number', minimum: 0, maximum: 1, description: "The mover's expected points before the move." },
       winAfter: { type: 'number', minimum: 0, maximum: 1, description: "The mover's expected points after the move." },
+      moveTimeMs: { type: 'number', minimum: 0, description: 'How long the mover thought.' },
+      clockMs: { type: 'number', description: "The mover's clock after the move." },
     },
     additionalProperties: false,
   },

@@ -11,17 +11,19 @@ import { GameReviewService } from './service.js';
 /** Ratings only refine a finished review, so it waits this long for them and then does without. */
 export const RATINGS_DEADLINE_MS = 2_000;
 
-/** Compose post-game review over the one production analysis subsystem. */
+/** Compose post-game review over the one production analysis subsystem, using all `concurrency` of its workers. */
 export function createGameReview(
   analysis: AnalysisPort,
   archive: FinishedGameReviewArchive,
   ratings: Pick<RatingsRepository, 'getMany'>,
   logger: Logger,
+  concurrency?: number,
 ): GameReviewService | undefined {
   const readRatings = boundedRead(ratings);
   const service = new GameReviewService({
     analysis,
     archive,
+    ...(concurrency !== undefined ? { concurrency } : {}),
     createMoveAssessment: createMistakePrediction,
     openingDatabase: new BundledOpeningDatabase(),
     playerRatings: async (game) => {

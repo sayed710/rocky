@@ -1544,6 +1544,8 @@ export type GameReviewView = {
     readonly accuracy: number;
     readonly winBefore: number;
     readonly winAfter: number;
+    readonly moveTimeMs?: number;
+    readonly clockMs?: number;
   }[];
   readonly summary: GameReviewSummary;
   readonly players: import('./game-review/accuracy.js').GameReviewInsights['players'];
@@ -1575,6 +1577,8 @@ export function gameReviewView(
       accuracy: move.accuracy,
       winBefore: move.winBefore,
       winAfter: move.winAfter,
+      ...(move.moveTimeMs === undefined ? {} : { moveTimeMs: move.moveTimeMs }),
+      ...(move.clockMs === undefined ? {} : { clockMs: move.clockMs }),
     })),
     summary: outcome.summary,
     players: outcome.players,

@@ -164,3 +164,12 @@ test('taking back on the square of the opponent\'s capture is best rather than g
   assert.equal(insights([find], { played: reply('Bxa3', 'f8a3') }).moves[0]!.classification, 'best');
   assert.equal(insights([find], { played: reply('Bxb4', 'f8b4') }).moves[0]!.classification, 'great');
 });
+
+test('each reviewed move carries its time, and older games without clocks carry none', () => {
+  const move = assessed(1, 20, 10);
+  const played = { ply: 1, san: move.san, uci: move.move, fenBefore: move.fenBefore, by: 'w' as const };
+  const timed = insights([move], { played: [{ ...played, moveTimeMs: 1_500, clockMs: 58_500 }] }).moves[0]!;
+  assert.deepEqual([timed.moveTimeMs, timed.clockMs], [1_500, 58_500]);
+  const untimed = insights([move], { played: [played] }).moves[0]!;
+  assert.ok(!('moveTimeMs' in untimed) && !('clockMs' in untimed));
+});

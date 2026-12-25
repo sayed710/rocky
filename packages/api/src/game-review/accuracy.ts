@@ -36,6 +36,9 @@ export interface GameReviewMove extends AssessedMove {
   /** The mover's expected points, 0-1, before the move and after it. */
   readonly winBefore: number;
   readonly winAfter: number;
+  /** Thinking time, and what the mover's clock showed after the move. */
+  readonly moveTimeMs?: number;
+  readonly clockMs?: number;
 }
 
 export type GamePhase = 'opening' | 'middlegame' | 'endgame';
@@ -171,7 +174,12 @@ export function reviewInsights(input: {
     });
     // The two searches behind a best move never agree to the centipawn; that wobble is not a loss.
     const accuracy = isBook || isBest ? 100 : moveAccuracy(expectedPointsLoss({ winBefore, winAfter }));
-    return { ...move, classification, accuracy, winBefore, winAfter };
+    const { moveTimeMs, clockMs } = played.get(move.ply) ?? {};
+    return {
+      ...move, classification, accuracy, winBefore, winAfter,
+      ...(moveTimeMs === undefined ? {} : { moveTimeMs }),
+      ...(clockMs === undefined ? {} : { clockMs }),
+    };
   };
 
   const moves = input.moves.map(conclude);
