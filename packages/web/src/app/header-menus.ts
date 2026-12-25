@@ -49,6 +49,14 @@ const menus: Record<string, Item[]> = {
 export function bindHeaderMenus(navigate: (path: string) => void) {
   const nav = document.querySelector('header .nav');
   if (!nav) return;
+  // On a phone the links, search and account buttons wait behind one button.
+  const menu = document.getElementById('nav-menu');
+  const header = nav.closest('header');
+  const unfold = (open: boolean) => {
+    header?.classList.toggle('nav-open', open);
+    menu?.setAttribute('aria-expanded', String(open));
+  };
+  if (menu) menu.onclick = () => unfold(menu.getAttribute('aria-expanded') !== 'true');
   let current: HTMLElement | undefined;
   let timer: number | undefined;
   const arabic = () => document.documentElement.lang === 'ar';
@@ -128,7 +136,7 @@ export function bindHeaderMenus(navigate: (path: string) => void) {
         glyph.setAttribute('aria-hidden','true');
         glyph.textContent = icon;
         button.append(glyph,arabic()?ar:en);
-        button.onclick = () => { close(); toggle.focus({preventScroll:true}); activate(path,target); };
+        button.onclick = () => { close(); toggle.focus({preventScroll:true}); unfold(false); activate(path,target); };
         panel.append(button);
       }
       current = group;
@@ -155,7 +163,7 @@ export function bindHeaderMenus(navigate: (path: string) => void) {
       else open();
       hovering=false;
     };
-    link.addEventListener('click',close);
+    link.addEventListener('click',() => { close(); unfold(false); });
     group.onkeydown = e => {
       if (e.key==='Escape' && current===group) { e.preventDefault();close();toggle.focus();return; }
       if (e.key!=='ArrowDown' && e.key!=='ArrowUp') return;
@@ -172,8 +180,12 @@ export function bindHeaderMenus(navigate: (path: string) => void) {
     });
   }
   document.addEventListener('pointerdown',e=>{if(current&&!current.contains(e.target as Node))close();},true);
-  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&current&&!current.contains(e.target as Node))close();});
+  document.addEventListener('keydown',e=>{
+    if (e.key!=='Escape' || e.defaultPrevented) return;
+    if (current) { if (!current.contains(e.target as Node)) close(); return; }
+    if (header?.contains(e.target as Node) && menu?.getAttribute('aria-expanded')==='true') { unfold(false); menu.focus(); }
+  });
   window.addEventListener('resize',close);
-  window.addEventListener('popstate',close);
+  window.addEventListener('popstate',() => { close(); unfold(false); });
   document.addEventListener('scroll',e=>{if(current && !current.contains(e.target as Node))close();},true);
 }

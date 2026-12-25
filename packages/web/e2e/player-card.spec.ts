@@ -14,7 +14,7 @@ test('public profile saves, cancels and removes a photo across sessions',async({
   await card.locator('[name=name]').fill('Knight');
   await card.locator('[name=about]').fill('I practice rook endings.');
   await card.locator('select').selectOption('♞');
-  await card.locator('input[type=file]').setInputFiles('public/morphy/walnut-grain.png');
+  await card.locator('input[type=file]').setInputFiles('public/icon-512.png');
   await expect(card.locator('canvas')).toBeVisible({timeout:15000});
   await page.click('#open-settings');
   await page.selectOption('#locale-select','ar');

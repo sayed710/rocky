@@ -102,6 +102,7 @@ test.describe('Leaderboard view', () => {
 
   test('navigation loads standard blitz standings within a narrow viewport', async ({ page }) => {
     await page.goto('/');
+    await page.locator('#nav-menu').click();
     await page.locator('nav a[data-route="leaderboard"]').click();
     await expect(page).toHaveURL(/\/leaderboard$/);
     await page.locator('#leaderboard-speed-select').selectOption('blitz');
@@ -340,6 +341,7 @@ test.describe('Leaderboard view', () => {
     expect(scrollWidth).toBeLessThanOrEqual(320);
 
     const requestsBeforeNav = requested.length;
+    await page.locator('#nav-menu').click();
     await page.locator('nav a[data-route="lobby"]').click();
     await expect(page.locator('#leaderboard')).toBeHidden();
 

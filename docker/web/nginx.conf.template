@@ -64,6 +64,10 @@ server {
         add_header X-Frame-Options "DENY" always;
         add_header Cache-Control "no-cache";
         try_files $uri $uri/ /index.html;
+
+        # A link preview needs a whole address for its picture, and only here is the host known.
+        sub_filter 'content="/morphy/share.jpg"' 'content="https://$host/morphy/share.jpg"';
+        sub_filter_last_modified on;
     }
 
     # The Prometheus registry is an operational surface, not a public one. Its `route` label
