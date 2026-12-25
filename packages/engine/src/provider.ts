@@ -19,10 +19,15 @@ export interface AnalysisRequest {
   readonly signal?: AbortSignal;
 }
 
-/** Target playing strength for a bot. `elo` uses `UCI_LimitStrength`; `skill` uses `Skill Level`. */
+/**
+ * Target playing strength for a bot. `elo` uses `UCI_LimitStrength`; `skill` uses `Skill Level`;
+ * `options` names an engine's own options, for engines that have neither. Every option set for one
+ * search is put back before the next one that does not ask for it.
+ */
 export interface StrengthSpec {
   readonly elo?: number;
   readonly skill?: number;
+  readonly options?: Readonly<Record<string, string | number>>;
 }
 
 export interface PlayRequest {

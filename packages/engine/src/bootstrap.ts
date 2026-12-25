@@ -70,7 +70,7 @@ export function createEngineManager(options: CreateEngineManagerOptions = {}): E
       const binary = resolver.resolve(plugin.id);
       return new ChildProcessTransport({
         binaryPath: binary.binaryPath,
-        ...(binary.args !== undefined ? { args: binary.args } : {}),
+        ...(binary.args ?? plugin.args ? { args: binary.args ?? plugin.args } : {}),
         ...(binary.env !== undefined ? { env: binary.env } : {}),
       });
     },

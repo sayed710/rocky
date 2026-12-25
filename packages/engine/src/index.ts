@@ -98,7 +98,7 @@ export { UciEngineInstance } from './instance.js';
 export type { EngineInstance, EngineInstanceOptions, AnalyzeParams, PlayParams, EngineOption, DeadInfo } from './instance.js';
 
 // Plugins
-export { stockfishPlugin, fairyStockfishPlugin, builtinPlugins } from './plugin.js';
+export { stockfishPlugin, fairyStockfishPlugin, builtinPlugins, lc0Plugin } from './plugin.js';
 export type { EnginePlugin, CreateInstanceOptions } from './plugin.js';
 
 // Pool

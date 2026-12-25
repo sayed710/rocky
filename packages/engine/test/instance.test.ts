@@ -197,3 +197,30 @@ test('dispose quits the engine gracefully', async () => {
   assert.equal(instance.alive, false);
   assert.equal(dead?.expected, true);
 });
+
+test('the strength of one game never reaches the next search', async () => {
+  const transport = new FakeEngineTransport({
+    bestmove: 'e2e4',
+    optionLines: [
+      'option name UCI_LimitStrength type check default false',
+      'option name UCI_Elo type spin default 1320 min 1320 max 3190',
+      'option name Skill Level type spin default 20 min 0 max 20',
+      'option name Temperature type string default 0.000000',
+    ],
+  });
+  const instance = newInstance(transport, new ManualClock());
+  await instance.init();
+  const search = { fen: START_FEN, limits: { depth: 1 }, multiPv: 1 };
+  const sent = async (run: () => Promise<unknown>): Promise<string[]> => {
+    const from = transport.sent.length;
+    await run();
+    return transport.sent.slice(from).filter((line) => line.startsWith('setoption') && !line.includes('MultiPV')).map((line) => line.slice(15));
+  };
+
+  assert.deepEqual(await sent(() => instance.play({ ...search, strength: { elo: 1500 } })), ['UCI_LimitStrength value true', 'UCI_Elo value 1500']);
+  assert.deepEqual(await sent(() => instance.play({ ...search, strength: { skill: 3 } })),
+    ['UCI_LimitStrength value false', 'UCI_Elo value 1320', 'Skill Level value 3']);
+  assert.deepEqual(await sent(() => instance.play({ ...search, strength: { options: { Temperature: 1.5 } } })), ['Skill Level value 20', 'Temperature value 1.5']);
+  assert.deepEqual(await sent(() => instance.analyze(search)), ['Temperature value 0.000000']);
+  assert.deepEqual(await sent(() => instance.analyze(search)), []);
+});

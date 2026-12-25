@@ -26,6 +26,8 @@ export interface EnginePlugin {
   readonly expectedVariants: readonly string[];
   /** MultiPV count guaranteed before a worker has warmed and reported its actual option bounds. */
   readonly guaranteedMultiPv?: number;
+  /** Command-line arguments the binary always needs. */
+  readonly args?: readonly string[];
   /**
    * This engine's own name for a platform variant, where the two differ.
    *
@@ -125,6 +127,19 @@ export const fairyStockfishPlugin: EnginePlugin = {
   createInstance(transport, options) {
     return makeUciInstance(this.minVersion, transport, options);
   },
+};
+
+/**
+ * Leela Chess Zero: the same two variants as Stockfish, judged by a neural network. Not a built-in:
+ * it answers the same questions as Stockfish, so it runs behind a manager of its own.
+ */
+export const lc0Plugin: EnginePlugin = {
+  ...stockfishPlugin,
+  id: 'lc0',
+  displayName: 'Leela Chess Zero',
+  minVersion: '0.30',
+  // `Temperature`, which its weaker levels need, is only offered with this flag.
+  args: ['--show-hidden'],
 };
 
 /** The engines registered by the default composition root. */

@@ -126,3 +126,51 @@ test('drains gracefully and refuses new work', async () => {
   await pool.drain(1000);
   await assert.rejects(pool.submitAnalyze(analyzeReq), ShuttingDownError);
 });
+
+test('a job that arrives while the only worker is still starting runs as soon as it is ready', async () => {
+  const pool = new EnginePool({
+    plugin: stockfishPlugin,
+    transportFactory: () => new FakeEngineTransport({ name: 'Stockfish 16', bestmove: 'e2e4' }),
+    clock: new ManualClock(),
+    minWorkers: 1,
+    maxWorkers: 1,
+  });
+  const warming = pool.warmup();
+  let move: string | undefined;
+  void pool.submitPlay(analyzeReq).then((result) => { move = result.move; });
+  await warming;
+  await flush();
+  await flush();
+  assert.equal(move, 'e2e4');
+});
+
+test('a start that failed once is tried again by the next request', async () => {
+  let starts = 0;
+  const pool = new EnginePool({
+    plugin: stockfishPlugin,
+    transportFactory: () => {
+      if ((starts += 1) === 1) throw new Error('the file is busy');
+      return new FakeEngineTransport({ name: 'Stockfish 16' });
+    },
+    clock: new ManualClock(),
+    minWorkers: 1,
+    maxWorkers: 1,
+  });
+  await assert.rejects(pool.warmup(), /busy/);
+  await pool.ensureCapabilities();
+  assert.equal(pool.health().ready, 1);
+});
+
+test('starts stop being tried while the circuit is open', async () => {
+  let starts = 0;
+  const pool = new EnginePool({
+    plugin: stockfishPlugin,
+    transportFactory: () => { starts += 1; throw new Error('no such file'); },
+    clock: new ManualClock(),
+    breaker: { failureThreshold: 2 },
+  });
+  await assert.rejects(pool.warmup(), /no such file/);
+  await assert.rejects(pool.warmup(), /no such file/);
+  await assert.rejects(pool.warmup(), CircuitOpenError);
+  assert.equal(starts, 2);
+});

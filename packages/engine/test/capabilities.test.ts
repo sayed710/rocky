@@ -116,3 +116,11 @@ test('negotiateVersion enforces the floor but tolerates unknown', () => {
   const unknown = buildCapabilities('MysteryEngine', 'x', []);
   assert.doesNotThrow(() => negotiateVersion(unknown, '15'));
 });
+
+test('the version is read past a digit that belongs to the name', () => {
+  const version = (name: string): string => buildCapabilities(name, '', []).version;
+  assert.equal(version('Lc0 v0.32.1'), '0.32.1');
+  assert.equal(version('Stockfish 16'), '16');
+  assert.equal(version('Fairy-Stockfish 14.0.1 LB'), '14.0.1');
+  assert.equal(version('Lc0'), 'unknown');
+});

@@ -231,6 +231,7 @@ export class UciEngineInstance implements EngineInstance {
   // --- internals ---
 
   private lastBestMove: { best: string; ponder?: string } | null = null;
+  private strengthNames: readonly string[] = [];
 
   private strengthSetup(strength: StrengthSpec | undefined): readonly EngineOption[] {
     if (!strength || !this.capabilitiesValue) return [];
@@ -244,7 +245,16 @@ export class UciEngineInstance implements EngineInstance {
     } else if (strength.skill !== undefined && caps.supportsSkillLevel) {
       options.push({ name: 'Skill Level', value: Math.round(clampToSpec(strength.skill, caps.options.get('Skill Level'))) });
     }
+    for (const [name, value] of Object.entries(strength.options ?? {})) options.push({ name, value });
     return options;
+  }
+
+  /** Puts back what the last search's strength changed, so a weak opponent's settings never reach the next search. */
+  private strengthReset(next: readonly EngineOption[]): readonly EngineOption[] {
+    return this.strengthNames.filter((name) => !next.some((option) => option.name === name)).flatMap((name) => {
+      const value = this.config.options?.[name] ?? this.capabilitiesValue?.options.get(name)?.default;
+      return value === undefined ? [] : [{ name, value }];
+    });
   }
 
   private async search(params: AnalyzeParams, extraSetup: readonly EngineOption[] = []): Promise<readonly EngineResult[]> {
@@ -269,7 +279,8 @@ export class UciEngineInstance implements EngineInstance {
         throw new EngineError('protocol', `Engine ${this.id} cannot honor MultiPV ${params.multiPv}.`);
       }
 
-      const setup = [...extraSetup, ...(params.setup ?? [])];
+      const setup = [...this.strengthReset(extraSetup), ...extraSetup, ...(params.setup ?? [])];
+      this.strengthNames = extraSetup.map((option) => option.name);
       let applied = this.applyOptions(setup);
       if (this.capabilitiesValue?.supportsMultiPv) {
         this.transport.send(buildSetOption('MultiPV', appliedMultiPv));
