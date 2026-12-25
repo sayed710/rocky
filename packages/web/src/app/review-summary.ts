@@ -150,7 +150,7 @@ function isTurningPoint(slip: Swing, swings: readonly Swing[], outcome: 'won' | 
 /** What is still true without evaluations: the best phase, otherwise how many moves to revisit. */
 function plainStory(review: GameReviewResponse, ar: boolean): string {
   const t = (en: string, arabic: string) => (ar ? arabic : en);
-  const phases = review.players?.[review.playerColor]?.phases;
+  const phases = review.playerColor ? review.players?.[review.playerColor]?.phases : undefined;
   const [first, second] = PHASES
     .flatMap((phase) => { const value = phases?.[phase.id] ?? null; return value === null ? [] : [{ phase, value }]; })
     .sort((a, b) => b.value - a.value);
@@ -166,8 +166,43 @@ function plainStory(review: GameReviewResponse, ar: boolean): string {
     : t('No mistakes or blunders in your reviewed moves.', 'مفيش أخطاء مؤثرة في نقلاتك المراجَعة.');
 }
 
+/** The same, about two engines: nobody reading it won or lost, so each side goes by its colour. */
+function engineSummary(review: GameReviewResponse, ar: boolean): string {
+  const t = (en: string, arabic: string) => (ar ? arabic : en);
+  const side = (which: Side) => (which === 'white' ? t('White', 'الأبيض') : t('Black', 'الأسود'));
+  const drew = review.result === '1/2-1/2';
+  const winner: Side = review.result === '0-1' ? 'black' : 'white';
+  const ending = ENDINGS[review.termination];
+  const how = ending ? ` ${t(...ending)}` : '';
+  const outcome = drew ? t(`The game was drawn${how}.`, `المباراة خلصت تعادل${how}.`) : t(`${side(winner)} won${how}.`, `${side(winner)} كسب${how}.`);
+
+  const swings = swingsOf({ ...review, playerColor: winner });
+  if (review.isPartial || !swings.length || swings.length !== review.moves.length) return outcome;
+  const costliest = swings.reduce((a, b) => (b.drop > a.drop ? b : a));
+  const mover = side(moverOf(costliest.move)), name = moveName(costliest.move);
+  const from = percent(costliest.move.winBefore!), to = percent(costliest.move.winAfter!);
+  if (costliest.drop >= SWING) {
+    return `${outcome} ${!drew && isTurningPoint(costliest, swings, 'won')
+      ? t(`It turned on ${name}, when ${mover}’s winning chances fell from ${from} to ${to}.`,
+        `المباراة اتحسمت عند ${name}: فرصة ${mover} في الفوز نزلت من ${from} لـ ${to}.`)
+      : t(`The costliest move was ${name}: ${mover}’s winning chances fell from ${from} to ${to}.`,
+        `أغلى نقلة كانت ${name}: فرصة ${mover} في الفوز نزلت من ${from} لـ ${to}.`)}`;
+  }
+  return drew ? outcome
+    : `${outcome} ${t('No single move decided it: the advantage built up step by step.', 'مفيش نقلة واحدة حسمتها: الأفضلية اتبنت خطوة بخطوة.')}`;
+}
+const ENDINGS: Readonly<Record<string, readonly [string, string] | undefined>> = Object.assign(Object.create(null), {
+  checkmate: ['by checkmate', 'بكش مات'],
+  timeout: ['on time', 'لأن وقت الخصم خلص'],
+  stalemate: ['by stalemate', 'بالخنق'],
+  insufficient_material: ['because neither side had enough material left', 'لعدم كفاية القطع'],
+  fifty_move: ['by the fifty-move rule', 'بقاعدة الخمسين نقلة'],
+  threefold: ['by threefold repetition', 'بتكرار الوضعية ثلاث مرات'],
+});
+
 /** One or two factual sentences to the player: how the game ended, and the moment that explains it. */
 export function coachSummary(review: GameReviewResponse, ar: boolean): string {
+  if (review.playerColor === null) return engineSummary(review, ar);
   const story = evaluationStory(review, swingsOf(review), ar) || plainStory(review, ar);
   return [outcomeLine(review, ar), story].filter(Boolean).join(' ');
 }

@@ -257,6 +257,7 @@ export class LobbyController {
     variant: Variant;
     timeControl: TimeControl;
     color?: SeekColor;
+    against?: BotLevel;
   }): Promise<BotGameResult> {
     if (this.disposed) return { ok: false, message: 'Lobby is no longer active.' };
     if (this.isAuthenticated !== undefined && !this.isAuthenticated()) {
@@ -268,6 +269,7 @@ export class LobbyController {
         variant: params.variant,
         timeControl: params.timeControl,
         ...(params.color !== undefined ? { color: params.color } : {}),
+        ...(params.against !== undefined ? { against: params.against } : {}),
       };
       const game = await this.client.games.createVsBot(body);
       if (this.disposed) return { ok: false, message: 'Lobby is no longer active.' };

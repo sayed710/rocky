@@ -935,6 +935,8 @@ export interface CapabilitiesFlags {
   readonly messaging: boolean;
   readonly community: boolean;
   readonly analysis: boolean;
+  /** Leela Chess Zero, as a second opinion and an opponent (ADR-0177). */
+  readonly leela: boolean;
   /**
    * Engine-grounded move explanation (ADR-0115).
    *
@@ -1043,6 +1045,7 @@ export function capabilitiesView(
     | 'messagingRepository'
     | 'communityRepository'
     | 'analysis'
+    | 'leela'
     | 'moveExplanation'
     | 'mistakePrediction'
     | 'puzzleGeneration'
@@ -1075,6 +1078,7 @@ export function capabilitiesView(
       messaging: deps.messagingRepository !== undefined,
       community: deps.communityRepository !== undefined,
       analysis: deps.analysis !== undefined,
+      leela: deps.leela !== undefined,
       moveExplanation: deps.moveExplanation !== undefined,
       mistakePrediction: deps.mistakePrediction !== undefined,
       puzzleGeneration: puzzleVariants.length > 0,
@@ -1531,7 +1535,7 @@ export function mistakePredictionView(
 export type GameReviewView = {
   readonly gameId: string;
   readonly variant: string;
-  readonly playerColor: 'white' | 'black';
+  readonly playerColor: 'white' | 'black' | null;
   readonly result: '1-0' | '0-1' | '1/2-1/2';
   readonly termination: string;
   readonly moves: readonly {

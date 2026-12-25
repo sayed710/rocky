@@ -22,6 +22,7 @@
  * `RefreshRequest` is kept for API-client compatibility but the browser
  * flow no longer sends the token in the body (it relies on the cookie).
  */
+import type { ENGINE_BOT_USER_IDS } from '@chess-platform/game';
 
 /** Supported chess variants (matches the server's `variant` enum). */
 export const VARIANTS = [
@@ -248,6 +249,8 @@ export interface SystemCapabilities {
   readonly messaging: boolean;
   readonly community: boolean;
   readonly analysis: boolean;
+  /** Leela Chess Zero; a server without it, or older than it, reads as off. */
+  readonly leela?: boolean;
   /**
    * Engine-grounded move explanation, and engine-grounded mistake prediction (ADR-0115, ADR-0118).
    *
@@ -346,13 +349,15 @@ export interface CreateSeekRequest {
 }
 
 /** Engine bot difficulty, matching the server's bot catalogue. */
-export type BotLevel = 'novice' | 'club' | 'master';
+export type BotLevel = keyof typeof ENGINE_BOT_USER_IDS;
 
 export interface CreateBotGameRequest {
   readonly level: BotLevel;
   readonly variant: Variant;
   readonly timeControl: TimeControl;
   readonly color?: SeekColor;
+  /** Another engine in the player's place, on the side `color` names, for the player to watch. */
+  readonly against?: BotLevel;
 }
 
 /** Time control shape (mirrors the server's TimeControl schema). */
@@ -1008,7 +1013,11 @@ export interface AnalyzeRequest {
   readonly nodes?: number;
   readonly movetimeMs?: number;
   readonly multiPv?: number;
+  readonly engine?: AnalysisEngine;
 }
+
+/** The engines a player can ask. */
+export type AnalysisEngine = 'stockfish' | 'leela';
 
 // --- Puzzle Generation (M15 inc 17) ----------------------------------------
 
@@ -1311,7 +1320,8 @@ export interface GameReviewOpening {
 export type GameReviewResponse = {
   readonly gameId: string;
   readonly variant: string;
-  readonly playerColor: 'white' | 'black';
+  /** The side the reader played, or `null` for a game between two engines. */
+  readonly playerColor: 'white' | 'black' | null;
   readonly result: '1-0' | '0-1' | '1/2-1/2';
   readonly termination: string;
   readonly moves: readonly GameReviewMove[];

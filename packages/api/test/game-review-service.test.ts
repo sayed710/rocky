@@ -18,6 +18,7 @@ import type { ReviewCheckpointStore } from '../src/game-review/batches.js';
 import type { JsonSchema } from '../src/openapi/types.js';
 import { NullLogger, type Logger } from '../src/ports/logger.js';
 import { startHarness } from './helpers.js';
+import { ENGINE_BOT_USER_IDS } from '@chess-platform/game';
 
 const FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const AFTER_E4_FEN = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
@@ -569,6 +570,31 @@ test('POST /v1/games/:id/review requires a player token and presents only that p
   } finally {
     await h.close();
   }
+});
+
+test('anyone signed in may review a game between two engines, both sides of it and as nobody\'s own', async () => {
+  const engines = { white: ENGINE_BOT_USER_IDS['stockfish-8'], black: ENGINE_BOT_USER_IDS['leela-8'] };
+  const { service } = build(game(engines));
+  const h = await startHarness({}, { gameReview: service });
+  try {
+    const viewer = await h.makeUser('reviewviewer');
+    const url = `/v1/games/${game().gameId}/review`;
+    assert.equal((await h.json('POST', url)).status, 401);
+
+    const response = await h.json('POST', url, { token: viewer.token });
+    assert.equal(response.status, 200);
+    assert.equal(response.body.playerColor, null);
+    assert.deepEqual(response.body.moves.map((move: { ply: number }) => move.ply), [1, 2, 3]);
+    const { schemas } = (h.server.openapiDocument() as { components: { schemas: Record<string, JsonSchema> } }).components;
+    assert.deepEqual(schemaErrors(response.body, schemas['GameReviewResponse']!, schemas), []);
+  } finally {
+    await h.close();
+  }
+
+  // One engine is not enough: a person's game against the computer stays theirs.
+  const own = build(game({ black: engines.black })).service;
+  await assert.rejects(() => own.review({ gameId: game().gameId, userId: 'spectator', signal: new AbortController().signal }, async () => {}),
+    { code: 'not_found' });
 });
 
 test('a stored pre-#127 atomic move is never assessed and makes the review explicitly partial', async () => {

@@ -74,6 +74,11 @@ export function analysisEnabled(payload: unknown): boolean {
   return capabilityFlags(payload)?.['analysis'] === true;
 }
 
+/** Whether Leela is installed here, as a second opinion and as an opponent. */
+export function leelaEnabled(payload: unknown): boolean {
+  return capabilityFlags(payload)?.['leela'] === true;
+}
+
 /**
  * Whether this deployment serves keyword search at all.
  *

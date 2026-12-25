@@ -597,6 +597,7 @@ async function main(): Promise<void> {
   }
 
   // --- Engine Bot Mover (M14 inc 13, ADR-0080) ---
+  let leelaEngine: ReturnType<typeof import('@chess-platform/api')['createLeelaEngine']>;
   let engineBotMover: import('./engine-bot.js').EngineBotMover | undefined;
   let botAccountByUserId: typeof import('@chess-platform/api').botAccountByUserId | undefined;
   if (process.env['ENGINE_BOT'] === '1') {
@@ -607,6 +608,7 @@ async function main(): Promise<void> {
       const api = await import('@chess-platform/api');
       botAccountByUserId = api.botAccountByUserId;
       const { EngineBotMover } = await import('./engine-bot.js');
+      leelaEngine = api.createLeelaEngine();
       const movesCounter = metrics.counter('gateway_bot_moves_total');
       const failuresCounter = metrics.counter('gateway_bot_move_failures_total');
       const moveSecondsHistogram = metrics.histogram('gateway_bot_move_seconds', [0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5]);
@@ -616,6 +618,7 @@ async function main(): Promise<void> {
         router: commandRouter,
         pubsub,
         provider: engine,
+        leela: leelaEngine,
         ownership: botMoveOwnership,
         nonOwnerRecheckMs: ownershipLeaseTtlSec * 1000,
         logger,
@@ -947,7 +950,7 @@ async function main(): Promise<void> {
     const ratingsStopped = ratingsApplier?.stop();
     // Start engine (subprocess) shutdown now so it runs concurrently with the
     // socket drain, but await it below before process.exit so cleanup can't be cut short.
-    const engineShutdown = sharedEngineProvider?.shutdown().catch((err: unknown) =>
+    const engineShutdown = Promise.all([sharedEngineProvider?.shutdown(), leelaEngine?.shutdown()]).catch((err: unknown) =>
       logger.error('Engine shutdown failed', { err: err instanceof Error ? (err.stack ?? err.message) : String(err) }),
     );
     logger.info('Shutdown signal received — closing');

@@ -9,7 +9,8 @@ import { EngineVersionError } from './errors.js';
 
 /** Pull a version-like token (e.g. `16.1`, `14`, `240` for a dev build) out of `id name`. */
 export function extractVersion(engineName: string): string {
-  const match = /(\d+(?:\.\d+){0,3}[a-z]?)/i.exec(engineName);
+  // A digit inside a word is part of the name: `Lc0 v0.32.1` is version 0.32.1, not 0.
+  const match = /(?<![a-z\d.])v?(\d+(?:\.\d+){0,3}[a-z]?)/i.exec(engineName);
   return match ? match[1] : 'unknown';
 }
 

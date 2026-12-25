@@ -31,7 +31,7 @@ import { EMAIL_ADDRESS_PATTERN } from './email/address.js';
 import type { Repositories } from './deps';
 import { Game, GameError, classifySpeed, isHumanGamePlayers } from '@chess-platform/game';
 import { parseRole, parseSeekColor, parseSpeed, parseTimeControl, parseUuid, parseVariant, parseCreatableVariant, CREATABLE_VARIANTS, HANDLE_PATTERN, UUID_PATTERN } from './domain';
-import { BOT_ACCOUNTS, botAccountByLevel } from './bot/catalogue';
+import { BOT_ACCOUNTS, botAccountByLevel, type BotAccount } from './bot/catalogue';
 import { LiveGameAssistanceGuard } from './fair-play/live-game-assistance-guard';
 import { HttpError } from './http/errors';
 import {dailySeed,edgeMate} from '@chess-platform/core';
@@ -199,6 +199,7 @@ export interface RouteDeps {
   readonly graphql: import('./graphql').GraphQLOptions | undefined;
   /** Optional engine analysis (ADR-0113). When absent, `POST /v1/analysis` responds 503. */
   readonly analysis: import('./analysis/service').AnalysisService | undefined;
+  readonly leela: import('./analysis/service').AnalysisService | undefined;
   /** Optional Move Explanation (ADR-0115). When absent, `POST /v1/ai/move-explanation` responds 503. */
   readonly moveExplanation: import('./ai/move-explanation-service').MoveExplanationService | undefined;
   /**
@@ -2164,22 +2165,37 @@ export function buildRouter(deps: RouteDeps): Router {
         400: ['Error', 'Unknown bot level'],
         409: ['Error', 'Game id conflict'],
         422: ['Error', 'Validation error'],
+        429: ['Error', 'Too many games between two engines'],
       },
     }),
     AUTHED,
     async (ctx) => {
       const identity = requireAuth(ctx);
-      const body = strictObject(ctx.body, ['level', 'variant', 'timeControl', 'color']);
-      const levelStr = reqString(body, 'level');
-      const botAcc = botAccountByLevel(levelStr);
-      if (!botAcc) {
+      const body = strictObject(ctx.body, ['level', 'variant', 'timeControl', 'color', 'against']);
+      const botNamed = (level: string): BotAccount => {
+        const account = botAccountByLevel(level);
+        if (account) return account;
         const validLevels = BOT_ACCOUNTS.map((b) => b.level).join(', ');
-        throw HttpError.badRequest(`invalid bot level: "${levelStr}". Valid levels: ${validLevels}`);
-      }
+        throw HttpError.badRequest(`invalid bot level: "${level}". Valid levels: ${validLevels}`);
+      };
+      const botAcc = botNamed(reqString(body, 'level'));
+      const against = body['against'] === undefined ? undefined : botNamed(reqString(body, 'against'));
+      // One account cannot sit on both sides: a move is matched to its side by who made it.
+      if (against === botAcc) throw HttpError.validation('an engine level cannot play itself', { against: 'must differ from level' });
+      const needsLeela = botAcc.leela || against?.leela;
+      if (needsLeela && !deps.leela) throw HttpError.unavailable('Leela is not configured');
 
       const variant = parseCreatableVariant(reqString(body, 'variant'));
+      if (needsLeela && !deps.leela?.supportsVariant(variant)) throw HttpError.validation('Leela does not play this variant', { variant: 'not played by Leela' });
       const timeControl = parseTimeControl(body['timeControl']);
       const colorPref = body['color'] !== undefined ? parseSeekColor(reqString(body, 'color')) : 'random';
+
+      if (against) {
+        await admit([
+          { key: `engine-game:user:${identity.userId}`, limit: config.rateLimit.engineGame.perUser },
+          { key: `engine-game:ip:${ctx.ip ?? 'unknown'}`, limit: config.rateLimit.engineGame.perIp },
+        ]);
+      }
 
       const gameId = ids.next();
       const startedAt = clock.now();
@@ -2200,8 +2216,9 @@ export function buildRouter(deps: RouteDeps): Router {
         humanIsWhite = checksum % 2 === 0;
       }
 
-      const whiteId = humanIsWhite ? identity.userId : botAcc.userId;
-      const blackId = humanIsWhite ? botAcc.userId : identity.userId;
+      const otherId = against?.userId ?? identity.userId;
+      const whiteId = humanIsWhite ? otherId : botAcc.userId;
+      const blackId = humanIsWhite ? botAcc.userId : otherId;
 
       // Bot games are unrated: a game against a calibrated engine must not move a human's rating
       // (no anti-abuse story for engine rating updates, and adding a flag would be speculative).
@@ -2349,10 +2366,14 @@ export function buildRouter(deps: RouteDeps): Router {
     }),
     AUTHED,
     withAssistanceGuard(async (ctx, identity) => {
-      const service = deps.analysis;
-      if (!service) throw HttpError.unavailable('analysis is not configured');
+      if (!deps.analysis && !deps.leela) throw HttpError.unavailable('analysis is not configured');
 
-      const body = strictObject(ctx.body, ['fen', 'variant', 'depth', 'nodes', 'movetimeMs', 'multiPv']);
+      const body = strictObject(ctx.body, ['fen', 'variant', 'depth', 'nodes', 'movetimeMs', 'multiPv', 'engine']);
+      const engine = body['engine'] === undefined ? 'stockfish' : reqString(body, 'engine');
+      if (engine !== 'stockfish' && engine !== 'leela') throw HttpError.validation('unknown engine', { engine: 'unknown engine' });
+      const service = engine === 'leela' ? deps.leela : deps.analysis;
+      if (!service) throw HttpError.unavailable(`${engine === 'leela' ? 'Leela' : 'analysis'} is not configured`);
+
       const fen = reqString(body, 'fen', { min: 1, max: 200, trim: true });
       const variant = parseVariant(reqString(body, 'variant'));
       const depth = optInt(body, 'depth', { min: 1, max: DEFAULT_ANALYSIS_LIMITS.maxDepth });

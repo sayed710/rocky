@@ -6,6 +6,7 @@ import type { GameReviewMove, GameReviewResponse } from '../src/api/models.js';
 import type { HttpRequest, HttpResponse } from '../src/ports/http.js';
 import { AsyncTransport, createGameDocument, makeFinishedState, makeState, sampleAnalysisResponse } from './support/analysis-fixtures.js';
 import type { FakeElement } from './support/analysis-fixtures.js';
+import { ENGINE_BOT_USER_IDS } from '@chess-platform/game';
 import { FakeSocketFactory } from './support/fake-socket.js';
 import { json } from './support/fake-transport.js';
 import { enMessages } from '../src/i18n/catalog/index.js';
@@ -89,6 +90,7 @@ interface SetupOptions {
   readonly gameDocument?: ReturnType<typeof createGameDocument>;
   readonly gameId?: string;
   readonly fen?: string;
+  readonly players?: { readonly white: string; readonly black: string };
   readonly onRefresh?: (request: HttpRequest) => HttpResponse | Promise<HttpResponse>;
 }
 
@@ -102,6 +104,7 @@ function setup(options: SetupOptions = {}) {
     gameDocument,
     gameId = 'g-test-1',
     fen = FEN,
+    players,
     onRefresh,
   } = options;
   const pendingReviews: PendingReview[] = [];
@@ -157,7 +160,7 @@ function setup(options: SetupOptions = {}) {
     t: 'joined',
     gameId,
     role,
-    state: { ...(lifecycle === 'finished' ? makeFinishedState(fen) : makeState(fen)), gameId, variant },
+    state: { ...(lifecycle === 'finished' ? makeFinishedState(fen) : makeState(fen)), gameId, variant, ...(players ? { players } : {}) },
   });
 
   return { app, elements, mounted, pendingReviews, pendingAnalysis, pendingPuzzles, sockets, socket: sockets.last, transport };
@@ -524,7 +527,7 @@ test('mounted session changes synchronously refresh Game Review controls', async
     mountedGame.mounted.onSessionChange(null);
 
     assert.equal(runButton.disabled, true);
-    assert.equal(note.textContent, 'Sign in to review your game.');
+    assert.equal(note.textContent, 'Sign in to review the game.');
 
     mountedGame.mounted.onSessionChange({ handle: 'alice', userId: 'user-1' });
 
@@ -565,7 +568,7 @@ test('sign-out removes a completed private review and restores the authoritative
     assert.equal(summary.hidden, true);
     assert.equal(summary.childElementCount, 0);
     assert.equal(mountedGame.elements.get('game-review-moves')!.childElementCount, 0);
-    assert.equal(mountedGame.elements.get('game-review-note')!.textContent, 'Sign in to review your game.');
+    assert.equal(mountedGame.elements.get('game-review-note')!.textContent, 'Sign in to review the game.');
     assert.equal(board.innerHTML, authoritativeBoard);
     assert.equal(status.textContent, authoritativeStatus);
     mountedGame.app.i18n.registerCatalog('ar', enMessages);
@@ -1735,6 +1738,22 @@ test('a spectator cannot reveal or run a completed-game review', async () => {
     assert.equal(mountedGame.elements.get('game-review-run')!.disabled, true);
     runReview(mountedGame.elements);
     assert.equal(mountedGame.pendingReviews.length, 0);
+  } finally {
+    dispose(mountedGame);
+  }
+});
+
+test('someone who watched two engines can review their game', async () => {
+  const mountedGame = setup({
+    role: 'spectator', players: { white: ENGINE_BOT_USER_IDS['stockfish-8'], black: ENGINE_BOT_USER_IDS['leela-8'] },
+  });
+  try {
+    await waitUntil(() => mountedGame.elements.get('game-review-run')!.disabled === false);
+    assert.equal(mountedGame.elements.get('game-review')!.hidden, false);
+    runReview(mountedGame.elements);
+    await waitUntil(() => mountedGame.pendingReviews.length === 1);
+    mountedGame.pendingReviews[0]!.resolve(json(200, { ...COMPLETED_REVIEW_WITH_MOVE, playerColor: null }));
+    await waitUntil(() => mountedGame.elements.get('game-review-moves')!.childElementCount === 1);
   } finally {
     dispose(mountedGame);
   }

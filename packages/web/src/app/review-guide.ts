@@ -132,7 +132,7 @@ export function mountReviewGuide(root: HTMLElement, review: GameReviewResponse, 
     next.disabled = end.disabled = index === last;
     actions.offer(move, review.variant);
     if (!move) {
-      title.textContent = t('Your game', 'مباراتك');
+      title.textContent = review.playerColor ? t('Your game', 'مباراتك') : t('The engines’ game', 'مباراة المحركين');
       heading.textContent = t('Game review', 'مراجعة المباراة');
       sentence.textContent = coachSummary(review, ar);
       graph.select(-1, t('Game overview', 'ملخص المباراة'));

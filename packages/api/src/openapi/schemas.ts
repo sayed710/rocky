@@ -8,6 +8,7 @@
 import { PLAYER_REPORT_ACTIONS, PLAYER_REPORT_DETAIL_MAX, PLAYER_REPORT_NOTE_MAX, PLAYER_REPORT_REASONS, PLAYER_REPORT_STATUSES, SPEEDS } from '@chess-platform/persistence';
 import { ROLES, SEEK_COLORS, TIME_CONTROL_KINDS, VARIANTS, CREATABLE_VARIANTS } from '../domain';
 import { DEFAULT_ANALYSIS_LIMITS } from '../analysis/limits';
+import { BOT_ACCOUNTS } from '../bot/catalogue';
 import { MAX_EXPLORED_PLIES } from '../openings/opening-exploration-service';
 import { MAX_COACH_PLIES } from '../coach/coach-service';
 import { MAX_STUDY_PARTNER_TURNS } from '../study-partner/service';
@@ -382,6 +383,7 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
           'messaging',
           'community',
           'analysis',
+          'leela',
           'moveExplanation',
           'mistakePrediction',
           'puzzleGeneration',
@@ -402,6 +404,7 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
           messaging: { type: 'boolean' },
           community: { type: 'boolean' },
           analysis: { type: 'boolean' },
+          leela: { type: 'boolean' },
           moveExplanation: { type: 'boolean' },
           mistakePrediction: { type: 'boolean' },
           puzzleGeneration: { type: 'boolean' },
@@ -664,13 +667,18 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
     type: 'object',
     required: ['level', 'variant', 'timeControl'],
     properties: {
-      level: { type: 'string', enum: ['novice', 'club', 'master'], description: 'Engine bot strength level.' },
+      level: { type: 'string', enum: BOT_ACCOUNTS.map((bot) => bot.level), description: 'Engine bot strength level. The leela levels answer 503 where Leela is not installed.' },
       variant: { type: 'string', enum: [...CREATABLE_VARIANTS] },
       timeControl: { $ref: '#/components/schemas/TimeControl' },
       color: {
         type: 'string',
         enum: [...SEEK_COLORS],
-        description: "Human player's color preference. Defaults to 'random'.",
+        description: "Human player's color preference. Defaults to 'random'. With `against`, the side of that engine.",
+      },
+      against: {
+        type: 'string',
+        enum: BOT_ACCOUNTS.map((bot) => bot.level),
+        description: 'Another engine to play in the human player\'s place, for the caller to watch. Must differ from `level`.',
       },
     },
     additionalProperties: false,
@@ -1872,6 +1880,7 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
       nodes: { type: 'integer', minimum: 1, maximum: DEFAULT_ANALYSIS_LIMITS.maxNodes },
       movetimeMs: { type: 'integer', minimum: 1, maximum: DEFAULT_ANALYSIS_LIMITS.maxTimeMs },
       multiPv: { type: 'integer', minimum: 1, maximum: DEFAULT_ANALYSIS_LIMITS.maxMultiPv },
+      engine: { type: 'string', enum: ['stockfish', 'leela'], description: "Which engine to ask. Defaults to 'stockfish'." },
     },
     additionalProperties: false,
   },
@@ -2486,7 +2495,7 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
         properties: {
           gameId: { type: 'string', format: 'uuid' },
           variant: { type: 'string', enum: [...VARIANTS] },
-          playerColor: { type: 'string', enum: ['white', 'black'] },
+          playerColor: nullable({ type: 'string', enum: ['white', 'black'], description: 'The side the reader played; null for a game between two engines.' }),
           result: { type: 'string', enum: [...RESULT_STRINGS] },
           termination: { type: 'string' },
           moves: {
@@ -2522,7 +2531,7 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
         properties: {
           gameId: { type: 'string', format: 'uuid' },
           variant: { type: 'string', enum: [...VARIANTS] },
-          playerColor: { type: 'string', enum: ['white', 'black'] },
+          playerColor: nullable({ type: 'string', enum: ['white', 'black'], description: 'The side the reader played; null for a game between two engines.' }),
           result: { type: 'string', enum: [...RESULT_STRINGS] },
           termination: { type: 'string' },
           moves: {

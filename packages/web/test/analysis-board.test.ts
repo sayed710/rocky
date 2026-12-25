@@ -118,6 +118,25 @@ test('the engine asks once per position, most important first, and again only fo
   engine.dispose();
 });
 
+test('two engines keep their own answers about one position', async () => {
+  const asked: string[] = [];
+  const { engine, waits, elapse } = queue(async (body) => {
+    asked.push(body.engine ?? 'usual');
+    return answer(body.fen, line(body.engine === 'leela' ? 'g1f3' : 'e2e4', cp(1)));
+  });
+  const usual = { fen: START, variant: 'standard' }, leela = { ...usual, engine: 'leela' as const };
+  engine.want([usual], 1);
+  await elapse();
+  engine.want([leela], 1);
+  await elapse();
+  assert.deepEqual(asked, ['usual', 'leela']);
+  assert.equal(engine.answer(usual)?.lines[0]?.moves[0], 'e2e4');
+  assert.equal(engine.answer(leela)?.lines[0]?.moves[0], 'g1f3');
+  engine.want([usual], 1);
+  assert.equal(waits.length, 0, 'going back to an engine shows what it already said');
+  engine.dispose();
+});
+
 test('a busy server is asked again later, and a refusal stops the queue', async () => {
   const errors = [{ status: 429 }, { status: 409, details: { reason: 'active_human_game' } }];
   let calls = 0;
@@ -130,6 +149,34 @@ test('a busy server is asked again later, and a refusal stops the queue', async 
   assert.equal(calls, 2);
   assert.equal(engine.state, 'active-game');
   assert.equal(waits.length, 0, 'no endless retry');
+  engine.dispose();
+});
+
+test('a search that fails after the player moved on makes way for the new question', async () => {
+  const asked: string[] = [];
+  let fail = (_error: unknown): void => {};
+  const { engine, elapse } = queue((body) => {
+    asked.push(`${body.engine ?? 'usual'} ${body.multiPv}`);
+    return asked.length % 2 === 1 ? new Promise((_, reject) => { fail = reject; }) : Promise.resolve(answer(body.fen, line('e2e4', cp(1))));
+  });
+  const usual = { fen: START, variant: 'standard' }, leela = { ...usual, engine: 'leela' as const };
+  engine.want([usual], 1);
+  await elapse();
+  engine.want([leela], 1);
+  await elapse();
+  assert.deepEqual(asked, ['usual 1'], 'one search at a time');
+  fail({ status: 503 });
+  await elapse();
+  assert.deepEqual(asked, ['usual 1', 'leela 1']);
+  assert.equal(engine.state, 'idle');
+
+  engine.want([usual], 1);
+  await elapse();
+  engine.want([usual], 3);
+  await elapse();
+  fail({ status: 503 });
+  await elapse();
+  assert.deepEqual(asked.slice(2), ['usual 1', 'usual 3'], 'more lines is a new question too');
   engine.dispose();
 });
 

@@ -116,6 +116,7 @@ function sourceValues(): SourceValues {
     messagingRepository: present(),
     communityRepository: present(),
     analysis: variantAware(),
+    leela: variantAware(),
     moveExplanation: present(),
     mistakePrediction: present(),
     puzzleGeneration: variantAware(),

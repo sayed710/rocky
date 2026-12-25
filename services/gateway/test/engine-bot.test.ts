@@ -697,3 +697,63 @@ test('EngineBotMover: joining an already-finished game on a non-owner does not k
   assert.equal(ownership.prepareCalls, 0, 'no ownership traffic for a finished game');
   mover.stop();
 });
+
+test('EngineBotMover: a Leela account is played by Leela, at its own level, within the time it has', async () => {
+  const pubsub = new InMemoryPubSub();
+  const authority = new GameAuthority(pubsub);
+  const provider = new FakeAnalysisProvider();
+  const leela = new FakeAnalysisProvider();
+  leela.responseMove = 'e2e4';
+  const logger = new CapturingLogger();
+  const bot = BOT_ACCOUNTS.find((account) => account.level === 'leela-8')!;
+  const play = async (gameId: string, withLeela: boolean): Promise<void> => {
+    const mover = new EngineBotMover({ authority, router: new LocalCommandRouter(authority), pubsub, provider, logger, ...(withLeela ? { leela } : {}) });
+    await authority.createGame({
+      gameId, variant: 'standard', rated: false, players: { white: bot.userId, black: 'human-player-9' },
+      timeControl: { kind: 'sudden_death', initialMs: 15_000, incrementMs: 0, delayMs: 0 },
+    });
+    mover.registerGame(gameId);
+    await mover.attemptMove(gameId);
+    mover.stop();
+  };
+
+  await play('00000000-0000-7000-8000-000000000091', true);
+  assert.equal(leela.playCalls.length, 1);
+  assert.deepEqual(leela.playCalls[0]!.strength, bot.strength);
+  assert.equal(leela.playCalls[0]!.limits.nodes, bot.limits!.nodes);
+  assert.equal(leela.playCalls[0]!.limits.timeMs, 500, 'a thirtieth of fifteen seconds, not the whole second of level 8');
+
+  await play('00000000-0000-7000-8000-000000000092', false);
+  assert.equal(provider.playCalls.length, 0, 'Stockfish never stands in for Leela');
+  assert.match(String(logger.warnings.at(-1)?.fields?.['err']), /LC0_PATH/);
+});
+
+test('EngineBotMover: two engines play on by themselves, slowly enough to follow and after any person waiting', async (t) => {
+  const pubsub = new InMemoryPubSub();
+  const authority = new GameAuthority(pubsub);
+  const stockfish = new FakeAnalysisProvider();
+  const leela = new FakeAnalysisProvider();
+  stockfish.responseMove = 'e2e4';
+  leela.responseMove = 'e7e5';
+  const idOf = (level: string): string => BOT_ACCOUNTS.find((account) => account.level === level)!.userId;
+  const gameId = '00000000-0000-7000-8000-000000000093';
+  await authority.createGame({
+    gameId, variant: 'standard', rated: false, players: { white: idOf('stockfish-2'), black: idOf('leela-2') },
+    // A thirtieth of six seconds: the pause shrinks with the clock, or it would lose games on time.
+    timeControl: { kind: 'sudden_death', initialMs: 6_000, incrementMs: 0, delayMs: 0 },
+  });
+  const mover = new EngineBotMover({ authority, router: new LocalCommandRouter(authority), pubsub, provider: stockfish, leela });
+  t.after(() => mover.stop());
+  const twoMoves = new Promise<void>((resolve) => {
+    pubsub.subscribe(gameChannel(gameId), () => { if (authority.getState(gameId).ply === 2) resolve(); });
+  });
+
+  const start = performance.now();
+  mover.registerGame(gameId);
+  await twoMoves;
+  const took = performance.now() - start;
+
+  assert.ok(took >= 380 && took < 1_800, `two moves took ${Math.round(took)} ms`);
+  assert.equal(stockfish.playCalls[0]!.priority, 1, 'a game for show waits behind a person');
+  assert.equal(leela.playCalls.length, 1);
+});

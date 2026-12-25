@@ -165,7 +165,7 @@ test('optional and nullable are independent axes, and the migration moved only o
  * field is added or removed, and that is the point: a migration that silently dropped nullability
  * from a field would otherwise leave every remaining field still well-formed.
  */
-test('every nullable schema in the document is well-formed, and there are 86 of them', async () => {
+test('every nullable schema in the document is well-formed, and there are 88 of them', async () => {
   const { doc, close } = await schemas();
   try {
     const nullables: { path: string; schema: JsonSchema }[] = [];
@@ -191,7 +191,7 @@ test('every nullable schema in the document is well-formed, and there are 86 of 
     // GameSummary's four player fields are null for an unnamed seat or one unrated in the game's pool.
     // GameReviewPlayer adds six measures that are null when there is too little to measure.
     assert.ok(nullables.some(({path}) => path.endsWith('.GameSummary.properties.opponentHandle')));
-    assert.equal(nullables.length, 86, `nullable field count changed: ${nullables.length}`);
+    assert.equal(nullables.length, 88, `nullable field count changed: ${nullables.length}`);
 
     for (const { path, schema } of nullables) {
       const types = schema.type as readonly string[];

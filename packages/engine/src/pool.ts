@@ -155,6 +155,7 @@ export class EnginePool {
   async warmup(): Promise<EngineCapabilities> {
     if (this.capabilitiesValue) return this.capabilitiesValue;
     if (!this.warmupPromise) {
+      if (this.updateBreaker()) throw new CircuitOpenError(`Engine "${this.plugin.id}" circuit is open.`);
       const target = Math.max(1, this.minWorkers);
       this.warmupPromise = (async () => {
         const spawns = Array.from({ length: target }, () => this.spawnWorker());
@@ -164,7 +165,12 @@ export class EnginePool {
           throw firstError ? firstError.reason : new EngineError('not_initialized', 'Pool warm-up produced no workers.');
         }
         return this.capabilitiesValue;
-      })();
+      })().finally(() => {
+        // Work that arrived meanwhile found every worker slot taken by these starts, so it is still
+        // queued; and a start that failed must not be the answer to every later request.
+        this.warmupPromise = null;
+        this.dispatch();
+      });
     }
     return this.warmupPromise;
   }

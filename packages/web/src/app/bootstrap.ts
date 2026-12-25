@@ -17,7 +17,7 @@ import { mountTraining } from './training.js';
 import { resolveBrowserStorage } from '../i18n/storage.js';
 import { createApp } from './composition.js';
 import type { App, AppDependencies } from './composition.js';
-import { applyNavCapabilities } from './capabilities-nav.js';
+import { applyNavCapabilities, leelaEnabled, loadCapabilities } from './capabilities-nav.js';
 import { resolveConfig } from './config.js';
 import { mountBoard } from './board.js';
 import type { MountedBoard } from './board.js';
@@ -593,7 +593,7 @@ export function bootstrap(
   if (analysisPageEl && route.name === 'analysis') {
     const analysis = mountAnalysisPage({
       doc, root: analysisPageEl, client: app.api, i18n: app.i18n, restored: restorePromise,
-      session: () => auth.currentSession,
+      session: () => auth.currentSession, leela: loadCapabilities(app.api).then(leelaEnabled),
     });
     gameSessionHandler = analysis.onSessionChange;
     return createBootstrapped(app, auth, theme, shellLocalization, { analysis });
@@ -630,6 +630,7 @@ export function bootstrap(
       isAuthenticated: () => auth.isAuthenticated(),
       ...(deps?.storage !== undefined ? { storage: deps.storage } : {}),
       i18n: app.i18n,
+      leela: loadCapabilities(app.api).then(leelaEnabled),
     });
     setCreateGameAuthenticated = mountedLobby.setCreateGameAuthenticated;
     setPlayBotAuthenticated = mountedLobby.setPlayBotAuthenticated;

@@ -1409,6 +1409,9 @@ a.game-row:focus-visible {
   background: var(--bg);
   color: var(--fg);
 }
+/* Eight levels in one row, in reading order from weakest to strongest. */
+.pb-levels { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); }
+.pb-levels .cg-seg { padding-inline: 0; }
 .pb-dialog::backdrop {
   background: var(--scrim);
 }

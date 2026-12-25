@@ -32,6 +32,7 @@ test('GET /v1/capabilities returns capability flags for all subsystems when pres
         messaging: true,
         community: true,
         analysis: true,
+        leela: false,
         moveExplanation: false,
         mistakePrediction: false,
         puzzleGeneration: false,

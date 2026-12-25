@@ -109,6 +109,8 @@ export interface ApiDependencies {
   readonly learningRepository?: import('@chess-platform/learning').LearningRepository;
   /** Optional engine analysis (ADR-0113). When absent, `POST /v1/analysis` responds 503. */
   readonly analysis?: AnalysisService;
+  /** Optional Leela Chess Zero (ADR-0177). When absent, asking for it by name responds 503. */
+  readonly leela?: AnalysisService;
   /**
    * Optional Move Explanation (ADR-0115). When absent, `POST /v1/ai/move-explanation` responds 503.
    *
