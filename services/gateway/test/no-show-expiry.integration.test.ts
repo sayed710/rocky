@@ -338,7 +338,7 @@ stackTest('a replica restarted while games are overdue expires them on its first
 stackTest('a tournament double forfeit is recorded by the reporter from the durable ending and never relaunched', async () => {
   await withStack(async ({ a, pool, store, clock }) => {
     const repo = new PgTournamentsRepository(pool);
-    const launcher = new DurableGameLauncher(store, { now: () => T0 }, TOURNAMENT_MS);
+    const launcher = new DurableGameLauncher(store, { now: () => T0 }, { seekMs: SEEK_MS, tournamentMs: TOURNAMENT_MS });
     const tournaments = new TournamentService(repo, launcher);
     const arenas = new ArenaService(repo, launcher, () => clock.now);
     const id = `rr-${randomUUID()}`;

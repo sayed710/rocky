@@ -9,6 +9,7 @@
  */
 
 export * from './errors';
+export * from './arena-mutation';
 export * from './ids';
 export * from './glicko2';
 export * from './event-store';

@@ -34,6 +34,8 @@
  *   result reporter (ADR-0025) in this process; requires `DATABASE_URL`.
  * - `TOURNAMENT_REPORTER_SCAN_MS` (default 30000) — how often the reporter
  *   re-scans running tournaments for games launched by other processes.
+ * - `DAILY_ARENA` (optional, "0" to disable) — the reporter's process keeps one open arena a day
+ *   (ADR-0180).
  * - `BOT_AUTO_ANALYZE`, `ANTICHEAT_AUTO_ANALYZE` — refused here. Trust analysis runs only in the
  *   dedicated trust worker (`trust-worker.ts`, ADR-0152); a gateway Deployment cannot vary env per
  *   pod, so hosting it here would analyze every game once per replica.
@@ -340,6 +342,7 @@ async function main(): Promise<void> {
   // --- Tournament Result Reporter (M9 inc 13, ADR-0025) ---
   let reporter: TournamentResultReporter | undefined;
   let arenaDeadlines: import('@chess-platform/api').ArenaDeadlineWorker | undefined;
+  let dailyArena: import('@chess-platform/api').DailyArena | undefined;
   if (process.env['TOURNAMENT_REPORTER'] === '1') {
     if (!pgPool || !eventStore) {
       logger.warn('TOURNAMENT_REPORTER requires DATABASE_URL to be set');
@@ -348,7 +351,7 @@ async function main(): Promise<void> {
       const api = await import('@chess-platform/api');
 
       const tournamentsRepo = new PgTournamentsRepository(pgPool);
-      const durableLauncher = new api.DurableGameLauncher(eventStore, systemClock, api.resolveNoShowDeadlines().tournamentMs);
+      const durableLauncher = new api.DurableGameLauncher(eventStore, systemClock, api.resolveNoShowDeadlines());
 
       // Games launched by THIS process are watched immediately; games launched
       // by API replicas are picked up by the reporter's periodic scan.
@@ -359,6 +362,10 @@ async function main(): Promise<void> {
       const arenaService = new api.ArenaService(tournamentsRepo, reportingLauncher, undefined, logger);
       arenaDeadlines = new api.ArenaDeadlineWorker(tournamentsRepo, arenaService, { logger, metrics });
       arenaDeadlines.start();
+      if (process.env['DAILY_ARENA'] !== '0') {
+        dailyArena = new api.DailyArena(arenaService, logger);
+        dailyArena.start();
+      }
 
       reporter = new api.TournamentResultReporter(pubsub, tournamentsRepo, tournamentService, arenaService, eventStore, {
         scanIntervalMs: positiveIntEnv('TOURNAMENT_REPORTER_SCAN_MS', 30_000),
@@ -936,6 +943,7 @@ async function main(): Promise<void> {
     clearInterval(heartbeat);
     reporter?.stop();
     const arenaDeadlinesStopped = arenaDeadlines?.stop();
+    const dailyArenaStopped = dailyArena?.stop();
     engineBotMover?.stop();
     // No new no-show or flag pass starts from here; an in-flight one may still be routing a command
     // through Redis and the database, so it is awaited below before either closes.
@@ -965,6 +973,7 @@ async function main(): Promise<void> {
         await adjudicationStopped;
         await resyncStopped;
         await arenaDeadlinesStopped;
+        await dailyArenaStopped;
         if (commandConsumer) commandConsumer.stop();
         if (ownershipRegistry) {
           ownershipRegistry.stopRenewal();

@@ -164,6 +164,12 @@ spec:
               value: "1"
             - name: TOURNAMENT_REPORTER_SCAN_MS
               value: {{ .Values.gateway.tournamentReporter.scanIntervalMs | quote }}
+            {{- if not (kindIs "bool" .Values.gateway.tournamentReporter.dailyArena) }}
+            {{- fail "gateway.tournamentReporter.dailyArena must be a boolean: a quoted string such as \"false\" is truthy" }}
+            {{- end }}
+            # ADR-0180: one arena a day, opened by whichever replica comes first.
+            - name: DAILY_ARENA
+              value: {{ ternary "1" "0" .Values.gateway.tournamentReporter.dailyArena | quote }}
             {{- end }}
             {{- if not (kindIs "bool" .Values.gateway.engineBot.enabled) }}
             {{- fail "gateway.engineBot.enabled must be a boolean: a quoted string such as \"false\" is truthy and would leave the bot on" }}

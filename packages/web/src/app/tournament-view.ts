@@ -2,6 +2,7 @@ import { el } from './dom.js';
 import { renderEmpty, formatTimeControl, formatClock } from './render-helpers.js';
 import { shortId } from '../api/graphql.js';
 import { applyAutoDirection, createLtrElement, renderInterpolatedText } from '../i18n/bidi.js';
+import { dateLocale } from '../i18n/metadata.js';
 import { getVariantLabel } from './variant-labels.js';
 import type { I18n } from '../i18n/manager.js';
 import type {
@@ -22,6 +23,15 @@ export function formatFormat(format: TournamentFormat, i18n: I18n): string {
     case 'arena':
       return i18n.t('tournaments.format.arena');
   }
+}
+
+/** The site opens the daily arena itself, so it also names it in the reader's language. */
+export function tournamentName(name: string, i18n: I18n): string {
+  const day = /^Daily Arena (\d{4}-\d\d-\d\d)$/.exec(name)?.[1];
+  if (!day) return name;
+  return i18n.t('tournaments.dailyArena', {
+    day: new Date(day).toLocaleDateString(dateLocale(i18n.locale), { day: 'numeric', month: 'long', timeZone: 'UTC' }),
+  });
 }
 
 export function formatState(state: TournamentState, i18n: I18n): string {
@@ -65,7 +75,7 @@ export function renderTournamentList(
       doc,
       'a',
       { href: `/tournaments/${encodeURIComponent(item.id)}`, class: 'row-link' },
-      item.name,
+      tournamentName(item.name, i18n),
     );
     applyAutoDirection(link);
 
@@ -97,6 +107,8 @@ export function renderTournamentDetail(
 ): void {
   const doc = container.ownerDocument;
   container.innerHTML = '';
+  const heading = doc.getElementById('tournament-name');
+  if (heading) heading.textContent = tournamentName(detail.name, i18n);
 
   const formatRow = el(
     doc,
@@ -144,12 +156,16 @@ export function renderTournamentDetail(
   container.append(formatRow, stateRow, variantRow, tcRow, playersRow);
 
   if (detail.format === 'arena') {
-    const durationText = i18n.t('tournaments.durationMin', { min: Math.round(detail.durationMs / 60000) });
+    const running = detail.state === 'running' && detail.startedAtMs !== undefined;
+    const durationText = running
+      ? new Date(detail.startedAtMs! + detail.durationMs)
+        .toLocaleString(dateLocale(i18n.locale), { weekday: 'long', hour: '2-digit', minute: '2-digit' })
+      : i18n.t('tournaments.durationMin', { min: Math.round(detail.durationMs / 60000) });
     const durationRow = el(
       doc,
       'div',
       { class: 'panel-row' },
-      el(doc, 'strong', {}, i18n.t('tournaments.details.duration')),
+      el(doc, 'strong', {}, i18n.t(running ? 'tournaments.details.ends' : 'tournaments.details.duration')),
       el(doc, 'span', {}, durationText),
     );
     container.appendChild(durationRow);

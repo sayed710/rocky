@@ -173,7 +173,7 @@ export class TournamentResultReporter {
     const isArena = isArenaSnapshot(stored.snapshot);
     const mapped = tournamentOutcome(ending);
     if (isArena) {
-      await this.arenaService.recordCommittedOutcome(tournamentId, gameId, mapped);
+      await this.arenaService.recordCommittedOutcome(tournamentId, gameId, mapped, ending.termination === 'no_show');
     } else {
       await this.tournamentService.recordCommittedOutcome(tournamentId, gameId, mapped);
     }

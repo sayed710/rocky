@@ -425,7 +425,7 @@ check "Engine bot: the chart configures no engine of its own (no STOCKFISH_PATH 
 # a change to anything else. Disabling the bot removes exactly ENGINE_BOT. The
 # trust analyzers never appear here: they run in the trust-worker Deployment.
 GW_ENV_BASE="POSTGRES_PASSWORD DATABASE_URL ACCESS_TOKEN_SECRET ACCESS_TOKEN_TTL_SEC PORT HOST HEALTH_PORT NODE_ENV REDIS_URL NODE_ID CMD_FORWARD_TIMEOUT_MS OWNERSHIP_LEASE_TTL_SEC OWNERSHIP_RENEWAL_INTERVAL_SEC TRUST_PROXY"
-GW_REPORTER="TOURNAMENT_REPORTER TOURNAMENT_REPORTER_SCAN_MS"
+GW_REPORTER="TOURNAMENT_REPORTER TOURNAMENT_REPORTER_SCAN_MS DAILY_ARENA"
 check "Gateway env contract: default render is the base contract plus the reporter and ENGINE_BOT" "$([ "$(gateway_env_names "$TMPDIR/default.yaml")" = "$GW_ENV_BASE $GW_REPORTER ENGINE_BOT" ] && echo 0 || echo 1)"
 check "Gateway env contract: engine bot disabled removes exactly ENGINE_BOT" "$([ "$(gateway_env_names "$TMPDIR/engine-bot-off.yaml")" = "$GW_ENV_BASE $GW_REPORTER" ] && echo 0 || echo 1)"
 
@@ -433,7 +433,9 @@ check "Gateway env contract: engine bot disabled removes exactly ENGINE_BOT" "$(
 # records their results by default, on every gateway replica (deterministic
 # launch ids + version CAS make duplicates harmless). Off only when asked.
 check "Tournament reporter: TOURNAMENT_REPORTER=1 and a 30000 ms scan on the gateway by default" "$([ "$(gateway_env_value "$TMPDIR/default.yaml" TOURNAMENT_REPORTER)" = "1" ] && [ "$(gateway_env_value "$TMPDIR/default.yaml" TOURNAMENT_REPORTER_SCAN_MS)" = "30000" ] && echo 0 || echo 1)"
-check "Tournament reporter: the explicit kill switch removes exactly its two variables" "$([ "$(gateway_env_names "$TMPDIR/reporter-off.yaml")" = "$GW_ENV_BASE ENGINE_BOT" ] && echo 0 || echo 1)"
+check "Tournament reporter: the explicit kill switch removes exactly its variables" "$([ "$(gateway_env_names "$TMPDIR/reporter-off.yaml")" = "$GW_ENV_BASE ENGINE_BOT" ] && echo 0 || echo 1)"
+helm template "$CHART_DIR" "${HELM_SECRETS[@]}"   --set gateway.tournamentReporter.dailyArena=false > "$TMPDIR/daily-arena-off.yaml" 2>/dev/null
+check "Daily arena: DAILY_ARENA=1 by default and 0 when switched off" "$([ "$(gateway_env_value "$TMPDIR/default.yaml" DAILY_ARENA)" = "1" ] && [ "$(gateway_env_value "$TMPDIR/daily-arena-off.yaml" DAILY_ARENA)" = "0" ] && echo 0 || echo 1)"
 check "Tournament reporter: a string boolean is refused" "$(helm template "$CHART_DIR" "${HELM_SECRETS[@]}" --set-string gateway.tournamentReporter.enabled=false >/dev/null 2>&1 && echo 1 || echo 0)"
 
 # --- Trust worker (ADR-0152) ------------------------------------------------

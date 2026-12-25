@@ -287,7 +287,7 @@ stackTest('a bot game flags like any other once its first move is played; the en
 stackTest('a tournament timeout is recorded once by the reporter from the durable ending', async () => {
   await withStack(async (s) => {
     const repo = new PgTournamentsRepository(s.pool);
-    const launcher = new DurableGameLauncher(s.store, { now: () => T0 }, 300_000);
+    const launcher = new DurableGameLauncher(s.store, { now: () => T0 }, { seekMs: 30_000, tournamentMs: 300_000 });
     const tournaments = new TournamentService(repo, launcher);
     const arenas = new ArenaService(repo, launcher, () => s.clock.now);
     const id = `rr-${randomUUID()}`;

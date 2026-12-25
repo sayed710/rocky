@@ -107,6 +107,8 @@ services:
       # and arena results from committed endings, and advances rounds. On by
       # default here and in Helm (ADR-0152); set 0 only to turn it off on purpose.
       TOURNAMENT_REPORTER: ${TOURNAMENT_REPORTER:-1}
+      # The reporter also keeps one open arena a day (ADR-0180); 0 turns that off.
+      DAILY_ARENA: ${DAILY_ARENA:-1}
       # "Play vs Computer" (M14 inc 13, ADR-0080). The gateway builds an EngineBotMover only when
       # this is "1" and STOCKFISH_PATH points at a real binary — the image installs Stockfish and
       # sets that path. Without this the lobby offers the mode and the opponent never moves.

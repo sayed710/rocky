@@ -131,6 +131,7 @@ import {
 import { DEFAULT_ANALYSIS_LIMITS } from './analysis/limits';
 import { TournamentService } from './tournament/service';
 import { ArenaService } from './tournament/arena.service';
+import { DAILY_ARENA_NAME } from './tournament/daily-arena';
 import { summaryView, tournamentView, roundView, standingView, arenaTournamentView, arenaStandingView } from './tournament/presenters';
 import { createLiveTournamentHandler } from './tournament/live';
 import { buildOpenApiDocument } from './openapi/spec';
@@ -3049,6 +3050,9 @@ export function buildRouter(deps: RouteDeps): Router {
       const format = oneOf(reqString(body, 'format'), ['round_robin', 'swiss', 'arena'], 'format');
       const variant = parseCreatableVariant(reqString(body, 'variant'));
       const timeControl = parseTimeControl(body['timeControl']);
+      if (DAILY_ARENA_NAME.test(reqString(body, 'name'))) {
+        throw HttpError.validation('That name is kept for the arena the site opens every day', { name: 'choose another name' });
+      }
       if (timeControl.kind === 'daily' && (format==='arena'||variant!=='standard')) {
         throw HttpError.validation('Daily tournaments require standard Swiss or round robin');
       }

@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { renderStandings } from '../src/app/tournament-view.js';
+import { renderStandings, tournamentName } from '../src/app/tournament-view.js';
 import { FakeElement, createFakeDoc } from './support/localization-dom.js';
 import { createI18nManager } from '../src/i18n/index.js';
 import { shortId } from '../src/api/graphql.js';
@@ -342,5 +342,15 @@ describe('renderStandings', () => {
     const unresolvedBdiAr = secondRowAr.querySelector('bdi');
     assert.ok(unresolvedBdiAr);
     assert.equal(unresolvedBdiAr.textContent, shortId('player-unresolved-87654321'));
+  });
+});
+
+describe('tournamentName', () => {
+  it('names the daily arena in the language shown and leaves other names alone', () => {
+    const i18n = createI18nManager();
+    assert.equal(tournamentName('Daily Arena 2026-12-26', i18n), 'Daily arena · December 26');
+    assert.equal(tournamentName('Daily Arena of Cairo', i18n), 'Daily Arena of Cairo');
+    i18n.setLocale('ar');
+    assert.equal(tournamentName('Daily Arena 2026-12-26', i18n), 'الأرينا اليومية · 26 ديسمبر');
   });
 });
