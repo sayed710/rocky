@@ -137,7 +137,7 @@ export function openPositionEditor(doc: Document, ar: boolean, from: Position, f
 
   const side = el(doc, 'select', {}, el(doc, 'option', { value: 'w' }, t('White to move', 'الدور على الأبيض')),
     el(doc, 'option', { value: 'b' }, t('Black to move', 'الدور على الأسود')));
-  side.setAttribute('aria-label', t('Side to move', 'الدور على'));
+  side.setAttribute('aria-label', t('Side to move', 'الطرف الذي عليه الدور'));
   side.addEventListener('change', () => { turn = side.value; render(); });
   const boxes = new Map(CASTLES.map(([right]) => {
     const box = el(doc, 'input', { type: 'checkbox' });
