@@ -2318,7 +2318,7 @@ export function buildRouter(deps: RouteDeps): Router {
     try {
       await repos.mistakes.add(mistakeCards(review, player, () => ids.next(), new Date(clock.now())));
     } catch (error) {
-      ctx.logger.warn('the mistakes of a review were not kept', { gameId: review.gameId, error: error instanceof Error ? error.message : String(error) });
+      ctx.logger.error('the mistakes of a review were not kept', { gameId: review.gameId, userId: player.userId, err: error instanceof Error ? error.stack ?? error.message : String(error) });
     }
   }
 
@@ -2328,11 +2328,14 @@ export function buildRouter(deps: RouteDeps): Router {
       summary: "The mistakes from the caller's own reviewed games that are due for practice",
       tags: ['users'],
       security: 'bearer',
-      responses: { 200: ['MistakeSet', 'Up to 20 cards to ask now, and the totals'], 401: ['Error', 'Authentication required'] },
+      responses: {
+        200: ['MistakeSet', 'Up to 20 cards to ask now, and the totals'],
+        401: ['Error', 'Authentication required'],
+        409: ['Error', 'Unavailable during an active human game: the cards hold engine moves'],
+      },
     }),
     PLAYER,
-    async (ctx) => {
-      const { userId } = requireAuth(ctx);
+    withAssistanceGuard(async (_ctx, { userId }) => {
       const now = new Date(clock.now());
       const [cards, totals] = await Promise.all([repos.mistakes.due(userId, now, MISTAKES_AT_ONCE), repos.mistakes.totals(userId, now)]);
       return json(200, {
@@ -2340,7 +2343,7 @@ export function buildRouter(deps: RouteDeps): Router {
           ({ id, fen, played, accepted, line, grade, ply, box, gameId: outside ? null : gameId })),
         ...totals, nextAt: totals.nextAt?.toISOString() ?? null,
       }, { 'Cache-Control': 'private, no-store' });
-    },
+    }),
   );
 
   router.post(
