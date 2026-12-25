@@ -57,6 +57,9 @@ export function bindHeaderMenus(navigate: (path: string) => void) {
     menu?.setAttribute('aria-expanded', String(open));
   };
   if (menu) menu.onclick = () => unfold(menu.getAttribute('aria-expanded') !== 'true');
+  // Any link in the header, the mark included, and a search lead to another page.
+  header?.addEventListener('click', e => { if ((e.target as Element).closest('a')) unfold(false); });
+  header?.addEventListener('submit', () => unfold(false));
   let current: HTMLElement | undefined;
   let timer: number | undefined;
   const arabic = () => document.documentElement.lang === 'ar';
@@ -163,7 +166,7 @@ export function bindHeaderMenus(navigate: (path: string) => void) {
       else open();
       hovering=false;
     };
-    link.addEventListener('click',() => { close(); unfold(false); });
+    link.addEventListener('click',close);
     group.onkeydown = e => {
       if (e.key==='Escape' && current===group) { e.preventDefault();close();toggle.focus();return; }
       if (e.key!=='ArrowDown' && e.key!=='ArrowUp') return;

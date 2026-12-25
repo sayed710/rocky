@@ -50,5 +50,10 @@ test.describe('touch shortcuts',()=>{
     await expect(page).toHaveURL(/\/courses$/);
     await expect(page.locator('#main-nav')).toBeHidden();
     await expect(page.locator('#nav-menu')).toHaveAttribute('aria-expanded','false');
+    await page.tap('#nav-menu');
+    await expect(page.locator('#main-nav')).toBeVisible();
+    await page.tap('.topbar .brand');
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.locator('#main-nav')).toBeHidden();
   });
 });
