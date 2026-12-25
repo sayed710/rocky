@@ -1474,9 +1474,13 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   // are read from one authoritative snapshot, so whichever of onColor / onActionState reports first
   // cannot open a window between them; and an ended game never goes live again.
   let boardFinished = false;
+  const tournamentLink = doc.getElementById('game-tournament');
+  const tournament = new URLSearchParams(doc.defaultView?.location?.search ?? '').get('tournament');
+  if (tournament) tournamentLink?.setAttribute('href', `/tournaments/${encodeURIComponent(tournament)}`);
   const syncBoardOwnership = (): void => {
     const { myColor, status, recovering, adjudication } = gameSync.getState();
     if (status?.over === true) boardFinished = true;
+    if (tournamentLink) tournamentLink.hidden = !boardFinished || !tournament;
     const owner = retry?.color ?? (boardFinished || myColor === null ? null : myColor === 'w' ? 'white' : 'black');
     board.setPlayerColor(owner);
     // A past position on the board takes no moves: they would be played in the live one.

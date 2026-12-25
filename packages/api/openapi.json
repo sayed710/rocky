@@ -16167,6 +16167,13 @@
               "format": "uuid"
             }
           },
+          "withdrawn": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           "roundsGenerated": {
             "type": "integer"
           },
@@ -16237,6 +16244,13 @@
             ]
           },
           "participants": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "withdrawn": {
             "type": "array",
             "items": {
               "type": "string",

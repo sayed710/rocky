@@ -560,7 +560,7 @@ a.button.primary:active {
    thing in the product. It gets the lobby's centred column at a form measure, and its controls join
    the treatments that already exist rather than growing their own. */
 .auth {
-  max-width: 480px;
+  max-width: min(480px, 100% - 32px);
   margin: clamp(24px, 8vh, 72px) auto;
   padding: clamp(20px, 4vw, 28px);
   border: 1px solid var(--panel-strong);
@@ -703,6 +703,9 @@ a.button.primary:active {
 .conversation,
 .teams,
 .team,
+.studies,
+.study,
+.study-chapter,
 .forum,
 .thread,
 .courses,
@@ -879,7 +882,7 @@ a.button.primary:active {
 .seek-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 8px;
   margin-bottom: 12px;
 }
 .seek-row {
@@ -964,7 +967,7 @@ a.button.primary:active {
 .ratings {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 8px;
 }
 .profile-games-filter {
   display: flex;
@@ -986,8 +989,10 @@ a.button.primary:active {
 .panel-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 8px;
 }
+/* A note about a list stands clear of its first row. */
+.social-note + .panel-list { margin-top: 12px; }
 
 /* The one row treatment for every list in the app (ratings, games, followers,
    requests, friends, blocks). DESIGN.md keeps these identical on purpose — a
@@ -1024,6 +1029,10 @@ a.game-row:focus-visible {
   gap: 8px;
   min-height: 32px;
 }
+/* A player's standing or a live game keeps its name whole and drops the details below it. */
+#tournament-standings .panel-row,
+#tournament-live .panel-row { flex-wrap: wrap; }
+.panel-row bdi[dir='ltr'] { white-space: nowrap; }
 .panel-row-actions {
   display: flex;
   gap: 8px;
@@ -1201,7 +1210,9 @@ a.game-row:focus-visible {
   border: 0;
   min-width: 0;
 }
+/* A legend is no flex item, so the gap above never reaches it. */
 .cg-field legend {
+  margin-bottom: 8px;
   padding: 0;
   font-size: 0.75rem;
   color: var(--muted);
@@ -1257,7 +1268,7 @@ a.game-row:focus-visible {
 .cg-seg-glyph { font-size: 1rem; line-height: 1; }
 
 .cg-presets,
-.cg-segmented { display: flex; flex-wrap: wrap; gap: 6px; }
+.cg-segmented { display: flex; flex-wrap: wrap; gap: 8px; }
 .create-game .cg-presets {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1265,7 +1276,7 @@ a.game-row:focus-visible {
 .create-game .cg-variants {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
+  gap: 8px;
 }
 .create-game .cg-segmented {
   display: grid;
@@ -1275,7 +1286,7 @@ a.game-row:focus-visible {
 .create-game .cg-colors {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
+  gap: 8px;
   max-width: 20rem;
 }
 .create-game .cg-chip,
@@ -1727,15 +1738,20 @@ a.game-row:focus-visible {
   padding: 16px;
 }
 .tournaments h3,
-.tournament h3 {
+.tournament h3,
+.course h3,
+.study h3 {
   margin: 16px 0 8px;
   font-size: 1rem;
   font-weight: 600;
 }
+.tournaments-controls { margin-bottom: 16px; }
+#tournaments-status { margin-inline-start: auto; }
+@media (max-width: 540px) { #tournaments-status { margin-inline-start: 0; } }
 .tournament-meta {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 8px;
   margin-bottom: 16px;
 }
 .row-link {
@@ -1838,13 +1854,21 @@ a.game-row:focus-visible {
 
 /* --- Teams (M14 inc 20) --- */
 .teams,
-.team {
+.team,
+.studies,
+.study {
   max-width: 600px;
   margin: 0 auto;
   padding: 16px;
 }
 .teams h2,
-.team h2 {
+.team h2,
+.studies h2,
+.study h2,
+.study-chapter h2,
+.tournaments h2,
+.tournament h2,
+.leaderboard h2 {
   margin: 0 0 16px;
   font-size: 1.25rem;
   font-weight: 700;
@@ -1887,6 +1911,7 @@ a.game-row:focus-visible {
   gap: 8px;
   margin: 12px 0;
 }
+.team-actions:empty { display: none; }
 
 /* The description and the action note are both conditional. Collapsing them when empty keeps the
    block from reserving a gap for text that is not there. */
@@ -1928,6 +1953,9 @@ a.game-row:focus-visible {
   flex-shrink: 0;
   white-space: nowrap;
 }
+/* What earns an achievement is read in full: it wraps under the title when a phone is too narrow. */
+.panel-row:has(> .achievement-standing) .row-main { flex-wrap: wrap; row-gap: 0; }
+.panel-row:has(> .achievement-standing) .row-main .count { white-space: normal; }
 
 /* --- Learning & Courses (M14 inc 23) --- */
 .courses,
@@ -2011,6 +2039,11 @@ a.game-row:focus-visible {
 }
 
 /* --- Studies & Notation Pane (M14 inc 24) --- */
+.study-chapter {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 16px;
+}
 .study-search {
   display: flex;
   gap: 8px;
@@ -2021,14 +2054,19 @@ a.game-row:focus-visible {
 }
 .study-chapter-header {
   display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
+  gap: 8px;
   margin-bottom: 16px;
 }
 .study-chapter-header h2 {
   margin: 0;
+  margin-inline-end: auto;
 }
+@media (max-width: 540px) {
+  .study-chapter-header h2 { flex-basis: 100%; }
+}
+.study-chapter-header p { margin: 0; }
 .study-chapter-layout {
   display: grid;
   gap: 16px;
@@ -2047,8 +2085,16 @@ a.game-row:focus-visible {
 .chapter-sidebar {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
+.chapter-sidebar h3 { margin: 0; }
+.chapter-sidebar .notation-tree + h3 { margin-top: 12px; }
+/* A name keeps its own reading order but lines up with the page around it. */
+#app-main h2[dir='auto'],
+.player-card p[dir='auto'],
+#team-description,
+#study-description,
+#course-description { text-align: -webkit-match-parent; text-align: match-parent; }
 .notation-tree {
   line-height: 1.6;
   font-size: 0.875rem;

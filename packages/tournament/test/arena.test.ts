@@ -156,6 +156,34 @@ describe('ArenaTournament', () => {
     assert.ok(p[0].white === 'C' || p[0].black === 'C');
   });
 
+  test('withdraw: whoever left a running arena can come back with their points', () => {
+    const t = new ArenaTournament(config);
+    t.register('A');
+    t.register('B');
+    t.start(0);
+    const [first] = t.pairAvailable(0);
+    t.recordResult(first.pairingId, first.white === 'A' ? 'white_win' : 'black_win', 1);
+    t.withdraw('A');
+    assert.deepStrictEqual(t.toSnapshot().withdrawn, ['A']);
+    assert.strictEqual(t.pairAvailable(2).length, 0);
+
+    t.register('A');
+
+    assert.deepStrictEqual(t.toSnapshot().withdrawn, []);
+    assert.strictEqual(t.standings().find((s) => s.playerId === 'A')!.points, 2);
+    assert.strictEqual(t.pairAvailable(3).length, 1);
+  });
+
+  test('withdraw: before the start it leaves no trace', () => {
+    const t = new ArenaTournament(config);
+    t.register('A');
+    t.register('B');
+    t.withdraw('A');
+    const snapshot = t.toSnapshot();
+    assert.deepStrictEqual([snapshot.participants, snapshot.withdrawn], [['B'], []]);
+    assert.doesNotThrow(() => ArenaTournament.restore(snapshot));
+  });
+
   test('time constraints: expires and settles properly', () => {
     const t = new ArenaTournament(config); // 1 hour duration
     t.register('A');

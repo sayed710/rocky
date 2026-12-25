@@ -13,6 +13,7 @@ import {
   formatNags,
   type TreeBranchNode,
 } from './studies-helpers.js';
+import { shortId } from '../api/graphql.js';
 import { isSavedAnalysis } from './saved-analysis.js';
 import { applyAutoDirection, applyLtrIsolation } from '../i18n/bidi.js';
 import type { I18nManager } from '../i18n/manager.js';
@@ -56,7 +57,7 @@ export function renderStudyList(
       const desc = document.createElement('span');
       desc.className = 'count';
       applyAutoDirection(desc);
-      desc.textContent = ` \u2014 ${study.description}`;
+      desc.textContent = study.description;
       main.appendChild(desc);
     }
 
@@ -153,8 +154,14 @@ export function renderStudyDetail(
 
         const main = document.createElement('div');
         main.className = 'row-main';
-        main.textContent = col.playerId;
-        applyLtrIsolation(main);
+        const name = document.createElement(col.handle ? 'a' : 'span');
+        name.textContent = col.handle ?? shortId(col.playerId);
+        if (col.handle) {
+          name.setAttribute('href', `/profile/${encodeURIComponent(col.handle)}`);
+          name.setAttribute('data-route', 'profile');
+        }
+        applyLtrIsolation(name);
+        main.appendChild(name);
 
         const role = document.createElement('span');
         role.className = 'count';
@@ -292,6 +299,7 @@ export function renderChapterDetail(
 
     const container = document.createElement('div');
     container.className = 'notation-content';
+    container.dir = 'ltr'; // Moves read left to right in every language.
 
     renderBranchNodes(
       container,
@@ -323,12 +331,11 @@ function renderBranchNodes(
   onSelect: (node: TreeNodeView) => void,
   i18n: I18nManager,
 ): void {
-  if (branchNodes.length === 0) return;
-
   let currentContext = { ...initialContext };
 
-  for (let i = 0; i < branchNodes.length; i++) {
-    const item = branchNodes[i]!;
+  // The first move continues the line; the others replace it, so they follow it as side lines.
+  const [item, ...alternatives] = branchNodes;
+  if (item) {
     const node = item.node;
 
     const prefix = formatMovePrefix(item.turn, item.fullmove, currentContext);
@@ -378,8 +385,8 @@ function renderBranchNodes(
     }
 
     // Render variations as indented blocks
-    if (item.variations.length > 0) {
-      for (const varBranch of item.variations) {
+    if (alternatives.length > 0) {
+      for (const varBranch of alternatives) {
         const varBlock = document.createElement('div');
         varBlock.className = 'notation-variation';
 
@@ -400,7 +407,7 @@ function renderBranchNodes(
     if (item.mainline) {
       renderBranchNodes(
         parentContainer,
-        [item.mainline],
+        [item.mainline, ...item.variations],
         currentContext,
         onSelect,
         i18n,

@@ -26,6 +26,10 @@ test('parseRoute: /profile/{handle} → profile with handle', () => {
   if (r.name === 'profile') assert.equal(r.handle, 'alice');
 });
 
+test('parseRoute: a game address made with encodeURIComponent is read back whole', () => {
+  assert.deepEqual(parseRoute(`/game/${encodeURIComponent('t:1:m:a:2')}`), { name: 'game', gameId: 't:1:m:a:2' });
+});
+
 test('parseRoute: /profile/{handle} decodes handle segment exactly once with malformed fallback', () => {
   assert.deepEqual(parseRoute('/profile/alice'), { name: 'profile', handle: 'alice' });
   assert.deepEqual(parseRoute('/profile/%D8%B9%D9%84%D9%8A'), { name: 'profile', handle: 'علي' });

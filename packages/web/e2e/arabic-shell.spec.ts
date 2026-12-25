@@ -154,7 +154,7 @@ test('mixed Arabic prose isolates SAN, UCI, FEN, handle, rating and hostile text
   expect(evidence.tournament.standingsText).toContain('فوز:');
   expect(evidence.study.visibility).toContain('غير مدرجة');
   expect(evidence.study.roles).toEqual(['المالك', 'مساهم', 'مشاهد']);
-  expect(evidence.study.ids).toEqual(Array.from({ length: 3 }, () => ({ text: 'b013f563-d849-4d23-91d1-e9c4557d334f', dir: 'ltr' })));
+  expect(evidence.study.ids).toEqual(Array.from({ length: 3 }, () => ({ text: 'b013f563…', dir: 'ltr' })));
   expect(evidence.ai.ltrTokens).toEqual(expect.arrayContaining(['e2e4', 'd2d4', '-0.20', '+0.35']));
   expect(evidence.ai.text).toContain('صعب');
   expect(evidence.ai.text).toContain('متقدم');

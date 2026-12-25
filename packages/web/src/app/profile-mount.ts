@@ -10,6 +10,7 @@ import { AchievementsController } from './achievements-controller.js';
 import { renderAchievements } from './achievements-view.js';
 import { summaryLabel } from './achievements-helpers.js';
 import { PasskeysController } from './passkeys-controller.js';
+import { openReport } from './page-actions.js';
 import { renderPasskeys } from './passkeys-view.js';
 import { SessionsController } from './sessions-controller.js';
 import { activeSessions, renderSessions } from './sessions-view.js';
@@ -40,7 +41,8 @@ function renderSocialActions(
   social: SocialController,
   busy: boolean,
   i18n: I18nManager,
-  onOpenMessage?: () => void,
+  onOpenMessage: (() => void) | undefined,
+  onReport: () => void,
 ): void {
   container.innerHTML = '';
   if (relationship === null) return;
@@ -106,6 +108,8 @@ function renderSocialActions(
       destructive: true,
     });
   }
+  // Offered beside a block too: blocking someone is often the first step of reporting them.
+  actions.push({ label: i18n.t('profile.social.report'), run: onReport });
 
   const doc = container.ownerDocument;
   for (const action of actions) {
@@ -749,7 +753,7 @@ export function mountProfile(deps: ProfileMountDependencies): MountedProfile {
       },
       onRelationship: (r) => {
         lastRelationship = r;
-        if (socialActionsEl) renderSocialActions(socialActionsEl, r, social, socialBusy, i18n, getOpenMessageFn());
+        drawSocialActions();
       },
       onSelfSocial: (s) => {
         lastSelfSocial = s;
@@ -760,7 +764,7 @@ export function mountProfile(deps: ProfileMountDependencies): MountedProfile {
       onBusy: (busy) => {
         socialBusy = busy;
         // Re-render only what carries controls, so a click cannot land twice.
-        if (socialActionsEl) renderSocialActions(socialActionsEl, lastRelationship, social, busy, i18n, getOpenMessageFn());
+        drawSocialActions();
         if (lastSelfSocial !== null && socialSelfEl && !socialSelfEl.hidden) {
           for (const el of [incomingEl, outgoingEl, blockedEl]) {
             if (!el) continue;
@@ -796,6 +800,12 @@ export function mountProfile(deps: ProfileMountDependencies): MountedProfile {
         }
       })();
     };
+  };
+
+  const drawSocialActions = (): void => {
+    if (!socialActionsEl) return;
+    renderSocialActions(socialActionsEl, lastRelationship, social, socialBusy, i18n, getOpenMessageFn(),
+      () => { if (socialSubject) openReport(doc, client, i18n, socialSubject); });
   };
 
   const loadSocialFor = (player: SocialPlayer): void => {
@@ -841,9 +851,7 @@ export function mountProfile(deps: ProfileMountDependencies): MountedProfile {
     if (lastProfile) renderProfileRatings(lastProfile);
     if (lastGames) renderProfileGames(lastGames);
     if (lastConnections) renderConnectionsView(lastConnections);
-    if (lastRelationship && socialActionsEl) {
-      renderSocialActions(socialActionsEl, lastRelationship, social, socialBusy, i18n, getOpenMessageFn());
-    }
+    if (lastRelationship) drawSocialActions();
     if (lastSelfSocial) renderSelfSocialView(lastSelfSocial);
     if (lastAchievements) {
       if (achievementsCountEl) achievementsCountEl.textContent = summaryLabel(lastAchievements.summary, lastAchievements.items, i18n);

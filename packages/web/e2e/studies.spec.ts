@@ -71,6 +71,10 @@ test('user can browse studies, open a chapter, view mainline and variations, and
 
   const variationMoves = notationTree.locator('.notation-variation button.notation-move');
   await expect(variationMoves).toHaveCount(3); // 2... Nf6?, 3. Nxe5, d6
+  // The side line follows the move it replaces.
+  const written = (await totalMoves.allTextContents()).join(' ');
+  expect(written.indexOf('Nc6')).toBeGreaterThan(-1);
+  expect(written.indexOf('Nc6')).toBeLessThan(written.indexOf('Nf6'));
 
   // Check mainline move 2. Nf3! button by accessible role & name
   const moveNf3 = page.getByRole('button', { name: 'Move 2 White Nf3!' });

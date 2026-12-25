@@ -74,6 +74,8 @@ import type {
   TeamMembership,
   TeamView,
   TeamDetailView,
+  NewTournament,
+  StudyVisibility,
   JoinRequestList,
   JoinRequestView,
   ForumThread,
@@ -601,6 +603,10 @@ export interface RaceState {
 
 export interface PlayerCard {revision:number;name:string;bio:string;location:string;about:string;flair:string;photo:string}
 export class UsersApi {
+  /** Tell the moderators about a player. */
+  report(report:{subjectId:string;reason:string;gameId?:string;detail?:string}){
+    return this.execute<unknown>({method:'POST',path:'/v1/reports',auth:true,body:report});
+  }
   card(handle:string){
     return this.execute<PlayerCard>({method:'GET',path:'/v1/users/'+encodeURIComponent(handle)+'/card'});
   }
@@ -756,10 +762,8 @@ export class TournamentsApi {
       method:'GET',path:'/v1/league',query:{ago},auth:'optional'
     });
   }
-  createDaily(name:string,format:'round_robin'|'swiss',rounds:number){
-    return this.execute<TournamentDetail>({method:'POST',path:'/v1/tournaments',auth:true,
-      body:{name,format,variant:'standard',...(format==='swiss'?{rounds}:{}),
-        timeControl:{kind:'daily',initialMs:86400000,incrementMs:0,delayMs:0}}});
+  create(tournament:NewTournament){
+    return this.execute<TournamentDetail>({method:'POST',path:'/v1/tournaments',auth:true,body:tournament});
   }
   enter(id:string){
     return this.execute<TournamentDetail>({method:'POST',path:`/v1/tournaments/${encodeURIComponent(id)}/participants`,auth:true,body:{}});
@@ -767,7 +771,7 @@ export class TournamentsApi {
   leave(id:string,player:string){
     return this.execute<TournamentDetail>({method:'DELETE',path:`/v1/tournaments/${encodeURIComponent(id)}/participants/${encodeURIComponent(player)}`,auth:true});
   }
-  startDaily(id:string){
+  start(id:string){
     return this.execute<TournamentDetail>({method:'POST',path:`/v1/tournaments/${encodeURIComponent(id)}/start`,auth:true,body:{}});
   }
 
@@ -1012,6 +1016,10 @@ export class TeamsApi {
       path: `/v1/teams/${encodeURIComponent(idOrSlug)}`,
       auth: 'optional',
     });
+  }
+
+  create(team: Pick<TeamView, 'name' | 'slug' | 'description' | 'visibility'>): Promise<TeamView> {
+    return this.execute<TeamView>({ method: 'POST', path: '/v1/teams', auth: true, body: team });
   }
 
   members(id: string, opts?: { limit?: number; offset?: number }): Promise<TeamMemberList> {
@@ -1325,16 +1333,20 @@ export class StudiesApi {
     });
   }
 
-  /** Keep an analysis as a private study with one chapter. A study that stayed empty is taken away again. */
-  async saveAnalysis(name: string, variant: string, pgn: string, description: string): Promise<StudyView> {
+  /** A new study with the chapters of a PGN, or with one empty chapter. One left without any is taken away again. */
+  async create(
+    details: { readonly name: string; readonly description: string; readonly visibility: StudyVisibility; readonly variant: string },
+    content: string | { readonly chapter: string },
+  ): Promise<StudyView> {
     const study = await this.execute<StudyView>({
       method: 'POST', path: '/v1/studies', auth: true, permanentStatuses: STUDIES_PERMANENT_STATUSES,
-      body: { name, description, visibility: 'private', variant },
+      body: details,
     });
+    const [part, body] = typeof content === 'string' ? ['import', { pgn: content }] : ['chapters', { name: content.chapter }];
     try {
-      await this.execute<ChapterList>({
-        method: 'POST', path: `/v1/studies/${encodeURIComponent(study.id)}/import`, auth: true,
-        permanentStatuses: STUDIES_PERMANENT_STATUSES, body: { pgn },
+      await this.execute<unknown>({
+        method: 'POST', path: `/v1/studies/${encodeURIComponent(study.id)}/${part}`, auth: true,
+        permanentStatuses: STUDIES_PERMANENT_STATUSES, body,
       });
     } catch (error) {
       await this.remove(study.id).catch(() => {});
@@ -1349,9 +1361,10 @@ export class StudiesApi {
     });
   }
 
-  exportPgn(id: string): Promise<string> {
+  exportPgn(id: string, chapterId?: string): Promise<string> {
     return this.execute<string>({
       method: 'GET', path: `/v1/studies/${encodeURIComponent(id)}/export.pgn`, auth: 'optional',
+      ...(chapterId === undefined ? {} : { query: { chapterId } }),
       permanentStatuses: STUDIES_PERMANENT_STATUSES, text: { mediaType: PGN_MEDIA_TYPE },
     });
   }

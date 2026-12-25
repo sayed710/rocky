@@ -103,6 +103,7 @@
 .draw-offer-banner:not([hidden]){order:-1;flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px;border-radius:8px;background:color-mix(in srgb,var(--sel) 15%,var(--panel))}
 .draw-offer-banner span{flex:1 1 100%}
 .draw-offer-banner .button{flex:1}
+#game-tournament:not([hidden]){display:grid;place-items:center;min-height:44px}
 .game-rematch .count{margin:0 0 8px}
 .game-rematch .count:empty{display:none}
 

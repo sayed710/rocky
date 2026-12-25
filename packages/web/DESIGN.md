@@ -280,7 +280,7 @@ Flat at rest, everywhere. Depth on static layouts comes from theme-aware Panel T
 - **Do** keep the board as the single largest, highest-contrast element on every screen — nothing else scales up to compete with it.
 - **Do** use Terracotta for brand and primary action, and Dusty Rose for active/selected/focused state.
 - **Do** use the theme-aware `--sel` token for selection and focus. Explicit light mode remaps it to Deep Terracotta so the indicator remains compliant on Light Stone and the near-white promotion tile.
-- **Do** keep every list (seeks, ratings, games, and any future list) on the identical `panel-row` treatment — one row style for the whole app.
+- **Do** keep every list (seeks, ratings, games, and any future list) on the identical `panel-row` treatment — one row style for the whole app, rows 8px apart, and at least 12px between a list and the note or filter above it.
 - **Do** reserve shadows for interaction feedback only (`Interactive Lift` on hover/focus/active) — resting layouts stay flat.
 - **Do** keep legal-move/last-move/premove board cues distinguishable by shape as well as color (dot vs. ring, full-square tint vs. outline) so they read without relying on hue alone.
 - **Do** use Ember/Ember Deep for error and danger states exclusively — never reuse the brand or selection tokens for error text.

@@ -17,7 +17,6 @@ function group(group: string, role?: string) {
   };
 }
 const study = group('الدراسات|Studies');
-study('إنشاء دراسة|Create study','POST','studies','name visibility=private,unlisted,public description? variant?');
 study('تعديل الدراسة|Edit study','PATCH','studies/:id','name? description? visibility?=private,unlisted,public');
 study('إضافة فصل|Add chapter','POST','studies/:id/chapters','name startingFen?');
 study('تسمية فصل|Rename chapter','PATCH','studies/:id/chapters/:chapterId','name');
@@ -51,7 +50,6 @@ course('حذف خطوة|Delete step','DELETE','steps/:id');
 course('حذف درس|Delete lesson','DELETE','lessons/:id');
 course('حذف دورة|Delete course','DELETE','courses/:id');
 const team = group('الفرق والمنتدى|Teams & forum');
-team('إنشاء فريق|Create team','POST','teams','name slug visibility=private,public description?');
 team('تعديل الفريق|Edit team','PATCH','teams/:id','name? description? visibility?=private,public');
 team('طلب الانضمام|Request membership','POST','teams/:id/join-requests');
 team('طلباتي|My requests','GET','me/join-requests');
@@ -75,14 +73,9 @@ account('الرسائل غير المقروءة|Unread count','GET','messages/un
 account('تعديل رسالة|Edit message','PATCH','messages/messages/:id','body');
 account('حذف رسالة|Delete message','DELETE','messages/messages/:id');
 account('إرسال رابط التحقق|Send verification link','POST','auth/email/verification/request');
-account('إبلاغ عن لاعب|Report player','POST','reports','subjectId reason=cheating,harassment,spam,other gameId? detail?');
-const entry = group('البطولات|Tournaments');
-entry('التسجيل|Register','POST','tournaments/:id/participants');
-entry('الانسحاب|Withdraw','DELETE','tournaments/:id/participants/:playerId');
 const director = group('تنظيم البطولات|Tournament director','tournament_director');
-director('بطولة جديدة|New tournament','POST','tournaments','name format=swiss,round_robin,arena variant minutes increment rounds? durationMinutes?');
 director('إضافة لاعب|Register player','POST','tournaments/:id/participants','playerId');
-director('بدء البطولة|Start','POST','tournaments/:id/start');
+director('سحب لاعب|Withdraw player','DELETE','tournaments/:id/participants/:playerId');
 director('نتيجة الجولة|Round result','POST','tournaments/:id/rounds/:roundIndex/results','pairingIndex result=white_win,black_win,draw');
 director('نتيجة المباراة|Game result','POST','tournaments/:id/games/:gameId/result','result=white_win,black_win,draw');
 const mod = group('الإشراف|Moderation','moderator');
@@ -114,15 +107,10 @@ export function submitAction(execute: Execute, action: Action, values: Record<st
       const parts = value.split(/[,،\n]/).map(v=>v.trim()).filter(Boolean);
       body[key] = key === 'nags' ? parts.map(Number) : parts;
     } else if (['locked','pinned'].includes(key)) body[key] = value === 'true';
-    else if (['correctIndex','rounds','pairingIndex','depth','expectedVersion'].includes(key)) body[key] = Number(value);
+    else if (['correctIndex','pairingIndex','depth','expectedVersion'].includes(key)) body[key] = Number(value);
     else body[key] = value;
   }
   if (path === '/v1/study-partner/sessions') body.variant = 'standard';
-  if (path === '/v1/tournaments') {
-    body.timeControl = {kind: Number(values.increment) ? 'increment' : 'sudden_death', initialMs:Number(values.minutes)*60000, incrementMs:Number(values.increment)*1000,delayMs:0};
-    if (values.durationMinutes) body.durationMs = Number(values.durationMinutes)*60000;
-    delete body.minutes; delete body.increment; delete body.durationMinutes;
-  }
   return execute<unknown>({method:action.method,path,auth:true,signal,query,
     ...(path.endsWith('/turns') ? {headers:{'Idempotency-Key':crypto.randomUUID()},idempotent:true} : {}),
     ...(action.method==='DELETE' ? {idempotent:false} : {}),

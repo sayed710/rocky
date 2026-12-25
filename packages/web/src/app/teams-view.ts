@@ -89,7 +89,7 @@ export function renderTeamMembers(
     // roles that carry authority are worth the ink.
     const children: (Node | string)[] = [name];
     if (member.role !== 'member') {
-      children.push(el(doc, 'span', { class: 'count' }, member.role));
+      children.push(el(doc, 'span', { class: 'count' }, i18n.t(`community.teams.role.${member.role}`)));
     }
     container.appendChild(el(doc, 'div', { class: 'panel-row' }, ...children));
   }

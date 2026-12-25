@@ -106,9 +106,13 @@ export class StudiesController {
       try {
         const collabPage = await this.client.studies.collaborators(id);
         collaborators = collabPage.items;
+        if (collaborators.length > 0) {
+          const names = await this.client.graphql.resolvePlayers(collaborators.map((c) => c.playerId));
+          collaborators = collaborators.map((c) => ({ ...c, handle: names.get(c.playerId)?.handle }));
+        }
       } catch (err) {
         if (err instanceof ServiceUnavailableError) throw err;
-        // Collaborators are supplementary; if fetch fails, proceed with empty list
+        // Collaborators are supplementary; if a fetch fails, proceed with what there is
       }
       if (!this.isCurrent(generation)) return;
 

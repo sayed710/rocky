@@ -10,6 +10,7 @@ import { mountBoard } from './board.js';
 import type { MountedBoard } from './board.js';
 import { StudiesController } from './studies-controller.js';
 import type { StudiesCallbacks } from './studies-controller.js';
+import { saveFile } from './game-pgn-export.js';
 import type { ClipboardWriter } from './game-pgn-export.js';
 import { mountStudyPositionCopy } from './study-position-copy.js';
 import type { MountedStudyPositionCopy } from './study-position-copy.js';
@@ -20,6 +21,8 @@ interface StudiesListMountDependencies {
   readonly client: GambitClient;
   readonly surface: HTMLElement;
   readonly i18n: I18nManager;
+  /** Settles once the saved sign-in has been tried: asked for sooner, one's own private study is "not found". */
+  readonly restored?: Promise<unknown> | undefined;
 }
 
 interface StudyDetailMountDependencies extends StudiesListMountDependencies {
@@ -59,6 +62,28 @@ interface StudyChapterElements {
   readonly treeEl: HTMLElement | null;
   readonly navEl: HTMLElement | null;
   readonly error: HTMLElement | null;
+}
+
+function whenRestored(restored: Promise<unknown> | undefined, load: () => Promise<void>): void {
+  if (restored) void restored.then(load, load);
+  else void load();
+}
+
+/** The link alone carries no sign-in, so the server would refuse a private study: fetch the file, then save it. */
+function bindExport(
+  doc: Document,
+  link: HTMLAnchorElement | null,
+  error: HTMLElement | null,
+  fetchPgn: () => Promise<string>,
+): void {
+  if (!link) return;
+  link.onclick = (event): void => {
+    event.preventDefault();
+    fetchPgn().then(
+      (text) => saveFile(doc, { filename: 'study.pgn', text }),
+      (reason: unknown) => { if (error) error.textContent = reason instanceof Error ? reason.message : String(reason); },
+    );
+  };
 }
 
 function renderUnavailable(doc: Document, surface: HTMLElement, i18n: I18nManager): void {
@@ -121,6 +146,7 @@ export function mountStudiesList({
   client,
   surface,
   i18n,
+  restored,
 }: StudiesListMountDependencies): StudiesController {
   const elements = studiesListElements(doc);
   let lastStudies: readonly StudyView[] | null = null;
@@ -148,7 +174,7 @@ export function mountStudiesList({
   });
 
   bindStudySearch(doc, elements.searchForm, controller);
-  void controller.loadStudies();
+  whenRestored(restored, () => controller.loadStudies());
   return controller;
 }
 
@@ -201,6 +227,7 @@ export function mountStudyDetail({
   surface,
   studyId,
   i18n,
+  restored,
 }: StudyDetailMountDependencies): StudiesController {
   const elements = studyDetailElements(doc);
   let lastStudyState: {
@@ -239,7 +266,8 @@ export function mountStudyDetail({
     }
   });
 
-  void controller.loadStudy(studyId);
+  bindExport(doc, elements.exportEl, elements.error, () => client.studies.exportPgn(studyId));
+  whenRestored(restored, () => controller.loadStudy(studyId));
   return controller;
 }
 
@@ -403,6 +431,7 @@ export function mountStudyChapter({
   studyId,
   chapterId,
   i18n,
+  restored,
   writeClipboard,
 }: StudyChapterMountDependencies): MountedStudyChapter {
   const boardElement = doc.getElementById('chapter-board');
@@ -491,6 +520,7 @@ export function mountStudyChapter({
     }
   });
 
-  void controller.loadChapter(studyId, chapterId);
+  bindExport(doc, elements.exportEl, elements.error, () => client.studies.exportPgn(studyId, chapterId));
+  whenRestored(restored, () => controller.loadChapter(studyId, chapterId));
   return { board, studies: controller };
 }
