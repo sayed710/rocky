@@ -378,8 +378,10 @@ test('an arena with a fixed end starts late, runs only until then, and keeps eve
   assert.equal((await r.ra.mutateArena('arena', snapshot => snapshot))!.config.durationMs, 40);
   await assert.rejects(r.ra.mutateArena('arena', snapshot =>
     ({ ...snapshot, config: { ...snapshot.config, durationMs: 500 } })), /configuration is immutable/);
-  assert.deepEqual(await r.ra.listArenaWorkAfter(null, 50), ['arena']);
+  await r.at(1_099);
+  assert.deepEqual(await r.ra.listArenaWorkAfter(null, 50), []);
   await r.at(1_100);
+  assert.deepEqual(await r.ra.listArenaWorkAfter(null, 50), ['arena']);
   await new ArenaDeadlineWorker(r.rb, r.b).runPass();
   assert.equal((await r.b.load('arena')).getState(), 'finished');
 }));
