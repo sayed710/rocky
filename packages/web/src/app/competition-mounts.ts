@@ -478,8 +478,6 @@ function createTournamentDetailCallbacks(
     onDetail: (detail) => {
       state.currentDetail = detail;
       onStateUpdate.onDetail(detail);
-      const nameElement = elements.doc.getElementById('tournament-name');
-      if (nameElement) nameElement.textContent = detail.name;
       if (elements.meta) renderTournamentDetail(elements.meta, detail, i18n);
       if (detail.state === 'running') startLive(detail.id);
     },

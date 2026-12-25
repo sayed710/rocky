@@ -131,7 +131,9 @@ export class DurableGameLauncher implements GameLauncher {
       at: this.clock.now(),
       // Daily players need never be online together. Start White's day at pairing.
       ...((input.timeControl as TimeControl).kind==='daily'?{}:{
-        source:'tournament' as const,noShowAfterMs:this.noShowAfterMs
+        source:'tournament' as const,
+        // An arena deals the next game at once, so nobody waits five minutes there for an empty chair.
+        noShowAfterMs:input.committedArenaPairing?Math.min(this.noShowAfterMs,DEFAULT_NO_SHOW_DEADLINES.seekMs):this.noShowAfterMs
       }),
       ...(variant === 'chess960' ? { chess960StartId: launchChess960StartId(input) } : {}),
     });

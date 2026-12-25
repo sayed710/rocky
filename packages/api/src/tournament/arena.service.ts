@@ -198,11 +198,16 @@ export class ArenaService {
   }
 
   /** A resolved arena link is absent on replay; CAS retries observe that absence as success. */
-  async recordCommittedOutcome(id: string, gameId: string, result: GameResult | '*'): Promise<ArenaTournament> {
+  async recordCommittedOutcome(id: string, gameId: string, result: GameResult | '*', noShow = false): Promise<ArenaTournament> {
     const committed = await this.decide(id, (arena, nowMs) => {
-      if (!arena.pairingForGame(gameId)) return;
+      const pairingId = arena.pairingForGame(gameId);
+      if (!pairingId) return;
+      const { white, black } = arena.toSnapshot().activeGames[pairingId]!;
       if (result === '*') arena.abandonGame(gameId);
       else arena.recordResultByGame(gameId, result, nowMs);
+      // Whoever did not come sits out until they join again; the arena deals no more empty chairs.
+      if (noShow && result !== 'white_win') arena.withdraw(white);
+      if (noShow && result !== 'black_win') arena.withdraw(black);
       arena.pairAvailable(nowMs);
     });
     return this.recoverCommitted(id, committed);
