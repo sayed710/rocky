@@ -1,5 +1,5 @@
 import type { GambitClient } from '../api/client.js';
-import type { AnalysisEvaluation, AnalysisResponse, GameReviewClassification, OpeningExplorationResponse } from '../api/models.js';
+import type { AnalysisEvaluation, AnalysisResponse, GameReviewClassification, OpeningExplorationResponse, OutsideGameReviewRequest } from '../api/models.js';
 import type { Square } from '../core/board.js';
 import type { I18nManager } from '../i18n/manager.js';
 import type { LegalMoveOracle } from '../ports/move-oracle.js';
@@ -41,6 +41,14 @@ export interface AnalysisPageOptions {
   readonly capabilities?: Promise<unknown>;
 }
 
+/** What the history entry remembers of an analysis: every line, the position on the board, and the game to review. */
+interface KeptAnalysis {
+  readonly pgn: string;
+  readonly at: readonly string[];
+  readonly playerColor: OpenedAnalysis['playerColor'];
+  readonly review: OutsideGameReviewRequest | null;
+}
+
 const LINE_MOVES = 12;
 const BOOK_MOVES = 6;
 const GRADE_KEYS = {
@@ -64,6 +72,7 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
   let tags: PgnTags = {};
   let node = startNode(parsePgn('').root.position);
   let gameId = '';
+  let playerColor: OpenedAnalysis['playerColor'];
   let flipped = query.get('flip') === '1';
   let practice: { readonly side: string; readonly level: PracticeLevel } | null = null;
   let known = new Map<MoveNode, { readonly grade: string; readonly evaluation: Evaluation }>();
@@ -144,10 +153,15 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
     if (session()) askOpening(node);
   }
 
-  /** The address always opens what is on the board now: the game at this move, or the starting position. */
+  /**
+   * A reload or Back opens what is on the board now. The address holds the game at this move, or the starting
+   * position; it cannot hold a whole analysis, so the page's own history entry does.
+   */
   function address(): void {
     const start = rootOf(node);
-    win.history.replaceState(win.history.state, '', analysisPath(gameId ? { game: gameId, ply: onMainLine(node) ? node.ply : 0, flipped }
+    const { analysis: _before, ...state } = (win.history.state ?? {}) as Record<string, unknown>;
+    const analysis: KeptAnalysis = { pgn: toPgn(start, tags), at: uciPath(node), playerColor, review: outside.request };
+    win.history.replaceState(gameId || !start.children.length ? state : { ...state, analysis }, '', analysisPath(gameId ? { game: gameId, ply: onMainLine(node) ? node.ply : 0, flipped }
       : usualStart(node) ? { flipped } : { fen: start.fen, variant: variantOf(node), flipped }));
   }
 
@@ -161,8 +175,8 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
     look();
     void reply(played);
   }
-  function open(analysis: OpenedAnalysis, ply = 0): void {
-    ({ tags } = analysis);
+  function open(analysis: OpenedAnalysis, start = analysis.root, asked?: KeptAnalysis['review']): void {
+    ({ tags, playerColor } = analysis);
     gameId = analysis.gameId ?? '';
     practice = null;
     known = new Map();
@@ -174,13 +188,7 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
       at = next;
       known.set(at, { grade, evaluation: value });
     }
-    let start = analysis.root;
-    while (start.ply < ply && start.children[0]) start = start.children[0];
-    outside.load(analysis);
-    // The address cannot hold a whole game, so the page's own history entry does: reload and Back keep it.
-    const { analysis: _before, ...state } = (win.history.state ?? {}) as Record<string, unknown>;
-    win.history.replaceState(gameId || !analysis.root.children.length ? state
-      : { ...state, analysis: { pgn: toPgn(analysis.root, tags), playerColor: analysis.playerColor } }, '');
+    outside.load(analysis, asked);
     go(start, false);
   }
 
@@ -241,8 +249,12 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
     // --- Moves ---
     const book = el(doc, 'div', { class: 'lab-book', dir: 'ltr', role: 'group', 'aria-label': t('Opening moves', 'نقلات الافتتاح') });
     const moves = el(doc, 'div', { class: 'lab-moves', role: 'group', 'aria-label': t('Moves', 'النقلات') });
-    const promote = button(t('Make main line', 'اجعله الخط الرئيسي'), t('Make this the main line', 'اجعل هذا الخط هو الرئيسي'), () => { promoteLine(node); draw(); });
-    const cut = button(t('Delete from here', 'احذف من هنا'), t('Delete this move and everything after it', 'احذف هذه النقلة وكل ما بعدها'), () => go(removeFrom(node), false));
+    const promote = button(t('Make main line', 'اجعله الخط الرئيسي'), t('Make this the main line', 'اجعل هذا الخط هو الرئيسي'), () => { promoteLine(node); address(); draw(); });
+    const cut = button(t('Delete from here', 'احذف من هنا'), t('Delete this move and everything after it', 'احذف هذه النقلة وكل ما بعدها'), () => {
+      const root = rootOf(node), before = removeFrom(node);
+      if (!outside.whole) outside.load({ root, tags, ...(playerColor ? { playerColor } : {}) });
+      go(before, false);
+    });
     const edit = el(doc, 'div', { class: 'lab-edit' }, promote, cut);
     const first = button('⇤', t('Start', 'البداية'), () => go(rootOf(node), false));
     const previous = button('‹', t('Previous move', 'النقلة السابقة'), () => { if (node.parent) go(node.parent, false); });
@@ -470,7 +482,9 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
     const t = (en: string, arabic: string): string => (i18n.locale === 'ar' ? arabic : en);
     try {
       const parsed = parsePgn(await client.games.exportPgn(id));
-      if (!disposed) open({ ...parsed, gameId: id }, ply);
+      let at = parsed.root;
+      while (at.ply < ply && at.children[0]) at = at.children[0];
+      if (!disposed) open({ ...parsed, gameId: id }, at);
     } catch {
       if (!disposed) openDialog(doc, t('The game did not open', 'تعذّر فتح المباراة'), t('Close', 'إغلاق'),
         el(doc, 'p', {}, t('Check that the game has finished and the link is right, then try again.', 'تأكّد من أن المباراة انتهت وأن الرابط صحيح، ثم حاول مرة أخرى.')));
@@ -488,10 +502,15 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
   const offLocale = i18n.onLocaleChange(() => { tearDown(); build(); });
   const offPreferences = onReviewPreferences(doc, () => { draw(); look(); });
   const askedGame = query.get('game'), askedFen = query.get('fen');
-  const kept = ((win.history.state ?? {}) as { analysis?: { pgn?: unknown; playerColor?: 'white' | 'black' } }).analysis;
+  const kept = ((win.history.state ?? {}) as { analysis?: Partial<KeptAnalysis> }).analysis;
   if (askedGame) void loadGame(askedGame, Number(query.get('ply')) || 0);
   else if (typeof kept?.pgn === 'string') {
-    try { open({ ...parsePgn(kept.pgn), ...(kept.playerColor ? { playerColor: kept.playerColor } : {}) }); } catch { /* the usual start */ }
+    try {
+      const parsed = parsePgn(kept.pgn);
+      let at = parsed.root;
+      for (const uci of kept.at ?? []) at = at.children.find((child) => child.uci === uci) ?? at;
+      open({ ...parsed, ...(kept.playerColor ? { playerColor: kept.playerColor } : {}) }, at, kept.review);
+    } catch { /* the usual start */ }
   }
   else if (askedFen) {
     try { open({ root: startNode(positionFrom(askedFen, variantNamed(query.get('variant') ?? ''))), tags: {} }); } catch { /* a damaged link opens the usual start */ }

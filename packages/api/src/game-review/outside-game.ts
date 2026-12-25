@@ -7,7 +7,7 @@ import type { FinishedGameForReview, FinishedGameReviewMove } from './finished-g
 /** Longer than any game people finish; the engine works on every one of these moves. */
 export const MAX_OUTSIDE_PLIES = 600;
 
-/** A game played somewhere else, as the reader handed it over. Nothing of it is stored. */
+/** A game played somewhere else, as the reader handed it over. Only an unfinished review of it is kept, for ten minutes. */
 export interface OutsideGame {
   readonly variant: Variant;
   /** Where the game began, when that is not the usual start. */
@@ -18,6 +18,9 @@ export interface OutsideGame {
   readonly playerColor: 'white' | 'black' | null;
   readonly ratings: GameReviewRatings;
 }
+
+/** The same game once {@link outsideGameForReview} has played it out. */
+export type ReplayedOutsideGame = Pick<OutsideGame, 'playerColor' | 'ratings'> & { readonly game: FinishedGameForReview };
 
 /** Play the moves out by the rules. Throws a validation error at the first one that is not legal. */
 export function outsideGameForReview(outside: OutsideGame): FinishedGameForReview {

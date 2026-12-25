@@ -86,6 +86,14 @@ export function openAnalysisPicker(doc: Document, ar: boolean, client: GambitCli
     row.append(open, remove);
     return row;
   };
+  // The import form comes alone, so nothing is fetched for lists it does not show.
+  const outside = outsideGamesForm(doc, ar, ({ pgn, playerColor }) => start({ ...parsePgn(pgn), playerColor }));
+  if (importing) {
+    const only = openDialog(doc, t('Import a game', 'استيراد مباراة'), t('Close', 'إغلاق'), outside);
+    close = () => only.close();
+    outside.querySelector('input')!.focus();
+    return;
+  }
   if (session) {
     client.users.games(session.handle, { limit: 20 }).then(
       (all) => games.fill(all.filter((game) => game.result && game.plyCount > 0).map(gameRow), t('No finished games yet.', 'لا توجد مباريات منتهية بعد.')),
@@ -98,13 +106,6 @@ export function openAnalysisPicker(doc: Document, ar: boolean, client: GambitCli
     for (const part of [games, saved]) part.fill([], t('Sign in to see them.', 'سجّل الدخول لرؤيتها.'));
   }
 
-  const outside = outsideGamesForm(doc, ar, ({ pgn, playerColor }) => start({ ...parsePgn(pgn), playerColor }));
-  if (importing) {
-    const only = openDialog(doc, t('Import a game', 'استيراد مباراة'), t('Close', 'إغلاق'), outside);
-    close = () => only.close();
-    outside.querySelector('input')!.focus();
-    return;
-  }
   const imports = el(doc, 'details', { class: 'rd-more' }, el(doc, 'summary', {}, t('From Chess.com or Lichess', 'من Chess.com أو Lichess')), outside);
   const dialog = openDialog(doc, t('New analysis', 'تحليل جديد'), t('Close', 'إغلاق'),
     text,

@@ -2444,10 +2444,10 @@ export function buildRouter(deps: RouteDeps): Router {
     '/v1/analysis/review',
     doc({
       summary: 'Review a finished game that was played somewhere else',
-      description: 'The game is not stored. Send the same body with each batch cursor until the answer is HTTP 200.',
+      description: 'The game is not saved; only the moves reviewed so far are kept, for ten minutes, until the next request. Send the same body with each batch cursor until the answer is HTTP 200.',
       tags: ['analysis'],
       security: 'bearer',
-      params: [{ name: 'batch', in: 'query', required: false, description: 'Use start, then the returned next value until HTTP 200', schema: { type: 'string' } }],
+      params: [{ name: 'batch', in: 'query', required: false, description: 'The returned next value, until HTTP 200. Leave it out, or use start, to begin', schema: { type: 'string' } }],
       requestSchema: 'OutsideGameReviewRequest',
       responses: {
         202: ['GameReviewProgress', 'Continue the review with the returned batch cursor'],
@@ -2485,11 +2485,9 @@ export function buildRouter(deps: RouteDeps): Router {
         { key: `game-review:user:${identity.userId}`, limit: config.rateLimit.gameReview.perUser },
         { key: `game-review:ip:${ctx.ip ?? 'unknown'}`, limit: config.rateLimit.gameReview.perIp },
       ]);
-      const { gameId } = outsideGameForReview(outside);
-      const input = { gameId, outside, both: true, userId: identity.userId, signal: ctx.signal };
-      const cursor = ctx.query.get('batch');
-      const outcome = cursor === null ? await service.review(input, charge)
-        : await reviewBatches.run(service, input, cursor, charge, () => ids.next());
+      const game = outsideGameForReview(outside);
+      const input = { gameId: game.gameId, outside: { ...outside, game }, both: true, userId: identity.userId, signal: ctx.signal };
+      const outcome = await reviewBatches.run(service, input, ctx.query.get('batch') ?? 'start', charge, () => ids.next());
       return 'next' in outcome ? json(202, outcome) : json(200, gameReviewView(outcome));
     }),
   );
