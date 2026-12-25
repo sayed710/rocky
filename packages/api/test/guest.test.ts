@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { DuplicateUserError } from '@chess-platform/persistence';
 import { startHarness } from './helpers';
 import type { Harness } from './helpers';
 import { DEFAULT_RATE_LIMIT } from '../src/config';
@@ -98,6 +99,29 @@ withServer('registering keeps the guest account, its games and its id', async (h
   });
   assert.equal(second.status, 201);
   assert.notEqual(second.body.user.id, visitor.id);
+});
+
+withServer('a client without cookies keeps its guest by sending the refresh token', async (h) => {
+  const visitor = await guest(h);
+  const body = { handle: 'nora', password: 'passw0rd!!', email: 'nora@example.test' };
+  assert.equal((await h.json('POST', '/v1/auth/register', { body: { ...body, refreshToken: 7 } })).status, 422);
+  const registered = await h.json('POST', '/v1/auth/register', { body: { ...body, refreshToken: visitor.refreshToken } });
+  assert.equal(registered.status, 201);
+  assert.equal(registered.body.user.id, visitor.id);
+});
+
+withServer('a guest name that is taken is drawn again, but not for ever', async (h) => {
+  const users = h.repos.users;
+  const create = users.createGuest.bind(users);
+  let taken = 2;
+  users.createGuest = async (user) => {
+    if (taken-- > 0) throw new DuplicateUserError();
+    return create(user);
+  };
+  await guest(h);
+  assert.equal(taken, -1);
+  taken = Infinity;
+  assert.equal((await h.json('POST', '/v1/auth/guest')).status, 500);
 });
 
 withServer('a taken name leaves the guest as they were', async (h) => {

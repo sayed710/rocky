@@ -489,7 +489,8 @@ export function buildRouter(deps: RouteDeps): Router {
         { key: `register:ip:${ctx.ip ?? 'unknown'}`, limit: config.rateLimit.register.perIp },
       ]);
 
-      const body = strictObject(ctx.body, ['handle', 'password', 'email']);
+      const body = strictObject(ctx.body, ['handle', 'password', 'email', 'refreshToken']);
+      if (body['refreshToken'] !== undefined) reqString(body, 'refreshToken');
       const handle = reqString(body, 'handle', { trim: true, pattern: HANDLE_PATTERN });
       // Engine bot handles are seeded by migration 0021 and must stay unclaimable: a human holding
       // one turns that migration into a unique violation that blocks the deploy. `handle` is CITEXT

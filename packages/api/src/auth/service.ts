@@ -258,14 +258,24 @@ export class AuthService {
 
   /** Start a session for someone who has no account: a name of their own, and the `guest` role alone. */
   async guest(meta: RequestMeta): Promise<AuthResult> {
-    const user = await this.repos.users.createGuest({
-      id: this.ids.next(),
-      handle: GUEST_HANDLE_PREFIX + randomBytes(4).toString('hex'),
-    });
+    const user = await this.createGuest();
     const roles: Role[] = ['guest'];
     const tokens = await this.startSession(user, roles, meta);
     await this.audit(meta, user.id, 'auth.guest', user.id);
     return { user, roles, tokens };
+  }
+
+  /** Guests are kept, so a random name is sometimes taken: draw again rather than turn the visitor away. */
+  private async createGuest(attempts = 5): Promise<UserRow> {
+    try {
+      return await this.repos.users.createGuest({
+        id: this.ids.next(),
+        handle: GUEST_HANDLE_PREFIX + randomBytes(4).toString('hex'),
+      });
+    } catch (error) {
+      if (attempts <= 1 || !(error instanceof DuplicateUserError)) throw error;
+      return this.createGuest(attempts - 1);
+    }
   }
 
   /** The guest whose session this refresh token holds, if it is one. */

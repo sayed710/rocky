@@ -22,11 +22,16 @@ password. The sites it competes with let a visitor play first.
    by name only somebody they have played, which is what a rematch is: a guest who is blocked could
    come back under another name.
 4. Registering in a browser that holds a guest session turns that guest into the account, under the
-   same id, so its games stay. The guest is known by the refresh cookie. The old sessions end.
+   same id, so its games stay. The guest is known by the refresh cookie, or by the refresh token in the
+   body for clients without cookies. The old sessions end.
 5. Handles that start with `guest-` cannot be registered, and guests are left out of the player search.
 
 ## Consequences
 
+- An access token already issued to the guest works until it expires, at most 15 minutes later, as after
+  any sign-out. It belongs to the same person and still carries only the guest role.
+- Finished games are found in search under the guest's name until the next reindex. Their pages show the
+  new name at once.
 - A guest lasts as long as the refresh cookie of that browser. Signing in to an existing account does
   not move a guest's games to it.
 - Rows of guests who never return are kept, because their opponents' games point to them.

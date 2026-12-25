@@ -486,8 +486,9 @@ function validateCors(cors: CorsConfig): void {
 
 const USER_AND_IP = ['perUser', 'perIp'] as const;
 
-/** The budgets on authenticated writes that {@link validateWriteRateLimits} checks, with their dimensions. */
+/** The budgets on writes that {@link validateWriteRateLimits} checks, with their dimensions. */
 const WRITE_RATE_LIMITS = {
+  guest: ['perIp'],
   seekCreation: USER_AND_IP,
   conversationCreation: USER_AND_IP,
   messageSend: USER_AND_IP,
