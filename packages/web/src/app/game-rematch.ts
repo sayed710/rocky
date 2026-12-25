@@ -19,7 +19,7 @@ import { renderInterpolatedText } from '../i18n/bidi.js';
 import type { I18n, MessageKey } from '../i18n/index.js';
 import { HttpError, NetworkError, TimeoutError } from '../net/errors.js';
 import type { Players, WsColor } from '../net/ws-protocol.js';
-import { botLevelOf } from './game-players.js';
+import { botLevelOf } from './bot-levels.js';
 
 export const REMATCH_POLL_MS = 3_000;
 export const REMATCH_WINDOW_MS = 5 * 60_000;

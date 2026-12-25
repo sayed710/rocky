@@ -853,19 +853,13 @@ describe('play-bot dialog: dynamic relocalization, option preservation, and disp
       const trigger = mount.querySelector('#play-bot')!;
       assert.equal(trigger.textContent, 'Play vs Computer');
 
-      const noviceRadio = mount.querySelector('input[name="pb-level"][value="novice"]')!;
-      const clubRadio = mount.querySelector('input[name="pb-level"][value="club"]')!;
-      const masterRadio = mount.querySelector('input[name="pb-level"][value="master"]')!;
-      assert.ok(noviceRadio);
-      assert.ok(clubRadio);
-      assert.ok(masterRadio);
-
-      const noviceLabel = noviceRadio.closest('label')?.querySelector('.cg-seg-label');
-      const clubLabel = clubRadio.closest('label')?.querySelector('.cg-seg-label');
-      const masterLabel = masterRadio.closest('label')?.querySelector('.cg-seg-label');
-      assert.equal(noviceLabel?.textContent, 'Novice');
-      assert.equal(clubLabel?.textContent, 'Club');
-      assert.equal(masterLabel?.textContent, 'Master');
+      const level = (step: string) => mount.querySelector(`input[name="pb-level"][value="${step}"]`)!;
+      assert.equal(level('3').checked, true);
+      for (const step of ['1', '8']) assert.ok(level(step));
+      const engineField = mount.querySelector('input[name="pb-engine"][value="leela"]')!.closest('fieldset')!;
+      assert.equal(engineField.hidden, true, 'one engine is no choice');
+      dialog.offerLeela();
+      assert.equal(engineField.hidden, false);
 
       const whiteRadio = mount.querySelector('input[name="pb-color"][value="white"]')!;
       const randomRadio = mount.querySelector('input[name="pb-color"][value="random"]')!;
@@ -875,42 +869,34 @@ describe('play-bot dialog: dynamic relocalization, option preservation, and disp
       assert.ok(whiteLabel?.textContent.includes('White'));
       assert.ok(blackLabel?.textContent.includes('Black'));
 
-      // Check default blurb (club)
-      const levelHint = mount.querySelector('#pb-level-hint')!;
-      assert.equal(
-        levelHint.textContent,
-        'Plays solid tactical moves with occasional inaccuracies. Suitable for casual players.',
-      );
+      const engineHint = mount.querySelector('#pb-engine-hint')!;
+      assert.equal(engineHint.textContent, i18n.t('bot.engine.stockfish.blurb'));
 
-      // 2. Select novice and black
-      noviceRadio.checked = true;
-      const form = mount.querySelector('form')!;
-      form.dispatchEvent({ type: 'change', target: noviceRadio });
+      // 2. Select Leela, level 5 and black
+      const leelaRadio = mount.querySelector('input[name="pb-engine"][value="leela"]')!;
+      const stockfishRadio = mount.querySelector('input[name="pb-engine"][value="stockfish"]')!;
+      stockfishRadio.checked = false;
+      leelaRadio.checked = true;
+      mount.querySelector('form')!.dispatchEvent({ type: 'change', target: leelaRadio });
+      level('3').checked = false;
+      level('5').checked = true;
       blackRadio.checked = true;
-
-      // Verify selected novice blurb in English
-      assert.equal(
-        levelHint.textContent,
-        'Makes frequent tactical errors. Best for beginners learning basic patterns.',
-      );
+      const inEnglish = i18n.t('bot.engine.leela.blurb');
+      assert.equal(engineHint.textContent, inEnglish);
 
       // 3. Switch to Arabic via shared i18n without manual renderer invocation
       i18n.setLocale('ar');
 
       // 4. Assert client-owned copy changed
       assert.equal(trigger.textContent, 'اللعب ضد الحاسوب');
-      assert.equal(noviceLabel?.textContent, 'مبتدئ');
-      assert.equal(clubLabel?.textContent, 'نادي');
-      assert.equal(masterLabel?.textContent, 'أستاذ');
       assert.ok(whiteLabel?.textContent.includes('الأبيض'));
       assert.ok(blackLabel?.textContent.includes('الأسود'));
-      assert.equal(
-        levelHint.textContent,
-        'يرتكب أخطاء تكتيكية متكررة. الأفضل للمبتدئين في تعلم الأنماط الأساسية.',
-      );
+      assert.equal(engineHint.textContent, i18n.t('bot.engine.leela.blurb'));
+      assert.notEqual(engineHint.textContent, inEnglish);
 
       // 5. Assert selected options and state preserved across relocalization
-      assert.equal(noviceRadio.checked, true);
+      assert.equal(leelaRadio.checked, true);
+      assert.equal(level('5').checked, true);
       assert.equal(blackRadio.checked, true);
 
       // 6. Dispose dialog and test unsubscription
@@ -921,7 +907,6 @@ describe('play-bot dialog: dynamic relocalization, option preservation, and disp
 
       // 8. Assert disposed dialog ceased reacting to locale change
       assert.equal(trigger.textContent, 'اللعب ضد الحاسوب');
-      assert.equal(clubLabel?.textContent, 'نادي');
     } finally {
       dialog.dispose();
     }

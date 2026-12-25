@@ -63,10 +63,20 @@ test('play vs computer dialog — open, focus trap, escape close, and game creat
   await trigger.click();
   await expect(dialog).toBeVisible();
 
-  // Select level (e.g. Master) and color (White)
-  const masterRadio = dialog.locator('input[name="pb-level"][value="master"]');
-  await masterRadio.check({ force: true });
-  await expect(masterRadio).toBeChecked();
+  // Watching two engines asks for a level per colour instead of the player's own side.
+  await dialog.getByRole('radio', { name: 'Watch two engines' }).check();
+  await expect(dialog.locator('input[name="pb-rival-level"]')).toHaveCount(8);
+  await expect(dialog.getByRole('group', { name: 'Black’s level' })).toBeVisible();
+  await expect(dialog.locator('input[name="pb-color"]').first()).toBeHidden();
+  await dialog.getByRole('radio', { name: 'Play it yourself' }).check();
+  await expect(dialog.getByRole('group', { name: 'Black’s level' })).toBeHidden();
+
+  // One engine on this server, so no choice of engine; levels from 1 to 8, then the colour.
+  await expect(dialog.locator('input[name="pb-engine"]').first()).toBeHidden();
+  await expect(dialog.locator('input[name="pb-level"]')).toHaveCount(8);
+  const strongest = dialog.locator('input[name="pb-level"][value="8"]');
+  await strongest.check({ force: true });
+  await expect(strongest).toBeChecked();
 
   const whiteRadio = dialog.locator('input[name="pb-color"][value="white"]');
   await whiteRadio.check({ force: true });
@@ -82,7 +92,7 @@ test('play vs computer dialog — open, focus trap, escape close, and game creat
   await dialog.locator('#pb-minutes').fill('7');
   const created = page.waitForRequest('**/v1/games/bot');
   await submitBtn.click();
-  expect((await created).postDataJSON().timeControl).toMatchObject({ initialMs: 420_000, incrementMs: 4_000 });
+  expect((await created).postDataJSON()).toMatchObject({ level: 'stockfish-8', timeControl: { initialMs: 420_000, incrementMs: 4_000 } });
 
   // Assert navigation to game page /game/...
   await expect(page).toHaveURL(/\/game\/[a-zA-Z0-9_-]+/, { timeout: 15_000 });

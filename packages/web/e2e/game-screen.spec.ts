@@ -103,7 +103,7 @@ test('the Arabic phone layout names the computer, keeps moves left to right, and
     await page.locator('dialog[open] button[type=submit], dialog[open] .button.primary').first().click();
     await expect(page).toHaveURL(/\/game\//, { timeout: 15_000 });
     await expect(page.locator('#player-white .player-name, #player-black .player-name')
-      .filter({ hasText: 'Computer · ' })).toBeVisible({ timeout: 15_000 });
+      .filter({ hasText: 'Stockfish level 3' })).toBeVisible({ timeout: 15_000 });
     await expect(page.locator('.player-name').filter({ hasText: name })).toBeVisible();
     await page.evaluate(() => {
       const select = document.querySelector<HTMLSelectElement>('#locale-select')!;
@@ -111,7 +111,7 @@ test('the Arabic phone layout names the computer, keeps moves left to right, and
       select.dispatchEvent(new Event('change', { bubbles: true }));
     });
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
-    await expect(page.locator('.player-name').filter({ hasText: 'الحاسوب · ' })).toBeVisible();
+    await expect(page.locator('.player-name').filter({ hasText: 'Stockfish 3' })).toBeVisible();
     const first = page.url();
     await page.click('#action-resign');
     await page.click('#confirm-resign-yes');

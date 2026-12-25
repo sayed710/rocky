@@ -2089,6 +2089,47 @@ test('mountLobby: successful play-bot submission navigates to the created standa
   }
 });
 
+test('mountLobby: the dialog can set two engines to play each other', async () => {
+  const { doc, elements } = createTestDoc();
+  const { client, botGameCalls } = makeFakeClient({ createBotGameResultId: 'game-engines-1' });
+  const target = globalThis as unknown as Record<string, unknown>;
+  const origWindow = target['window'];
+  target['window'] = { location: { href: '' } };
+
+  try {
+    mountTestLobby({ doc, client, isAuthenticated: () => true });
+    const mount = elements.get('play-bot-mount')!;
+    const form = mount.querySelector('form')!;
+    const choose = (name: string, value: string) => {
+      const radios = form.querySelectorAll<FakeDOMElement>(`input[name="${name}"]`);
+      for (const radio of radios) radio.checked = radio.value === value;
+      form.dispatchEvent({ type: 'change', target: radios.find((radio) => radio.checked) } as unknown as Event);
+    };
+    const [, , , rivalLevel, side] = form.querySelectorAll<FakeDOMElement>('fieldset');
+    assert.equal(rivalLevel!.hidden, true);
+
+    choose('pb-mode', 'watch');
+    assert.equal(rivalLevel!.hidden, false);
+    assert.equal(side!.hidden, true, 'the player has no side to choose');
+
+    choose('pb-level', '5');
+    choose('pb-rival-level', '5');
+    submit(form);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(botGameCalls.length, 0);
+    assert.equal(mount.querySelector('#pb-error')?.hidden, false, 'a level cannot play itself');
+
+    choose('pb-rival-level', '8');
+    submit(form);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const { level, against, color } = botGameCalls[0]!;
+    assert.deepEqual({ level, against, color }, { level: 'stockfish-8', against: 'stockfish-5', color: 'white' });
+  } finally {
+    if (origWindow === undefined) delete target['window'];
+    else target['window'] = origWindow;
+  }
+});
+
 test('POST-AUD-001: deferred bot creation cannot navigate after disposal', async () => {
   const pendingGame = deferred<GameSummary>();
   const { doc, elements } = createTestDoc();

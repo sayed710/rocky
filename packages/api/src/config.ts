@@ -242,6 +242,10 @@ export interface RateLimitConfig {
     readonly perUser: RateLimitEndpointConfig;
     readonly perIp: RateLimitEndpointConfig;
   };
+  readonly engineGame: {
+    readonly perUser: RateLimitEndpointConfig;
+    readonly perIp: RateLimitEndpointConfig;
+  };
 }
 
 export const DEFAULT_ACCESS_TOKEN_TTL_SEC = 15 * 60;
@@ -440,6 +444,12 @@ export const DEFAULT_RATE_LIMIT: RateLimitConfig = {
   gameReview: {
     perUser: { maxRequests: 2, windowMs: 10 * 60 * 1000 }, // 2 / 10 min
     perIp: { maxRequests: 6, windowMs: 10 * 60 * 1000 }, // 6 / 10 min
+  },
+  // Two engines play on to the end whether or not anyone still watches, so starting such games is
+  // bounded. A game against a person waits for that person and needs no bound of its own.
+  engineGame: {
+    perUser: { maxRequests: 6, windowMs: 10 * 60 * 1000 }, // 6 / 10 min
+    perIp: { maxRequests: 18, windowMs: 10 * 60 * 1000 }, // 18 / 10 min
   },
 };
 

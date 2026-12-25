@@ -8,14 +8,16 @@ export interface ReviewPreferences {
   readonly times: boolean;
   /** The analysis board's engine, and how many of its lines to show. */
   readonly engine: boolean;
+  /** Ask Leela instead of Stockfish, where the server has it. */
+  readonly leela: boolean;
   readonly lines: 1 | 2 | 3 | 4 | 5;
   /** Seconds between moves while a line or the game plays by itself. */
   readonly delay: 1 | 2 | 3;
 }
 
 const KEY = 'morphy.review';
-const DEFAULTS: ReviewPreferences = { voice: false, arrows: true, marks: true, bar: true, times: true, engine: true, lines: 3, delay: 1 };
-const SWITCHES = ['voice', 'arrows', 'marks', 'bar', 'times', 'engine'] as const;
+const DEFAULTS: ReviewPreferences = { voice: false, arrows: true, marks: true, bar: true, times: true, engine: true, leela: false, lines: 3, delay: 1 };
+const SWITCHES = ['voice', 'arrows', 'marks', 'bar', 'times', 'engine', 'leela'] as const;
 
 interface Store { value: ReviewPreferences; readonly listeners: Set<() => void> }
 const stores = new WeakMap<Document, Store>();

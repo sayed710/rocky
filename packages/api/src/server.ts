@@ -172,6 +172,7 @@ export function createApiServer(deps: ApiDependencies, options: ApiServerOptions
     learningRepository: deps.learningRepository,
     graphql: deps.graphql,
     analysis: deps.analysis,
+    leela: deps.leela,
     moveExplanation: deps.moveExplanation,
     mistakePrediction: deps.mistakePrediction,
     puzzleGeneration: deps.puzzleGeneration,

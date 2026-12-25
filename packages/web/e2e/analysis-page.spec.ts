@@ -54,6 +54,35 @@ const play = async (page: Page, from: string, to: string) => {
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const current = (page: Page) => page.locator('.lab-move[aria-current]');
 
+test('where the server has Leela, the player chooses whom to ask, and the choice stays', async ({ page }) => {
+  await openLab(page);
+  const which = page.getByRole('combobox', { name: 'Which engine' });
+  await expect(page.locator('.lab-lines li')).toHaveCount(3);
+  await expect(which).toBeHidden();
+
+  const asked: string[] = [];
+  await page.route('**/v1/capabilities', (route) => route.fulfill({ json: { capabilities: { analysis: true, leela: true } } }));
+  await page.route('**/v1/analysis', (route) => {
+    const { fen, multiPv, engine } = route.request().postDataJSON() as { fen: string; multiPv: number; engine?: string };
+    asked.push(engine ?? 'none named');
+    return route.fulfill({ json: engineAnswer(fen, multiPv) });
+  });
+  await page.reload();
+  await expect(which).toHaveValue('stockfish');
+  await expect.poll(() => asked).toEqual(['none named']);
+  await which.selectOption('leela');
+  await expect.poll(() => asked).toEqual(['none named', 'leela']);
+  for (const width of [1280, 795, 360]) {
+    await page.setViewportSize({ width, height: 800 });
+    const [row, choices] = await Promise.all(['.lab-engine-head', '.lab-engine-choices'].map((part) => page.locator(part).boundingBox()));
+    expect(choices!.x, `${width}`).toBeGreaterThanOrEqual(row!.x);
+    expect(choices!.x + choices!.width, `${width}`).toBeLessThanOrEqual(row!.x + row!.width + 0.5);
+  }
+  await page.reload();
+  await expect(which).toHaveValue('leela');
+  await expect.poll(() => asked.at(-1)).toBe('leela');
+});
+
 test('moves, side lines, the engine and the keys all follow the board', async ({ page }) => {
   const asked = await openLab(page);
   await expect(page.locator('.lab-lines li')).toHaveCount(3);
@@ -64,7 +93,7 @@ test('moves, side lines, the engine and the keys all follow the board', async ({
     const depth = page.locator('.lab-depth');
     await expect(depth).toContainText('Depth');
     expect(await depth.evaluate((e) => e.scrollWidth <= e.clientWidth), `depth fits at ${width}px`).toBe(true);
-    const box = (await depth.boundingBox())!, choices = (await page.locator('.lab-engine-head select').boundingBox())!;
+    const box = (await depth.boundingBox())!, choices = (await page.locator('.lab-engine-choices').boundingBox())!;
     expect(box.width, `depth has room at ${width}px`).toBeGreaterThanOrEqual(72);
     expect(box.x + box.width <= choices.x || box.y + box.height <= choices.y, `depth is clear of the choices at ${width}px`).toBe(true);
   }

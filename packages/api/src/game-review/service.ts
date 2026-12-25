@@ -1,5 +1,6 @@
 import type { MoveUci, OpeningDatabase } from '@chess-platform/ai-features';
 import { JobPriority, type EngineResult } from '@chess-platform/engine';
+import { isEngineGamePlayers } from '@chess-platform/game';
 import type { AnalysisOutcome, AnalysisPort, AnalyzeInput } from '../analysis/service.js';
 import { LimitedAnalysis } from '../analysis/limited-analysis.js';
 import type { RequestedAnalysisLimits } from '../analysis/limits.js';
@@ -70,7 +71,8 @@ export type GameReviewCutoffReason = 'historical_move' | 'move_limit';
 export type GameReviewOutcome = GameReviewInsights & {
   readonly gameId: string;
   readonly variant: string;
-  readonly playerColor: 'white' | 'black';
+  /** The side the reader played, or `null` for a game between two engines. */
+  readonly playerColor: 'white' | 'black' | null;
   readonly result: '1-0' | '0-1' | '1/2-1/2';
   readonly termination: string;
   readonly opening: GameReviewOpening | null;
@@ -149,13 +151,13 @@ export class GameReviewService {
     if (!game || game.gameId !== input.gameId) throw HttpError.notFound('completed game not found');
 
     const playerColor = playerColorFor(game, input.userId);
-    if (!playerColor) throw HttpError.notFound('completed game not found');
+    if (playerColor === undefined) throw HttpError.notFound('completed game not found');
 
     if (!this.supportsVariant(game.variant)) {
       throw HttpError.validation('unsupported variant', { variant: 'unsupported variant' });
     }
 
-    const moves = input.both ? game.moves : game.moves.filter((move) => move.by === (playerColor === 'white' ? 'w' : 'b'));
+    const moves = input.both || playerColor === null ? game.moves : game.moves.filter((move) => move.by === (playerColor === 'white' ? 'w' : 'b'));
     if (moves.length === 0) throw HttpError.validation('game has no moves to review');
 
     const totalPlayerMoves = moves.length;
@@ -291,9 +293,12 @@ function reviewAlternative(lines: readonly EngineResult[]): ReviewAlternative | 
   };
 }
 
-/** Resolve a participant's color without revealing whether a non-participant's game exists. */
-function playerColorFor(game: FinishedGameForReview, userId: string): 'white' | 'black' | undefined {
+/**
+ * Resolve a participant's color without revealing whether a non-participant's game exists.
+ * `null` is a game between two engines, which has no participant to keep it for.
+ */
+function playerColorFor(game: FinishedGameForReview, userId: string): 'white' | 'black' | null | undefined {
   if (game.white === userId) return 'white';
   if (game.black === userId) return 'black';
-  return undefined;
+  return isEngineGamePlayers(game) ? null : undefined;
 }

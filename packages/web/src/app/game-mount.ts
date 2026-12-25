@@ -419,6 +419,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   renderFocus();
   let isGamePlayer = false;
   let isHumanGame = false;
+  let canReview = false;
   let gameReviewPending = false;
   let currentReviewNoteKey: 'game.review.reviewingMoves' | null = null;
   let currentReviewErrorKey: 'game.review.unavailableError' | null = null;
@@ -458,11 +459,11 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   /** Recompute visibility and availability from game, capability, session, and request state. */
   const refreshGameReview = (): void => {
     const variantSupported = gameReviewSupportsVariant(gameReviewCapabilities, currentVariant);
-    if (gameReviewSectionEl) gameReviewSectionEl.hidden = !gameOver || !isGamePlayer || !variantSupported;
+    if (gameReviewSectionEl) gameReviewSectionEl.hidden = !gameOver || !canReview || !variantSupported;
     if (gameReviewProgressEl) gameReviewProgressEl.hidden = !gameReviewPending;
     if (gameReviewRunBtn) {
       gameReviewRunBtn.disabled = !gameOver
-        || !isGamePlayer
+        || !canReview
         || !variantSupported
         || gameReviewSessionId === null
         || gameReviewPending;
@@ -1596,6 +1597,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   const renderActionState = (state: GameActionState): void => {
     isGamePlayer = state.isPlayer;
     isHumanGame = state.isHumanGame;
+    canReview = state.canReview;
     gameOver = state.isOver;
     syncReply();
     renderFocus();
@@ -2083,7 +2085,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
         } else row.replaceChildren(moveLabel, verdict);
         row.addEventListener('click', () => {
           if (analysisDisposed || disposed || lastReviewResult !== review
-            || !gameOver || !isGamePlayer || gameReviewSessionId === null) return;
+            || !gameOver || !canReview || gameReviewSessionId === null) return;
           if (guideEl) {
             activeReviewButton?.removeAttribute('aria-current');
             row.setAttribute('aria-current', 'step');
@@ -2386,7 +2388,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
     selectedReviewFen !== null
     && authoritativeGameFen !== null
     && gameOver
-    && isGamePlayer
+    && canReview
     && gameReviewSessionId !== null
     && !disposed
     && !analysisDisposed;

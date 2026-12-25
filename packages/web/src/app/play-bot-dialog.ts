@@ -2,16 +2,19 @@
  * Play vs Computer dialog — the lobby's bot game launcher.
  *
  * A trigger button "Play vs Computer" opens a native `<dialog>` modal with options
- * for difficulty (Novice, Club, Master), side preference (White, Random, Black), and
+ * for the engine (where there is a choice), its level from 1 to 8, side preference (White, Random, Black), and
  * time control presets or the player's own minutes and increment.
+ *
+ * The same dialog starts a game between two engines for the player to watch. It then asks for the
+ * engine and level of each colour, and the choice of the player's own side goes away.
  *
  * It uses native `<dialog>` for built-in focus trapping and Escape handling. The
  * component owns its DOM and form state, delegating submission to `onSubmit`.
  */
-import type { BotLevel, SeekColor, TimeControl } from '../api/models.js';
+import type { AnalysisEngine, BotLevel, SeekColor, TimeControl } from '../api/models.js';
 import type { I18nManager } from '../i18n/manager.js';
 import { el } from './dom.js';
-import { BOT_LEVELS, DEFAULT_BOT_LEVEL, parseBotLevel } from './bot-levels.js';
+import { BOT_ENGINES, BOT_STEPS, DEFAULT_BOT_STEP, ENGINE_NAMES, type BotStep } from './bot-levels.js';
 import {
   CUSTOM_LIMITS, CUSTOM_PRESET_ID, DEFAULT_PRESET_ID, TIME_PRESETS, estimateSpeed, presetToTimeControl, validateCustomTime,
 } from './time-presets.js';
@@ -21,6 +24,8 @@ export interface CreateBotGameParams {
   readonly level: BotLevel;
   readonly color: SeekColor;
   readonly timeControl: TimeControl;
+  /** The engine playing `color` when the player only watches. */
+  readonly against?: BotLevel;
 }
 
 export interface PlayBotDialogCallbacks {
@@ -52,6 +57,14 @@ const COLOR_OPTIONS: readonly ColorOption[] = [
   { value: 'black', labelKey: 'bot.color.black', glyph: '♚' },
 ];
 
+const MODES = [
+  { value: 'play', labelKey: 'bot.mode.play' },
+  { value: 'watch', labelKey: 'bot.mode.watch' },
+] as const;
+
+/** The engine and level fields of one side; `rival` is asked for only when two engines play. */
+type EngineSide = 'pb' | 'pb-rival';
+
 export class PlayBotDialog {
   private readonly doc: Document;
   private readonly callbacks: PlayBotDialogCallbacks;
@@ -63,6 +76,11 @@ export class PlayBotDialog {
   private readonly form: HTMLFormElement;
   private readonly titleEl: HTMLElement;
   private readonly levelLegend: HTMLElement;
+  private readonly rivalEngineLegend: HTMLElement;
+  private readonly rivalEngineField: HTMLElement;
+  private readonly rivalLevelLegend: HTMLElement;
+  private readonly rivalLevelField: HTMLElement;
+  private readonly colorField: HTMLElement;
   private readonly colorLegend: HTMLElement;
   private readonly timeLegend: HTMLElement;
   private readonly minutes: HTMLInputElement;
@@ -71,12 +89,15 @@ export class PlayBotDialog {
   private readonly incrementLabel: HTMLElement;
   private readonly customFields: HTMLElement;
   private readonly unratedNote: HTMLElement;
-  private readonly levelHint: HTMLParagraphElement;
+  private readonly engineLegend: HTMLElement;
+  private readonly engineField: HTMLElement;
+  private readonly engineHint: HTMLParagraphElement;
   private readonly errorEl: HTMLParagraphElement;
   private readonly submitBtn: HTMLButtonElement;
   private readonly cancelBtn: HTMLButtonElement;
 
   private pending = false;
+  private hasLeela = false;
   private authenticated = false;
 
   constructor(opts: PlayBotDialogOptions) {
@@ -100,26 +121,26 @@ export class PlayBotDialog {
     // --- Title ---
     this.titleEl = el(d, 'h2', { id: 'pb-dialog-title' }, this.i18n.t('bot.title'));
 
-    // --- Difficulty fieldset ---
-    this.levelHint = el(d, 'p', { class: 'cg-hint', id: 'pb-level-hint' });
-    const levelSeg = el(d, 'div', { class: 'cg-segmented' });
-    for (const lvl of BOT_LEVELS) {
-      levelSeg.append(
-        this.segment('pb-level', lvl.id, this.i18n.t(lvl.labelKey), lvl.id === DEFAULT_BOT_LEVEL),
-      );
+    // --- Play or watch ---
+    const modeSeg = el(d, 'div', { class: 'cg-segmented', role: 'group', 'aria-labelledby': 'pb-dialog-title' },
+      ...MODES.map((mode) => this.segment('pb-mode', mode.value, this.i18n.t(mode.labelKey), mode.value === 'play')));
+
+    // --- Engine and level fieldsets ---
+    this.engineHint = el(d, 'p', { class: 'cg-hint', id: 'pb-engine-hint' });
+    const engine = this.engineFields('pb', 'stockfish', DEFAULT_BOT_STEP);
+    this.engineLegend = engine.engineLegend;
+    this.engineField = engine.engineField;
+    this.engineField.append(this.engineHint);
+    this.levelLegend = engine.levelLegend;
+    for (const radio of this.engineField.querySelectorAll<HTMLInputElement>('input[name="pb-engine"]')) {
+      radio.setAttribute('aria-describedby', 'pb-engine-hint');
     }
-    this.levelLegend = el(d, 'legend', {}, this.i18n.t('bot.level'));
-    const levelField = el(
-      d,
-      'fieldset',
-      { class: 'cg-field' },
-      this.levelLegend,
-      levelSeg,
-      this.levelHint,
-    );
-    for (const radio of levelSeg.querySelectorAll<HTMLInputElement>('input[name="pb-level"]')) {
-      radio.setAttribute('aria-describedby', 'pb-level-hint');
-    }
+    // One level above the other side's, so the two always differ to begin with.
+    const rival = this.engineFields('pb-rival', 'stockfish', '4');
+    this.rivalEngineLegend = rival.engineLegend;
+    this.rivalEngineField = rival.engineField;
+    this.rivalLevelLegend = rival.levelLegend;
+    this.rivalLevelField = rival.levelField;
 
     // --- Color fieldset ---
     const colorSeg = el(d, 'div', { class: 'cg-segmented' });
@@ -129,7 +150,7 @@ export class PlayBotDialog {
       );
     }
     this.colorLegend = el(d, 'legend', {}, this.i18n.t('bot.color'));
-    const colorField = el(
+    this.colorField = el(
       d,
       'fieldset',
       { class: 'cg-field' },
@@ -189,7 +210,7 @@ export class PlayBotDialog {
 
     // --- Form ---
     this.form = el(d, 'form', { class: 'cg-form', novalidate: '' });
-    this.form.append(levelField, colorField, timeField, this.unratedNote, this.errorEl, actions);
+    this.form.append(modeSeg, this.engineField, engine.levelField, this.rivalEngineField, this.rivalLevelField, this.colorField, timeField, this.unratedNote, this.errorEl, actions);
 
     // --- Dialog ---
     this.dialog = el(d, 'dialog', {
@@ -217,8 +238,9 @@ export class PlayBotDialog {
     });
     this.form.addEventListener('change', (e) => {
       const t = e.target;
-      if (t instanceof HTMLInputElement && t.name === 'pb-level') {
-        this.updateLevelHint();
+      if (t instanceof HTMLInputElement && (t.name === 'pb-mode' || t.name === 'pb-engine')) {
+        this.setError(null);
+        this.updateSides();
       }
       if (t instanceof HTMLInputElement && t.name === 'pb-time') {
         this.setError(null);
@@ -233,7 +255,7 @@ export class PlayBotDialog {
 
     opts.mount.replaceChildren(this.trigger, this.dialog);
     this.setAuthenticated(opts.initialAuthenticated ?? false);
-    this.updateLevelHint();
+    this.updateSides();
   }
 
   get isOpen(): boolean {
@@ -273,10 +295,57 @@ export class PlayBotDialog {
     return input ? input.value : null;
   }
 
-  private updateLevelHint(): void {
-    const selectedId = parseBotLevel(this.readChecked('pb-level'));
-    const option = BOT_LEVELS.find((opt) => opt.id === selectedId);
-    this.levelHint.textContent = option ? this.i18n.t(option.blurbKey) : '';
+  private chosen<T extends string>(name: string, among: readonly T[], fallback: T): T {
+    return among.find((value) => value === this.readChecked(name)) ?? fallback;
+  }
+
+  private engineFields(side: EngineSide, engine: AnalysisEngine, step: BotStep) {
+    const d = this.doc;
+    const engineLegend = el(d, 'legend', {});
+    const levelLegend = el(d, 'legend', {});
+    const engines = BOT_ENGINES.map((e) => this.segment(`${side}-engine`, e, ENGINE_NAMES[e], e === engine));
+    const steps = BOT_STEPS.map((s) => this.segment(`${side}-level`, s, s, s === step));
+    return {
+      engineLegend, levelLegend,
+      engineField: el(d, 'fieldset', { class: 'cg-field' }, engineLegend, el(d, 'div', { class: 'cg-segmented' }, ...engines)),
+      levelField: el(d, 'fieldset', { class: 'cg-field' }, levelLegend,
+        el(d, 'div', { class: 'cg-segmented pb-levels', dir: 'ltr' }, ...steps)),
+    };
+  }
+
+  private get watching(): boolean {
+    return this.readChecked('pb-mode') === 'watch';
+  }
+
+  private levelOf(side: EngineSide): BotLevel {
+    const engine = this.chosen(`${side}-engine`, BOT_ENGINES, 'stockfish');
+    return `${engine}-${this.chosen(`${side}-level`, BOT_STEPS, DEFAULT_BOT_STEP)}`;
+  }
+
+  /** Show the fields the chosen mode needs, and name each for the side it is about. */
+  private updateSides(): void {
+    const { watching, i18n } = this;
+    // The choice of engine is shown once the server says that it has both.
+    this.engineField.hidden = !this.hasLeela;
+    this.rivalEngineField.hidden = !this.hasLeela || !watching;
+    this.rivalLevelField.hidden = !watching;
+    this.colorField.hidden = watching;
+    this.engineHint.hidden = watching;
+    this.engineHint.textContent = i18n.t(`bot.engine.${this.chosen('pb-engine', BOT_ENGINES, 'stockfish')}.blurb`);
+    this.engineLegend.textContent = i18n.t(watching ? 'bot.engine.white' : 'bot.engine');
+    this.levelLegend.textContent = i18n.t(watching ? 'bot.level.white' : 'bot.level');
+    this.rivalEngineLegend.textContent = i18n.t('bot.engine.black');
+    this.rivalLevelLegend.textContent = i18n.t('bot.level.black');
+    this.unratedNote.textContent = i18n.t(watching ? 'bot.watchNote' : 'bot.unratedNote');
+  }
+
+  /** Offer Leela beside Stockfish: only a server that has it can play it. */
+  offerLeela(): void {
+    this.hasLeela = true;
+    const rival = this.form.querySelector<HTMLInputElement>('input[name="pb-rival-engine"][value="leela"]');
+    // The more interesting pair, unless the player is already choosing one.
+    if (rival && !this.watching) rival.checked = true;
+    this.updateSides();
   }
 
   /** The chosen time, or null after saying which of the player's own numbers is out of range. */
@@ -296,10 +365,16 @@ export class PlayBotDialog {
   }
 
   private gather(): CreateBotGameParams | null {
-    const level = parseBotLevel(this.readChecked('pb-level'));
-    const color = (this.readChecked('pb-color') ?? 'random') as SeekColor;
+    const level = this.levelOf('pb');
+    const rival = this.watching ? this.levelOf('pb-rival') : undefined;
+    if (rival === level) {
+      this.setError(this.i18n.t('bot.error.sameEngine'));
+      return null;
+    }
     const timeControl = this.readTime();
-    return timeControl && { level, color, timeControl };
+    if (!timeControl) return null;
+    if (rival) return { level: rival, against: level, color: 'white', timeControl };
+    return { level, color: (this.readChecked('pb-color') ?? 'random') as SeekColor, timeControl };
   }
 
   private async submit(): Promise<void> {
@@ -369,23 +444,18 @@ export class PlayBotDialog {
   relocalize(): void {
     this.trigger.textContent = this.i18n.t('bot.title');
     this.titleEl.textContent = this.i18n.t('bot.title');
-    this.levelLegend.textContent = this.i18n.t('bot.level');
     this.colorLegend.textContent = this.i18n.t('bot.color');
     this.timeLegend.textContent = this.i18n.t('bot.timeControl');
-    this.unratedNote.textContent = this.i18n.t('bot.unratedNote');
     this.cancelBtn.textContent = this.i18n.t('bot.cancel');
     this.submitBtn.textContent = this.pending ? this.i18n.t('bot.starting') : this.i18n.t('bot.start');
     if (!this.authenticated) {
       this.trigger.title = this.i18n.t('bot.signInToPlay');
     }
 
-    // Retranslate difficulty option labels without disturbing checked radio states
-    for (const lvl of BOT_LEVELS) {
-      const radio = this.form.querySelector<HTMLInputElement>(`input[name="pb-level"][value="${lvl.id}"]`);
-      const segLabel = radio?.closest('label')?.querySelector('.cg-seg-label');
-      if (segLabel) {
-        segLabel.textContent = this.i18n.t(lvl.labelKey);
-      }
+    for (const mode of MODES) {
+      const radio = this.form.querySelector<HTMLInputElement>(`input[name="pb-mode"][value="${mode.value}"]`);
+      const label = radio?.closest('label')?.querySelector('.cg-seg-label');
+      if (label) label.textContent = this.i18n.t(mode.labelKey);
     }
 
     // Retranslate color option labels without disturbing checked radio states
@@ -415,7 +485,7 @@ export class PlayBotDialog {
     this.minutesLabel.textContent = this.i18n.t('lobby.minutes');
     this.incrementLabel.textContent = this.i18n.t('lobby.incrementSeconds');
 
-    this.updateLevelHint();
+    this.updateSides();
   }
 
   dispose(): void {

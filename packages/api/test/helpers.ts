@@ -137,6 +137,8 @@ export interface HarnessOptions {
   readonly graphqlIntrospection?: boolean;
   /** Override the anti-cheat evaluator (e.g. to make it throw) for edge-case tests. */
   readonly antiCheatEvaluator?: PositionEvaluator;
+  /** Leela beside it (ADR-0177). */
+  readonly leela?: import('../src/analysis/service').AnalysisService;
   /** Inject an optional engine analysis service. */
   readonly analysis?: import('../src/analysis/service').AnalysisService;
   /** Inject an optional move explanation service. */
@@ -311,6 +313,7 @@ export async function startHarness(
     ...(learningRepository ? { learningRepository } : {}),
     ...(graphql ? { graphql } : {}),
     ...(harnessOptions.analysis ? { analysis: harnessOptions.analysis } : {}),
+    ...(harnessOptions.leela ? { leela: harnessOptions.leela } : {}),
     ...(harnessOptions.moveExplanation ? { moveExplanation: harnessOptions.moveExplanation } : {}),
     ...(harnessOptions.mistakePrediction ? { mistakePrediction: harnessOptions.mistakePrediction } : {}),
     ...(harnessOptions.puzzleGeneration ? { puzzleGeneration: harnessOptions.puzzleGeneration } : {}),

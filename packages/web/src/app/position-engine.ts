@@ -1,8 +1,8 @@
-import type { AnalysisResponse, AnalyzeRequest } from '../api/models.js';
+import type { AnalysisEngine, AnalysisResponse, AnalyzeRequest } from '../api/models.js';
 import { classifyFailure, type AnalysisFailure } from './analysis-controller.js';
 
 export type EngineState = 'idle' | 'thinking' | 'waiting' | Exclude<AnalysisFailure, 'rate-limited'>;
-export interface EngineQuestion { readonly fen: string; readonly variant: string }
+export interface EngineQuestion { readonly fen: string; readonly variant: string; readonly engine?: AnalysisEngine }
 
 /** A quick look: most positions are left again within seconds. */
 const THINK_MS = 900;
@@ -31,7 +31,7 @@ export function positionEngine(
   let state: EngineState = 'idle';
   let cancel = (): void => {};
   let disposed = false;
-  const key = ({ fen, variant }: EngineQuestion): string => `${variant} ${fen}`;
+  const key = ({ fen, variant, engine }: EngineQuestion): string => `${engine ?? ''} ${variant} ${fen}`;
   const known = (question: EngineQuestion): boolean => (answers.get(key(question))?.lines ?? 0) >= lines;
 
   function report(next: EngineState): void {
@@ -48,7 +48,7 @@ export function positionEngine(
     const asked = lines;
     report('thinking');
     try {
-      const response = await analyse({ fen: question.fen, variant: question.variant, movetimeMs: THINK_MS, multiPv: asked });
+      const response = await analyse({ ...question, movetimeMs: THINK_MS, multiPv: asked });
       if (answers.size >= MAX_KEPT) answers.clear();
       answers.set(key(question), { lines: asked, response });
       running = false;

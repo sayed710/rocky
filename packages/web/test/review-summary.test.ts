@@ -215,3 +215,22 @@ test('coach: without evaluations it falls back to phases, then to the move class
   assert.equal(coachSummary(review({ moves }), false), 'You won by checkmate. Moves worth another look: \u20661\u2069.');
   assert.doesNotMatch(coachSummary(review({ moves: [move(1, [NaN, 0.1])] }), false), /NaN/);
 });
+
+test('a game between two engines is told by colour: nobody reading it won or lost', () => {
+  const players = { white: player(), black: player() };
+  const moves = [move(1, [0.5, 0.5]), move(2, [0.5, 0.45]), move(3, [0.55, 0.15]), move(4, [0.85, 0.85])];
+  const say = (patch: Patch, ar = false) => coachSummary(review({ playerColor: null, ...patch }), ar);
+
+  const root = render(review({ players, playerColor: null }), false, { white: 'Stockfish', black: 'Leela' });
+  assert.equal(root.querySelector('#rs-white')?.textContent, 'StockfishWhite');
+  assert.equal(root.querySelector('#rs-black')?.textContent, 'LeelaBlack');
+
+  assert.equal(say({ result: '0-1', moves }),
+    'Black won by checkmate. It turned on \u20662.\u00a0Qd5\u2069, when White’s winning chances fell from \u206655%\u2069 to \u206615%\u2069.');
+  assert.match(say({ result: '1-0', moves }), /^White won by checkmate\. The costliest move was \u20662\.\u00a0Qd5\u2069: White’s/);
+  assert.equal(say({ result: '1/2-1/2', termination: 'threefold' }), 'The game was drawn by threefold repetition.');
+  assert.equal(say({ result: '1-0', termination: 'toString' }), 'White won.');
+  assert.match(say({ result: '1-0', moves: [move(1, [0.5, 0.5]), move(2, [0.5, 0.48])] }), /No single move decided it/);
+  assert.equal(say({ result: '1/2-1/2', termination: 'threefold' }, true), 'المباراة خلصت تعادل بتكرار الوضعية ثلاث مرات.');
+  assert.doesNotMatch(say({ result: '0-1', moves }, true) + say({ result: '1-0', moves }, true), /فرصتك|كسبت|خسرت/);
+});

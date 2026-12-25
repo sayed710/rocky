@@ -18,7 +18,7 @@ import type { MoveView, WsColor, Role, Variant, TimeControl } from '../net/ws-pr
 import { applyMove } from '../core/mover.js';
 import type { PromotionRole } from '../core/interaction.js';
 import { interpolateRemaining } from '@chess-platform/realtime-gateway/latency';
-import { isHumanGamePlayers } from '@chess-platform/game';
+import { isEngineGamePlayers, isHumanGamePlayers } from '@chess-platform/game';
 import type { I18nManager } from '../i18n/manager.js';
 
 /**
@@ -36,6 +36,8 @@ function awaitingReadiness(state: GameSyncState): boolean {
 export interface GameActionState {
   readonly isPlayer: boolean;
   readonly isHumanGame: boolean;
+  /** A finished game is reviewed by its players; one between two engines, by anyone. */
+  readonly canReview: boolean;
   readonly connected: boolean;
   readonly isOver: boolean;
   readonly canAbort: boolean;
@@ -508,6 +510,7 @@ export class GameController {
     const isPlayer = state.myColor !== null;
     const players = state.snapshot?.players;
     const isHumanGame = players !== undefined && isHumanGamePlayers(players);
+    const canReview = isPlayer || (players !== undefined && isEngineGamePlayers(players));
     const connected = state.connected;
     const isOver = state.status?.over ?? false;
     const canAbort = state.ply < 2 && !state.recovering;
@@ -525,6 +528,7 @@ export class GameController {
     const actionChanged = this.currentActionState === undefined
       || this.currentActionState.isPlayer !== isPlayer
       || this.currentActionState.isHumanGame !== isHumanGame
+      || this.currentActionState.canReview !== canReview
       || this.currentActionState.connected !== connected
       || this.currentActionState.isOver !== isOver
       || this.currentActionState.canAbort !== canAbort
@@ -539,6 +543,7 @@ export class GameController {
       this.currentActionState = {
         isPlayer,
         isHumanGame,
+        canReview,
         connected,
         isOver,
         canAbort,

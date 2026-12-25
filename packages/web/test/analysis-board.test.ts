@@ -118,6 +118,25 @@ test('the engine asks once per position, most important first, and again only fo
   engine.dispose();
 });
 
+test('two engines keep their own answers about one position', async () => {
+  const asked: string[] = [];
+  const { engine, waits, elapse } = queue(async (body) => {
+    asked.push(body.engine ?? 'usual');
+    return answer(body.fen, line(body.engine === 'leela' ? 'g1f3' : 'e2e4', cp(1)));
+  });
+  const usual = { fen: START, variant: 'standard' }, leela = { ...usual, engine: 'leela' as const };
+  engine.want([usual], 1);
+  await elapse();
+  engine.want([leela], 1);
+  await elapse();
+  assert.deepEqual(asked, ['usual', 'leela']);
+  assert.equal(engine.answer(usual)?.lines[0]?.moves[0], 'e2e4');
+  assert.equal(engine.answer(leela)?.lines[0]?.moves[0], 'g1f3');
+  engine.want([usual], 1);
+  assert.equal(waits.length, 0, 'going back to an engine shows what it already said');
+  engine.dispose();
+});
+
 test('a busy server is asked again later, and a refusal stops the queue', async () => {
   const errors = [{ status: 429 }, { status: 409, details: { reason: 'active_human_game' } }];
   let calls = 0;

@@ -3670,6 +3670,16 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too many games between two engines",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -15955,6 +15965,7 @@
               "messaging",
               "community",
               "analysis",
+              "leela",
               "moveExplanation",
               "mistakePrediction",
               "puzzleGeneration",
@@ -15991,6 +16002,9 @@
                 "type": "boolean"
               },
               "analysis": {
+                "type": "boolean"
+              },
+              "leela": {
                 "type": "boolean"
               },
               "moveExplanation": {
@@ -16702,9 +16716,25 @@
             "enum": [
               "novice",
               "club",
-              "master"
+              "master",
+              "stockfish-1",
+              "stockfish-2",
+              "stockfish-3",
+              "stockfish-4",
+              "stockfish-5",
+              "stockfish-6",
+              "stockfish-7",
+              "stockfish-8",
+              "leela-1",
+              "leela-2",
+              "leela-3",
+              "leela-4",
+              "leela-5",
+              "leela-6",
+              "leela-7",
+              "leela-8"
             ],
-            "description": "Engine bot strength level."
+            "description": "Engine bot strength level. The leela levels answer 503 where Leela is not installed."
           },
           "variant": {
             "type": "string",
@@ -16729,7 +16759,32 @@
               "black",
               "random"
             ],
-            "description": "Human player's color preference. Defaults to 'random'."
+            "description": "Human player's color preference. Defaults to 'random'. With `against`, the side of that engine."
+          },
+          "against": {
+            "type": "string",
+            "enum": [
+              "novice",
+              "club",
+              "master",
+              "stockfish-1",
+              "stockfish-2",
+              "stockfish-3",
+              "stockfish-4",
+              "stockfish-5",
+              "stockfish-6",
+              "stockfish-7",
+              "stockfish-8",
+              "leela-1",
+              "leela-2",
+              "leela-3",
+              "leela-4",
+              "leela-5",
+              "leela-6",
+              "leela-7",
+              "leela-8"
+            ],
+            "description": "Another engine to play in the human player's place, for the caller to watch. Must differ from `level`."
           }
         },
         "additionalProperties": false
@@ -19520,6 +19575,14 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 5
+          },
+          "engine": {
+            "type": "string",
+            "enum": [
+              "stockfish",
+              "leela"
+            ],
+            "description": "Which engine to ask. Defaults to 'stockfish'."
           }
         },
         "additionalProperties": false
@@ -21145,11 +21208,16 @@
                 ]
               },
               "playerColor": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "enum": [
                   "white",
-                  "black"
-                ]
+                  "black",
+                  null
+                ],
+                "description": "The side the reader played; null for a game between two engines."
               },
               "result": {
                 "type": "string",
@@ -21324,11 +21392,16 @@
                 ]
               },
               "playerColor": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "enum": [
                   "white",
-                  "black"
-                ]
+                  "black",
+                  null
+                ],
+                "description": "The side the reader played; null for a game between two engines."
               },
               "result": {
                 "type": "string",

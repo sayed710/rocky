@@ -13,6 +13,7 @@
  * re-checked together with the position AFTER it, because either can change while it thinks.
  */
 
+import { setTimeout as delay } from 'node:timers/promises';
 import type { AnalysisProvider } from '@chess-platform/engine';
 import { JobPriority } from '@chess-platform/engine';
 import {
@@ -26,12 +27,26 @@ import {
 } from '@chess-platform/realtime-gateway';
 import { botAccountByUserId } from '@chess-platform/api';
 import type { Counter, Histogram, Logger } from '@chess-platform/api';
+import { isEngineGamePlayers } from '@chess-platform/game';
 
 /**
  * Fixed think time allocated for engine bot moves (300ms).
  * Gives humanlike response time while keeping UCI worker utilization low.
  */
 const BOT_THINK_TIME_MS = 300;
+
+/**
+ * A level that thinks for a second would lose a short game on the clock, so it never spends more
+ * than a thirtieth of the time left. A game without a clock reports none left.
+ */
+function thinkTime(timeMs: number, { clock, turn, timeControl }: StateView): number {
+  if (timeControl.kind === 'unlimited') return timeMs;
+  return Math.max(MIN_THINK_TIME_MS, Math.min(timeMs, Math.floor(clock[turn] / 30)));
+}
+const MIN_THINK_TIME_MS = 20;
+
+/** The shortest time a move takes in a game between two engines, so that a person can follow it. */
+const ENGINE_GAME_PACE_MS = 900;
 
 /** How often a replica that does not own a bot game checks back; serve.ts passes the lease TTL. */
 const DEFAULT_NON_OWNER_RECHECK_MS = 30_000;
@@ -52,6 +67,8 @@ export interface EngineBotMoverOptions {
   readonly router: CommandRouter;
   readonly pubsub: PubSub;
   readonly provider: AnalysisProvider;
+  /** Plays the Leela accounts. Without it their moves fail and are logged. */
+  readonly leela?: AnalysisProvider;
   readonly ownership?: BotMoveOwnership;
   /** Interval at which a non-owner re-checks a registered game (see `scheduleRecheck`). */
   readonly nonOwnerRecheckMs?: number;
@@ -66,6 +83,7 @@ export class EngineBotMover {
   private readonly router: CommandRouter;
   private readonly pubsub: PubSub;
   private readonly provider: AnalysisProvider;
+  private readonly leela?: AnalysisProvider;
   private readonly ownership?: BotMoveOwnership;
   private readonly nonOwnerRecheckMs: number;
   private readonly logger?: Logger;
@@ -96,6 +114,7 @@ export class EngineBotMover {
     this.router = opts.router;
     this.pubsub = opts.pubsub;
     this.provider = opts.provider;
+    this.leela = opts.leela;
     this.ownership = opts.ownership;
     this.nonOwnerRecheckMs = opts.nonOwnerRecheckMs ?? DEFAULT_NON_OWNER_RECHECK_MS;
     this.logger = opts.logger;
@@ -227,17 +246,23 @@ export class EngineBotMover {
     }
 
     const startTime = performance.now();
+    const watched = isEngineGamePlayers(state.players);
     try {
-      const result = await this.provider.play({
+      const provider = botAcc.leela ? this.leela : this.provider;
+      if (!provider) throw new Error('Leela is not configured (set LC0_PATH)');
+      const { timeMs = BOT_THINK_TIME_MS, ...limits } = botAcc.limits ?? {};
+      const result = await provider.play({
         fen: state.fen,
         variant: state.variant,
-        limits: { timeMs: BOT_THINK_TIME_MS },
+        limits: { ...limits, timeMs: thinkTime(timeMs, state) },
         strength: botAcc.strength,
-        priority: JobPriority.BotMove,
+        // A person waiting for a reply comes before a game that only plays for show.
+        priority: watched ? JobPriority.LiveAnalysis : JobPriority.BotMove,
       });
 
       const durationSec = (performance.now() - startTime) / 1000;
       this.moveSecondsHistogram?.observe(durationSec);
+      if (watched) await delay(thinkTime(ENGINE_GAME_PACE_MS, state) - durationSec * 1000);
 
       // Ownership and the game can both move on while the engine thinks. Submit only if this
       // node still owns the game and it is still the exact position the move was computed for.

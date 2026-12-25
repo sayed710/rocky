@@ -6,6 +6,7 @@
  * from environment variables with safe defaults and bounded ceilings.
  */
 
+import { Position } from '@chess-platform/core';
 import type {
   AnalysisCache,
   AnalysisOrchestrationObserver,
@@ -17,6 +18,7 @@ import {
   builtinPlugins,
   createEngineManager,
   InMemoryLruCache,
+  lc0Plugin,
 } from '@chess-platform/engine';
 import { DEFAULT_MISTAKE_THRESHOLDS, MistakePredictor } from '@chess-platform/ai-features';
 import { coreFenValidator } from './fen-validator.js';
@@ -317,6 +319,51 @@ export function createAnalysisFromEnv(
         await tier?.shutdown();
       }
     },
+  };
+}
+
+/** Reading Leela's network from disk takes seconds, on a graphics card that may be busy. */
+const LEELA_START_MS = 60_000;
+
+/**
+ * Leela Chess Zero (ADR-0177), or `undefined` where `LC0_PATH` is unset. `LC0_WEIGHTS` names the
+ * network; without it Leela takes the newest one beside the binary. One worker: it has the graphics
+ * card to itself. It starts at once and stays, so no player waits for the network to load.
+ */
+export function createLeelaEngine(env: NodeJS.ProcessEnv = process.env): EngineManager | undefined {
+  if (!env['LC0_PATH']) return undefined;
+  const settings = analysisSettingsFromEnv(env);
+  const weights = env['LC0_WEIGHTS'];
+  const engine = createEngineManager({
+    plugins: [lc0Plugin],
+    minWorkers: 1,
+    maxWorkers: 1,
+    capacityPerClass: settings.queueCapacity,
+    initTimeoutMs: LEELA_START_MS,
+    watchdogMs: LEELA_START_MS,
+    config: weights ? { options: { WeightsFile: weights } } : {},
+    fenValidator: coreFenValidator,
+    cache: new InMemoryLruCache(settings.cacheEntries),
+  });
+  // Leela reads the network at her first search, not when she starts, so give her one now. If that
+  // fails, the first request that needs her tries again and reports it.
+  engine.play({ fen: Position.initial().fen(), variant: 'standard', limits: { nodes: 1 } }).catch(() => undefined);
+  return engine;
+}
+
+/** Leela as a second opinion on the analysis board. Reviews and every other feature stay on the usual engine. */
+export function createLeelaFromEnv(env: NodeJS.ProcessEnv = process.env): AnalysisComposition | undefined {
+  const engine = createLeelaEngine(env);
+  if (!engine) return undefined;
+  return {
+    service: new AnalysisService({
+      provider: engine,
+      policy: analysisLimitsPolicyFromEnv(env),
+      timeoutGraceMs: LEELA_START_MS,
+      supportsVariant: (variant) => engine.supportsVariant(variant),
+      supportsMultiPv: (variant, count) => engine.supportsMultiPv(variant, count),
+    }),
+    shutdown: (options = {}) => engine.shutdown(options),
   };
 }
 

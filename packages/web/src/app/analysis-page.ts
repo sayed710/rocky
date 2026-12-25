@@ -9,6 +9,7 @@ import { moveTable } from './analysis-moves.js';
 import { openAnalysisPicker, openSave, type OpenedAnalysis } from './analysis-open.js';
 import { practiceMove, type PracticeLevel } from './analysis-practice.js';
 import { mountBoard } from './board.js';
+import { BOT_ENGINES, ENGINE_NAMES } from './bot-levels.js';
 import { el } from './dom.js';
 import { mountEvalBar, type Evaluation } from './eval-bar.js';
 import { gradeMove } from './move-grade.js';
@@ -33,6 +34,8 @@ export interface AnalysisPageOptions {
   /** Settles once the saved sign-in has been tried. */
   readonly restored: Promise<unknown>;
   readonly session: () => { readonly userId: string; readonly handle: string } | null;
+  /** Whether the server has Leela beside Stockfish. */
+  readonly leela?: Promise<boolean>;
 }
 
 const LINE_MOVES = 12;
@@ -51,7 +54,7 @@ const evaluationOf = (value: AnalysisEvaluation, fen: string): Evaluation => {
 };
 
 /** The free analysis board: any position, any line, with the engine and the opening book beside it. */
-export function mountAnalysisPage({ doc, root: page, client, i18n, restored, session }: AnalysisPageOptions) {
+export function mountAnalysisPage({ doc, root: page, client, i18n, restored, session, leela }: AnalysisPageOptions) {
   const win = doc.defaultView!;
   const sounds = moveAudio(win);
   const query = new URLSearchParams(win.location.search);
@@ -68,7 +71,13 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
 
   const engine = positionEngine((body) => client.analysis.analyse(body), () => draw());
   const variantOf = (at: MoveNode) => at.position.variant;
-  const question = (at: MoveNode) => ({ fen: at.fen, variant: variantOf(at) });
+  let hasLeela = false;
+  void leela?.then((has) => { hasLeela = has; if (has && !disposed) { draw(); look(); } });
+  /** Leela knows ordinary chess and Chess960; every other game stays with the usual engine. */
+  const canAskLeela = (at: MoveNode): boolean => hasLeela && ['standard', 'chess960'].includes(variantOf(at));
+  const question = (at: MoveNode) => ({
+    fen: at.fen, variant: variantOf(at), ...(reviewPreferences(doc).leela && canAskLeela(at) ? { engine: 'leela' as const } : {}),
+  });
   const answer = (at: MoveNode | null): AnalysisResponse | undefined => (at ? engine.answer(question(at)) : undefined);
   const uciPath = (at: MoveNode): string[] => pathTo(at).map((step) => step.uci);
   const openingKey = (at: MoveNode): string => uciPath(at).join(' ');
@@ -198,10 +207,12 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
     const count = el(doc, 'select', { 'aria-label': t('Number of lines', 'عدد الخطوط') }, ...[1, 2, 3, 4, 5].map((n) =>
       el(doc, 'option', { value: String(n) }, t(n === 1 ? '1 line' : `${n} lines`, ['خط', 'خطين', '3 خطوط', '4 خطوط', '5 خطوط'][n - 1]!))));
     count.addEventListener('change', () => setReviewPreferences(doc, { lines: Number(count.value) as ReviewPreferences['lines'] }));
+    const which = el(doc, 'select', { 'aria-label': t('Which engine', 'أنهي محرك') }, ...BOT_ENGINES.map((name) => el(doc, 'option', { value: name }, ENGINE_NAMES[name])));
+    which.addEventListener('change', () => setReviewPreferences(doc, { leela: which.value === 'leela' }));
     const settings = button('⚙', t('Board settings', 'إعدادات الرقعة'), () => openReviewSettings(doc, ar, false), 'button rg-icon');
     const engineHead = el(doc, 'div', { class: 'lab-engine-head rd-switch' },
       el(doc, 'label', { class: 'lab-engine-name' }, engineSwitch, el(doc, 'strong', {}, t('Engine', 'المحرك'))), depth,
-      el(doc, 'div', { class: 'lab-engine-choices' }, count, settings));
+      el(doc, 'div', { class: 'lab-engine-choices' }, which, count, settings));
     const lines = el(doc, 'ol', { class: 'lab-lines', 'aria-label': t('Engine lines', 'خطوط المحرك') });
 
     // --- What was played ---
@@ -376,6 +387,8 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
       const on = wanted && !practice;
       engineSwitch.checked = wanted;
       engineSwitch.disabled = practice !== null;
+      which.hidden = !canAskLeela(node);
+      which.value = question(node).engine ?? 'stockfish';
       count.value = String(shownLines);
       // The sign-in form is further down this very page.
       if (!session()) depth.replaceChildren(el(doc, 'a', { href: '#auth' }, t('Sign in to use the engine', 'سجّل دخولك عشان تستخدم المحرك')));

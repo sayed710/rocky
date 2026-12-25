@@ -98,6 +98,7 @@ import { AntiCheatAnalysisService } from './anti-cheat/analysis-service';
 import {
   analysisCacheSettingsFromEnv,
   createAnalysisFromEnv,
+  createLeelaFromEnv,
   createMistakePrediction,
   createPuzzleGeneration,
   workersPerEngine,
@@ -348,6 +349,9 @@ export function createPgDependencies(options: PgBootstrapOptions = {}): {
       }),
     );
 
+  // A second opinion on the analysis board, and nowhere else (ADR-0177).
+  const leelaComposition = createLeelaFromEnv();
+
   // Move Explanation (ADR-0115) needs *both* halves: an AI provider to write the prose and the
   // analysis subsystem above to ground it. Either one missing composes nothing, which is the point
   // — an explanation with no engine behind it is exactly the unfounded verdict this feature exists
@@ -539,6 +543,7 @@ export function createPgDependencies(options: PgBootstrapOptions = {}): {
     learningRepository,
     graphql,
     analysis: analysisComposition?.service,
+    leela: leelaComposition?.service,
     moveExplanation,
     mistakePrediction,
     puzzleGeneration,
@@ -604,7 +609,7 @@ export function createPgDependencies(options: PgBootstrapOptions = {}): {
     pool,
     shutdownAnalysis: async () => {
       try {
-        await analysisComposition?.shutdown();
+        await Promise.all([analysisComposition?.shutdown(), leelaComposition?.shutdown()]);
       } finally {
         await eventStore.closePlayerLocks();
       }

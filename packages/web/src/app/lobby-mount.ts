@@ -260,6 +260,8 @@ export interface LobbyMountDependencies {
   readonly isAuthenticated: () => boolean;
   readonly storage?: KeyValueStorage;
   readonly i18n: I18nManager;
+  /** Whether the server has Leela to play against. */
+  readonly leela?: Promise<boolean>;
 }
 
 /** The result of mounting the lobby view. */
@@ -277,7 +279,7 @@ export interface MountedLobby {
  * and delegated click handlers for seek cancellation and acceptance.
  */
 export function mountLobby(deps: LobbyMountDependencies): MountedLobby {
-  const { doc, client, isAuthenticated, storage, i18n } = deps;
+  const { doc, client, isAuthenticated, storage, i18n, leela } = deps;
   const preferenceStorage = storage ?? resolveBrowserStorage();
   const seekListEl = doc.getElementById('seek-list');
   const filterHostEl = doc.getElementById('seek-filter');
@@ -594,6 +596,7 @@ export function mountLobby(deps: LobbyMountDependencies): MountedLobby {
         },
       },
     });
+    void leela?.then((has) => { if (has && routeActive) playBotDialog?.offerLeela(); });
   }
 
   quickPlay?.addEventListener('click', chooseTime);

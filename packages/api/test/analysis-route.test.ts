@@ -125,6 +125,31 @@ test('POST /v1/analysis: happy path -> 200 with documented shape', async () => {
   }
 });
 
+test('POST /v1/analysis: Leela answers only when asked for by name, and only where she is installed', async () => {
+  const stockfish = new StubAnalysisProvider();
+  const leela = new StubAnalysisProvider();
+  stockfish.response = createMockLines();
+  leela.response = createMockLines().map((line) => ({ ...line, principalVariation: ['g1f3'] }));
+  const both = await startHarness({}, { analysis: new AnalysisService({ provider: stockfish }), leela: new AnalysisService({ provider: leela }) });
+  const alone = await startHarness({}, { analysis: new AnalysisService({ provider: stockfish }) });
+  try {
+    const first = async (h: typeof both, engine?: string) => {
+      const user = await h.makeUser(`asks-${engine ?? 'nobody'}`);
+      const res = await h.json('POST', '/v1/analysis', { token: user.token, body: { fen: START_FEN, variant: 'standard', ...(engine ? { engine } : {}) } });
+      return [res.status, res.body.lines?.[0]?.moves[0] ?? res.body.error.message];
+    };
+    assert.deepEqual(await first(both), [200, 'e2e4']);
+    assert.deepEqual(await first(both, 'stockfish'), [200, 'e2e4']);
+    assert.deepEqual(await first(both, 'leela'), [200, 'g1f3']);
+    assert.equal((await first(both, 'other'))[0], 422);
+    assert.deepEqual(await first(alone, 'leela'), [503, 'Leela is not configured']);
+    assert.equal((await both.json('GET', '/v1/capabilities')).body.capabilities.leela, true);
+  } finally {
+    await both.close();
+    await alone.close();
+  }
+});
+
 test('POST /v1/analysis: unknown field in the body -> 422 (strictObject)', async () => {
   const provider = new StubAnalysisProvider();
   const h = await startHarness({}, { analysis: new AnalysisService({ provider }) });
