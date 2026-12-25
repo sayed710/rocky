@@ -184,6 +184,15 @@ test('without an account the page says what it is for, and the library needs non
   await expect(page.locator('#puzzle-page')).toBeVisible();
 });
 
+test('signing out takes the puzzle and the figures away', async ({ page }) => {
+  await open(page, [LONG]);
+  await expect(board(page).locator('[data-square=c4] .cb-piece')).toBeVisible();
+  await page.locator('#auth-logout').click();
+  await expect(said(page)).toContainText('Sign in, or play as a guest');
+  await expect(board(page).locator('[data-square=c4] .cb-piece')).toHaveCount(0);
+  await expect(figures(page)).toBeHidden();
+});
+
 test('the menu leads to the rated puzzles and to the library', async ({ page }) => {
   await open(page, [MATE]);
   const menu = page.getByRole('button', { name: 'Menu: Learn', exact: true });

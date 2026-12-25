@@ -82,13 +82,18 @@ export function mountPuzzleTrainer({ doc, root: page, client, i18n, restored, se
     const mine = ++asks;
     win.clearTimeout(timer);
     const user = session()?.userId ?? null;
-    if (user !== owner) player = null;
+    const changed = user !== owner;
     owner = user;
     started = true;
     task = answered = change = null;
     saved = 'yes';
     state = user ? 'loading' : 'signed-out';
-    draw();
+    if (changed) {
+      // Nothing of the player before stays, neither the figures nor the position on the board.
+      player = null;
+      tearDown();
+      build();
+    } else draw();
     if (!user) return;
     const stale = (): boolean => disposed || mine !== asks;
     try {
