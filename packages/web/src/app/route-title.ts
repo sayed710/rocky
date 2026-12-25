@@ -5,7 +5,8 @@ import type { Route } from './router.js';
 /** What a tab, a bookmark and a search result call each page. Null where the page names itself. */
 const TITLES: Readonly<Record<Route['name'], MessageKey | null>> = {
   lobby: 'lobby.title',
-  puzzles: null,
+  puzzles: 'learning.puzzles.title',
+  'puzzle-library': null,
   analysis: 'game.analysis.page',
   mistakes: 'learning.mistakes.title',
   game: 'game.page',

@@ -504,6 +504,7 @@ export const arMessages = {
   "learning.navStudies": "الدراسات",
   "learning.endgames.title": "تدريب النهايات",
   "learning.mistakes.title": "تعلّم من أخطائك",
+  "learning.puzzles.title": "الألغاز",
   "learning.endgames.newPosition": "وضعية جديدة",
   "learning.endgames.playMove": "لعب النقلة",
   "learning.endgames.placeholder": "نقلتك بصيغة UCI (مثل e2e4)",

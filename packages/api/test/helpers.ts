@@ -162,6 +162,8 @@ export interface HarnessOptions {
   readonly withoutCoach?: boolean;
   /** Inject an optional endgame training service. */
   readonly endgameTraining?: import('../src/endgames/endgame-training-service').EndgameTrainingService;
+  /** Puzzles to train with; without them the trainer answers 503. */
+  readonly puzzleLibrary?: import('../src/puzzles').PuzzleLibrary;
   /** Inject completed-game review as a whole, so tests control its durable source and assessments. */
   readonly gameReview?: import('../src/game-review/service').GameReviewService;
   /**
@@ -205,7 +207,7 @@ export async function startHarness(
     clock,
     ids,
   });
-  const repos = createInMemoryRepositories(clock);
+  const repos = { ...createInMemoryRepositories(clock), ...(harnessOptions.puzzleLibrary && { puzzleLibrary: harnessOptions.puzzleLibrary }) };
   const tournamentRepo = new InMemoryTournamentsRepository();
   const hasher = new ScryptPasswordHasher({ N: 1024 }); // low cost for test speed
   const rateLimiter = harnessOptions.rateLimiter ?? new InMemoryRateLimiter(clock);

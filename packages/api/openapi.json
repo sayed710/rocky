@@ -3965,6 +3965,216 @@
         ]
       }
     },
+    "/v1/me/puzzles": {
+      "get": {
+        "summary": "The caller's puzzle rating and latest answers",
+        "tags": [
+          "users"
+        ],
+        "operationId": "get_v1_me_puzzles",
+        "responses": {
+          "200": {
+            "description": "The rating, or where a new player starts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PuzzlePlayer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/me/puzzles/next": {
+      "post": {
+        "summary": "Hand out a puzzle near the caller’s level",
+        "tags": [
+          "users"
+        ],
+        "operationId": "post_v1_me_puzzles_next",
+        "responses": {
+          "200": {
+            "description": "The puzzle and the player",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PuzzleTask"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unknown theme or difficulty",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The puzzle library is not available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "The same one comes back until it is answered, unless another theme or difficulty is asked for.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PuzzleRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/puzzles/{id}/answer": {
+      "post": {
+        "summary": "Rate the first answer to the puzzle the caller holds",
+        "tags": [
+          "users"
+        ],
+        "operationId": "post_v1_me_puzzles_by_id_answer",
+        "responses": {
+          "200": {
+            "description": "The new rating",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PuzzleOutcome"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The caller does not hold this puzzle, or answered it already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The puzzle library is not available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Puzzle id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PuzzleAnswer"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/games/{id}/review": {
       "post": {
         "summary": "Review a player's completed game with fixed-policy engine assessments",
@@ -21445,6 +21655,173 @@
             ],
             "format": "date-time",
             "description": "When the next card that is not due yet will be."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PuzzlePlayer": {
+        "type": "object",
+        "required": [
+          "rating",
+          "provisional",
+          "played",
+          "solved",
+          "streak",
+          "bestStreak",
+          "recent"
+        ],
+        "properties": {
+          "rating": {
+            "type": "integer"
+          },
+          "provisional": {
+            "type": "boolean",
+            "description": "True while too few puzzles are answered to trust the rating."
+          },
+          "played": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "solved": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "streak": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Solved in a row until now."
+          },
+          "bestStreak": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "recent": {
+            "type": "array",
+            "description": "The latest answers, newest first.",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "solved",
+                "rating",
+                "change"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "solved": {
+                  "type": "boolean"
+                },
+                "rating": {
+                  "type": "integer",
+                  "description": "The player’s rating after it."
+                },
+                "change": {
+                  "type": "integer"
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "PuzzleRequest": {
+        "type": "object",
+        "properties": {
+          "theme": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "Only puzzles with this Lichess theme, such as `fork`."
+          },
+          "difficulty": {
+            "type": "string",
+            "enum": [
+              "easier",
+              "normal",
+              "harder"
+            ],
+            "description": "Against the caller’s own rating."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PuzzleTask": {
+        "type": "object",
+        "required": [
+          "puzzle",
+          "player"
+        ],
+        "properties": {
+          "puzzle": {
+            "type": "object",
+            "required": [
+              "id",
+              "fen",
+              "line",
+              "rating",
+              "themes"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "fen": {
+                "type": "string",
+                "description": "The side to move is the one to play."
+              },
+              "line": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1,
+                "description": "The solution in UCI, the replies included."
+              },
+              "rating": {
+                "type": "integer"
+              },
+              "themes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "player": {
+            "$ref": "#/components/schemas/PuzzlePlayer"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PuzzleAnswer": {
+        "type": "object",
+        "required": [
+          "solved"
+        ],
+        "properties": {
+          "solved": {
+            "type": "boolean",
+            "description": "Solved without a wrong move or help."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PuzzleOutcome": {
+        "type": "object",
+        "required": [
+          "change",
+          "player"
+        ],
+        "properties": {
+          "change": {
+            "type": "integer"
+          },
+          "player": {
+            "$ref": "#/components/schemas/PuzzlePlayer"
           }
         },
         "additionalProperties": false

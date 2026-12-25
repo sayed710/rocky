@@ -9,6 +9,7 @@
 
 import type { Pool } from 'pg';
 import {postgresRaces} from './pg-races';
+import { filePuzzleLibrary } from './puzzles';
 import { ArenaService } from './tournament/arena.service';
 import { ArenaDeadlineWorker } from './tournament/arena-deadline-worker';
 import { uuidv7 } from '@chess-platform/persistence';
@@ -40,6 +41,7 @@ import {
   PgLearningRepository,
   PgStudyPartnerRepository,
   PgMistakesRepository,
+  PgPuzzleRatingsRepository,
   PgPlayerReportsRepository,
   missingMigrations,
 } from '@chess-platform/persistence/pg';
@@ -218,6 +220,8 @@ export function createPgRepositories(
     studyPartner: new PgStudyPartnerRepository(pool),
     playerReports: new PgPlayerReportsRepository(pool),
     mistakes: new PgMistakesRepository(pool),
+    puzzleRatings: new PgPuzzleRatingsRepository(pool),
+    puzzleLibrary: filePuzzleLibrary(),
   };
 }
 

@@ -9,6 +9,7 @@ const menus: Record<string, Item[]> = {
   ],
   courses: [
     ['✦','لغز اليوم','Daily puzzle','/','[data-practice=daily]'],
+    ['✦','ألغاز على مستواك','Puzzles at your level','/puzzles'],
     ['✦','مكتبة الألغاز','Puzzle library','/','[data-practice=bank]'],
     ['♗','دروس تفاعلية','Guided lessons','/','[data-practice=lessons]'],
     ['♜','مات في نقلتين','Mate in two','/','[data-practice=tactics]'],

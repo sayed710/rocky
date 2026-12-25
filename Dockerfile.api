@@ -164,6 +164,8 @@ COPY --from=builder --chown=node:node /app/packages/persistence/dist/ ./packages
 COPY --from=builder --chown=node:node /app/packages/persistence/migrations/ ./packages/persistence/migrations/
 COPY --from=builder --chown=node:node /app/packages/api/package.json ./packages/api/package.json
 COPY --from=builder --chown=node:node /app/packages/api/dist/ ./packages/api/dist/
+# The puzzle trainer reads the library the web package ships to the browser (ADR-0183).
+COPY --from=builder --chown=node:node /app/packages/web/public/training-v1.json ./packages/web/public/training-v1.json
 
 ENV NODE_ENV=production
 ENV PORT=8080

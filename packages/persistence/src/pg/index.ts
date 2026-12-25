@@ -31,6 +31,7 @@ export * from './learning';
 export * from './study-partner';
 export * from './player-reports';
 export * from './mistakes';
+export * from './puzzle-ratings';
 export * from './first-admin';
 export * from './analysis-cache';
 export * from './adjudication-types';

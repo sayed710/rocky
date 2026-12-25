@@ -2,6 +2,7 @@ import { ReviewBatches } from './game-review/batches.js';
 import { MAX_OUTSIDE_PLIES, outsideGameForReview } from './game-review/outside-game.js';
 import type { GameReviewOutcome } from './game-review/service.js';
 import { mistakeCards, nextBox } from './mistakes.js';
+import { PUZZLE_DIFFICULTIES, PuzzleTrainer, type PuzzleDifficulty } from './puzzles.js';
 /**
  * @packageDocumentation
  * The route table. Each route couples its OpenAPI contract, its auth policy, and
@@ -2388,6 +2389,68 @@ export function buildRouter(deps: RouteDeps): Router {
     async (ctx) => {
       await repos.mistakes.remove(requireAuth(ctx).userId, parseUuid(ctx.params['id']!, 'id'));
       return noContent();
+    },
+  );
+
+  // --- Rated puzzles (ADR-0183) --------------------------------------------
+  const puzzleTrainer = new PuzzleTrainer(repos.puzzleRatings, repos.puzzleLibrary, () => clock.now());
+
+  router.get(
+    '/v1/me/puzzles',
+    doc({
+      summary: "The caller's puzzle rating and latest answers",
+      tags: ['users'],
+      security: 'bearer',
+      responses: { 200: ['PuzzlePlayer', 'The rating, or where a new player starts'], 401: ['Error', 'Authentication required'] },
+    }),
+    PLAYER,
+    async (ctx) => json(200, await puzzleTrainer.player(requireAuth(ctx).userId), { 'Cache-Control': 'private, no-store' }),
+  );
+
+  router.post(
+    '/v1/me/puzzles/next',
+    doc({
+      summary: 'Hand out a puzzle near the caller’s level',
+      description: 'The same one comes back until it is answered, unless another theme or difficulty is asked for.',
+      tags: ['users'],
+      security: 'bearer',
+      requestSchema: 'PuzzleRequest',
+      responses: {
+        200: ['PuzzleTask', 'The puzzle and the player'],
+        401: ['Error', 'Authentication required'],
+        422: ['Error', 'Unknown theme or difficulty'],
+        503: ['Error', 'The puzzle library is not available'],
+      },
+    }),
+    PLAYER,
+    async (ctx) => {
+      const { userId } = requireAuth(ctx);
+      const body = strictObject(ctx.body, ['theme', 'difficulty']);
+      const difficulty = oneOf(optString(body, 'difficulty') ?? 'normal', Object.keys(PUZZLE_DIFFICULTIES) as PuzzleDifficulty[], 'difficulty');
+      return json(200, await puzzleTrainer.next(userId, optString(body, 'theme', { max: 40 }), difficulty), { 'Cache-Control': 'private, no-store' });
+    },
+  );
+
+  router.post(
+    '/v1/me/puzzles/:id/answer',
+    doc({
+      summary: 'Rate the first answer to the puzzle the caller holds',
+      tags: ['users'],
+      security: 'bearer',
+      params: [pathParam('id', 'Puzzle id')],
+      requestSchema: 'PuzzleAnswer',
+      responses: {
+        200: ['PuzzleOutcome', 'The new rating'],
+        401: ['Error', 'Authentication required'],
+        409: ['Error', 'The caller does not hold this puzzle, or answered it already'],
+        503: ['Error', 'The puzzle library is not available'],
+      },
+    }),
+    PLAYER,
+    async (ctx) => {
+      const { userId } = requireAuth(ctx);
+      const solved = reqBoolean(strictObject(ctx.body, ['solved']), 'solved');
+      return json(200, await puzzleTrainer.answer(userId, ctx.params['id']!, solved));
     },
   );
 
