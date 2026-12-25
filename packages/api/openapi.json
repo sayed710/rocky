@@ -3782,6 +3782,199 @@
         ]
       }
     },
+    "/v1/me/mistakes": {
+      "get": {
+        "summary": "The mistakes from the caller's own reviewed games that are due for practice",
+        "tags": [
+          "users"
+        ],
+        "operationId": "get_v1_me_mistakes",
+        "responses": {
+          "200": {
+            "description": "Up to 20 cards to ask now, and the totals",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MistakeSet"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Unavailable during an active human game: the cards hold engine moves",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/me/mistakes/{id}/answer": {
+      "post": {
+        "summary": "Record how a mistake went and learn when it is asked next",
+        "tags": [
+          "users"
+        ],
+        "operationId": "post_v1_me_mistakes_by_id_answer",
+        "responses": {
+          "200": {
+            "description": "When the card comes back",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MistakeSchedule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such card",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The card is not due, or was answered already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Card id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MistakeAnswer"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/mistakes/{id}": {
+      "delete": {
+        "summary": "Stop asking about one mistake",
+        "tags": [
+          "users"
+        ],
+        "operationId": "delete_v1_me_mistakes_by_id",
+        "responses": {
+          "204": {
+            "description": "Removed, or was not there"
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Card id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
     "/v1/games/{id}/review": {
       "post": {
         "summary": "Review a player's completed game with fixed-policy engine assessments",
@@ -21145,6 +21338,158 @@
           },
           "depth": {
             "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      },
+      "MistakeCard": {
+        "type": "object",
+        "required": [
+          "id",
+          "fen",
+          "played",
+          "accepted",
+          "line",
+          "grade",
+          "ply",
+          "box",
+          "gameId"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fen": {
+            "type": "string"
+          },
+          "played": {
+            "type": "string",
+            "description": "What the player chose in the game, in UCI."
+          },
+          "accepted": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "description": "The moves that solve it, the best one first."
+          },
+          "line": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "description": "How the best move goes on."
+          },
+          "grade": {
+            "type": "string",
+            "enum": [
+              "brilliant",
+              "great",
+              "best",
+              "excellent",
+              "good",
+              "book",
+              "inaccuracy",
+              "mistake",
+              "miss",
+              "blunder",
+              "missed_win"
+            ]
+          },
+          "ply": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "box": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many times in a row it was solved."
+          },
+          "gameId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The game it comes from, or null when that was played on another site."
+          }
+        },
+        "additionalProperties": false
+      },
+      "MistakeSet": {
+        "type": "object",
+        "required": [
+          "cards",
+          "due",
+          "learning",
+          "memorised",
+          "nextAt"
+        ],
+        "properties": {
+          "cards": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MistakeCard"
+            },
+            "description": "The cards to ask now, the longest waiting first."
+          },
+          "due": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "learning": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "memorised": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "nextAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the next card that is not due yet will be."
+          }
+        },
+        "additionalProperties": false
+      },
+      "MistakeAnswer": {
+        "type": "object",
+        "required": [
+          "right"
+        ],
+        "properties": {
+          "right": {
+            "type": "boolean",
+            "description": "Solved at the first try, without help."
+          }
+        },
+        "additionalProperties": false
+      },
+      "MistakeSchedule": {
+        "type": "object",
+        "required": [
+          "box",
+          "dueAt"
+        ],
+        "properties": {
+          "box": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "dueAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it is asked next, or null once it is memorised."
           }
         },
         "additionalProperties": false

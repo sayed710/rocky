@@ -19,6 +19,7 @@ export * from './repositories';
 export * from './study-partner';
 export * from './in-memory-study-partner';
 export * from './player-reports';
+export * from './mistakes';
 export * from './in-memory-player-reports';
 export * from './search-backfill';
 

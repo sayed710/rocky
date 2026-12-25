@@ -545,6 +545,7 @@ export const enMessages = {
   'learning.navEndgames': 'Endgame Trainer',
   'learning.navStudies': 'Studies',
   'learning.endgames.title': 'Endgame trainer',
+  'learning.mistakes.title': 'Learn from your mistakes',
   'learning.endgames.newPosition': 'New position',
   'learning.endgames.playMove': 'Play move',
   'learning.endgames.placeholder': 'Your move, in UCI (for example e2e4)',

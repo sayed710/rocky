@@ -66,6 +66,7 @@ import { mountEmailVerification } from './email-verification-mount.js';
 import type { WebAuthnAdapter } from '../ports/webauthn.js';
 import { analysisPath, parseRoute } from './router.js';
 import { mountAnalysisPage } from './analysis-page.js';
+import { mountMistakesPage } from './mistakes-page.js';
 import { mountPublicDocument, type MountedPublicDocument } from './public-document.js';
 import { readBuildSourceMetadata } from './source-metadata.js';
 import { applyRouteSurface } from './route-surface.js';
@@ -437,7 +438,7 @@ export function bootstrap(
   let endgameSessionHandler: (() => void) | null = null;
   let commentarySessionHandler: ((signedIn: boolean) => void) | null = null;
   const guest = mountGuest(doc, app.i18n, {
-    offered: route.name === 'lobby' || route.name === 'analysis' || route.name === 'game',
+    offered: route.name === 'lobby' || route.name === 'analysis' || route.name === 'mistakes' || route.name === 'game',
     hasCard: !hideAuthSection,
     start: () => auth.playAsGuest(),
     onToggle: () => showAuthSection(),
@@ -621,6 +622,16 @@ export function bootstrap(
     });
     gameSessionHandler = analysis.onSessionChange;
     return createBootstrapped(app, auth, theme, shellLocalization, { analysis });
+  }
+
+  // --- Learn from your mistakes ---
+  const mistakesPageEl = doc.getElementById('mistakes-page');
+  if (mistakesPageEl && route.name === 'mistakes') {
+    const mistakes = mountMistakesPage({
+      doc, root: mistakesPageEl, client: app.api, i18n: app.i18n, restored: restorePromise, session: () => auth.currentSession,
+    });
+    gameSessionHandler = mistakes.onSessionChange;
+    return createBootstrapped(app, auth, theme, shellLocalization, { analysis: mistakes });
   }
 
   // --- Game view ---

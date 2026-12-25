@@ -226,6 +226,17 @@ body.route-game:has(#auth:not([hidden])) .lab-main:not([hidden]){--fit:min(100vw
   .lab-side .rg-nav{position:sticky;bottom:0;z-index:3;margin-inline:-14px;padding:8px 14px calc(8px + env(safe-area-inset-bottom));background:var(--surface)}
 }
 
+/* --- Learn from your mistakes --- */
+.learn-main:not([hidden]){--bar:0px}
+.learn-main h1{font-size:1.35rem;line-height:1.3}
+.learn-counts:not([hidden]){display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.learn-counts div{display:flex;flex-direction:column-reverse;padding:8px 10px;border-radius:10px;background:var(--panel)}
+.learn-counts dt{color:var(--muted);font-size:.85rem}
+.learn-counts dd{margin:0;font-size:1.3rem;font-weight:700}
+.learn-said{min-height:7.4rem}
+.learn-main .button[hidden],.learn-main [hidden]{display:none!important}
+.learn-main a.button{display:inline-flex;align-items:center;justify-content:center;text-align:center;text-decoration:none}
+
 /* The full review of a game played elsewhere takes the panel; only the moves stay beside it. */
 .lab-ask:not([hidden]){display:grid;gap:8px}
 .lab-ask .button{min-height:50px;font-size:1.05rem;font-weight:700}

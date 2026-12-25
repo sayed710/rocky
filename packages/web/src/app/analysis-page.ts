@@ -522,6 +522,7 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
     onSessionChange: signedIn,
     dispose(): void {
       disposed = true;
+      sounds.close();
       outside.dispose();
       engine.dispose();
       offLocale();

@@ -14,6 +14,7 @@ const menus: Record<string, Item[]> = {
     ['♜','مات في نقلتين','Mate in two','/','[data-practice=tactics]'],
     ['◷','تحدّي السرعة','Puzzle sprint','/','[data-practice=three]'],
     ['♔','تدريب النهايات','Endgame trainer','/endgames'],
+    ['↺','تعلّم من أخطائك','Learn from your mistakes','/mistakes'],
     ['⌕','رقعة التحليل','Analysis board','/analysis'],
     ['⇩','استيراد مباراة','Import a game','/analysis','#lab-import'],
     ['▤','الدراسات','Studies','/studies'],
@@ -62,6 +63,9 @@ export function bindHeaderMenus(navigate: (path: string) => void) {
   // Any link in the header, the mark included, and a search lead to another page.
   header?.addEventListener('click', e => { if ((e.target as Element).closest('a')) unfold(false); });
   header?.addEventListener('submit', () => unfold(false));
+  const linked = (path: string) => document.querySelector('nav a[href="'+path+'"][data-route]') !== null;
+  // A server without a feature takes its links off the page. The menus then leave it out as well.
+  const shipped = new Set(Object.values(menus).flat().map(item => item[3].split('?')[0]!).filter(linked));
   let current: HTMLElement | undefined;
   let timer: number | undefined;
   const arabic = () => document.documentElement.lang === 'ar';
@@ -132,8 +136,8 @@ export function bindHeaderMenus(navigate: (path: string) => void) {
       close();
       panel.style.maxHeight='';
       for (const [icon,ar,en,path,target] of items!) {
-        const base = path.split('?')[0];
-        if (base && !document.querySelector('nav a[href="'+base+'"][data-route]')) continue;
+        const base = path.split('?')[0]!;
+        if (base && shipped.has(base) && !linked(base)) continue;
         if (target === '#search-input' && document.getElementById('search-form')?.hidden) continue;
         const button = document.createElement('button');
         button.type = 'button';

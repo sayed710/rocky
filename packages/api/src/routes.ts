@@ -1,5 +1,7 @@
 import { ReviewBatches } from './game-review/batches.js';
 import { MAX_OUTSIDE_PLIES, outsideGameForReview } from './game-review/outside-game.js';
+import type { GameReviewOutcome } from './game-review/service.js';
+import { mistakeCards, nextBox } from './mistakes.js';
 /**
  * @packageDocumentation
  * The route table. Each route couples its OpenAPI contract, its auth policy, and
@@ -249,6 +251,8 @@ function isStringArray(value: unknown): value is readonly string[] {
 
 const PUBLIC: AuthPolicy = { required: false };
 const AUTHED: AuthPolicy = { required: true };
+/** Cards handed out together; the page asks again when they run out. */
+const MISTAKES_AT_ONCE = 20;
 /** Signed in, or playing as a guest. */
 const PLAYER: AuthPolicy = { required: true, guests: true };
 const ADMIN: AuthPolicy = { required: true, anyRole: ['admin'] };
@@ -2308,6 +2312,88 @@ export function buildRouter(deps: RouteDeps): Router {
     },
   );
 
+  // --- Learn from your mistakes (ADR-0182) ---------------------------------
+  /** Keep what the review found for practice. The review itself is worth more, so a failure here never loses it. */
+  async function keepMistakes(ctx: RequestContext, review: GameReviewOutcome, player: { userId: string; outside: boolean }): Promise<void> {
+    try {
+      await repos.mistakes.add(mistakeCards(review, player, () => ids.next(), new Date(clock.now())));
+    } catch (error) {
+      ctx.logger.error('the mistakes of a review were not kept', { gameId: review.gameId, userId: player.userId, err: error instanceof Error ? error.stack ?? error.message : String(error) });
+    }
+  }
+
+  router.get(
+    '/v1/me/mistakes',
+    doc({
+      summary: "The mistakes from the caller's own reviewed games that are due for practice",
+      tags: ['users'],
+      security: 'bearer',
+      responses: {
+        200: ['MistakeSet', 'Up to 20 cards to ask now, and the totals'],
+        401: ['Error', 'Authentication required'],
+        409: ['Error', 'Unavailable during an active human game: the cards hold engine moves'],
+      },
+    }),
+    PLAYER,
+    withAssistanceGuard(async (_ctx, { userId }) => {
+      const now = new Date(clock.now());
+      const [cards, totals] = await Promise.all([repos.mistakes.due(userId, now, MISTAKES_AT_ONCE), repos.mistakes.totals(userId, now)]);
+      return json(200, {
+        cards: cards.map(({ id, fen, played, accepted, line, grade, ply, box, gameId, outside }) =>
+          ({ id, fen, played, accepted, line, grade, ply, box, gameId: outside ? null : gameId })),
+        ...totals, nextAt: totals.nextAt?.toISOString() ?? null,
+      }, { 'Cache-Control': 'private, no-store' });
+    }),
+  );
+
+  router.post(
+    '/v1/me/mistakes/:id/answer',
+    doc({
+      summary: 'Record how a mistake went and learn when it is asked next',
+      tags: ['users'],
+      security: 'bearer',
+      params: [pathParam('id', 'Card id')],
+      requestSchema: 'MistakeAnswer',
+      responses: {
+        200: ['MistakeSchedule', 'When the card comes back'],
+        401: ['Error', 'Authentication required'],
+        404: ['Error', 'No such card'],
+        409: ['Error', 'The card is not due, or was answered already'],
+      },
+    }),
+    PLAYER,
+    async (ctx) => {
+      const { userId } = requireAuth(ctx);
+      const id = parseUuid(ctx.params['id']!, 'id');
+      const right = strictObject(ctx.body, ['right'])['right'];
+      if (typeof right !== 'boolean') throw HttpError.validation('"right" is required', { right: 'must be true or false' });
+      const card = await repos.mistakes.find(userId, id);
+      if (!card) throw HttpError.notFound('card not found');
+      const now = new Date(clock.now());
+      const next = nextBox(card, right, now);
+      if (!card.dueAt || card.dueAt > now || !await repos.mistakes.schedule(userId, id, card.dueAt, next.box, next.dueAt)) {
+        throw HttpError.conflict('the card is not due');
+      }
+      return json(200, { box: next.box, dueAt: next.dueAt?.toISOString() ?? null });
+    },
+  );
+
+  router.delete(
+    '/v1/me/mistakes/:id',
+    doc({
+      summary: 'Stop asking about one mistake',
+      tags: ['users'],
+      security: 'bearer',
+      params: [pathParam('id', 'Card id')],
+      responses: { 204: [undefined, 'Removed, or was not there'], 401: ['Error', 'Authentication required'] },
+    }),
+    PLAYER,
+    async (ctx) => {
+      await repos.mistakes.remove(requireAuth(ctx).userId, parseUuid(ctx.params['id']!, 'id'));
+      return noContent();
+    },
+  );
+
   router.post(
     '/v1/games/:id/review',
     doc({
@@ -2345,6 +2431,7 @@ export function buildRouter(deps: RouteDeps): Router {
       const outcome = cursor === null ? await service.review(input, charge)
         : await reviewBatches.run(service, input, cursor, charge, () => ids.next());
       if ('next' in outcome) return json(202, outcome);
+      await keepMistakes(ctx, outcome, { userId: identity.userId, outside: false });
       return json(200, gameReviewView(outcome));
     },
   );
@@ -2488,7 +2575,9 @@ export function buildRouter(deps: RouteDeps): Router {
       const game = outsideGameForReview(outside);
       const input = { gameId: game.gameId, outside: { ...outside, game }, both: true, userId: identity.userId, signal: ctx.signal };
       const outcome = await reviewBatches.run(service, input, ctx.query.get('batch') ?? 'start', charge, () => ids.next());
-      return 'next' in outcome ? json(202, outcome) : json(200, gameReviewView(outcome));
+      if ('next' in outcome) return json(202, outcome);
+      await keepMistakes(ctx, outcome, { userId: identity.userId, outside: true });
+      return json(200, gameReviewView(outcome));
     }),
   );
 

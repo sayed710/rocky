@@ -36,6 +36,7 @@ export type Route =
   | { readonly name: 'lobby' }
   | { readonly name: 'puzzles' }
   | { readonly name: 'analysis' }
+  | { readonly name: 'mistakes' }
   | { readonly name: 'game'; readonly gameId: string }
   | { readonly name: 'profile'; readonly handle: string | null }
   | { readonly name: 'leaderboard' }
@@ -66,6 +67,7 @@ export function parseRoute(pathname: string): Route {
   const segments = (pathOnly ?? '').split('/').filter(Boolean);
   if (segments.length === 1 && segments[0] === 'puzzles') return { name: 'puzzles' };
   if (segments.length === 1 && segments[0] === 'analysis') return { name: 'analysis' };
+  if (segments.length === 1 && segments[0] === 'mistakes') return { name: 'mistakes' };
   if (segments.length === 0) return { name: 'lobby' };
   if (segments[0] === 'game') {
     return segments.length === 2
@@ -160,6 +162,7 @@ export function routeToPath(route: Route): string {
   switch (route.name) {
     case 'puzzles': return '/puzzles';
     case 'analysis': return '/analysis';
+    case 'mistakes': return '/mistakes';
     case 'lobby':
       return '/';
     case 'game':

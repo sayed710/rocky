@@ -183,6 +183,7 @@ test('every actionable assistance route is blocked for an active human-game part
     ['POST', '/v1/ai/move-explanation', { fen: START_FEN, variant: 'standard', move: 'e2e4' }],
     ['POST', '/v1/openings/explore', { variant: 'standard', moves: ['e2e4'] }],
     ['POST', '/v1/coach', { fen: START_FEN, variant: 'standard' }],
+    ['GET', '/v1/me/mistakes', undefined],
     ['POST', '/v1/study-partner/sessions', { variant: 'standard', initialFen: START_FEN }],
   ] as const;
 
