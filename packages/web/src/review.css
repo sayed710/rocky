@@ -184,9 +184,11 @@ body.route-game:has(#auth:not([hidden])) .lab-main:not([hidden]){--fit:min(100vw
 @media(min-width:720px){body.route-game:has(#auth:not([hidden])) .lab-main:not([hidden]){flex:none;grid-template-columns:var(--bar) var(--fit) var(--side)}
   body.route-game:has(#auth:not([hidden])) .lab-side{height:var(--fit)}}
 
-.lab-engine-head.rd-switch{min-height:40px;gap:10px;border:0;cursor:auto}
+.lab-engine-head.rd-switch{flex-wrap:wrap;min-height:40px;gap:10px;border:0;cursor:auto}
 .lab-engine-name{display:flex;align-items:center;gap:8px;cursor:pointer}
-.lab-depth{flex:1;min-width:0;color:var(--muted);font-size:.85rem;line-height:1.35}
+/* A narrow panel moves the choices to a second row instead of covering the depth. */
+.lab-depth{flex:1 1 4.5rem;min-width:0;color:var(--muted);font-size:.85rem;line-height:1.35}
+.lab-engine-choices{display:flex;align-items:center;gap:10px}
 .lab-depth a{color:inherit}
 .lab-engine-head select{min-height:36px;border-radius:8px}
 .lab-lines{list-style:none;padding:0;display:grid;grid-auto-rows:32px;height:calc(var(--lines)*36px - 4px);gap:4px;overflow:hidden}

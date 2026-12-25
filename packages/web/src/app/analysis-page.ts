@@ -200,7 +200,8 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
     count.addEventListener('change', () => setReviewPreferences(doc, { lines: Number(count.value) as ReviewPreferences['lines'] }));
     const settings = button('⚙', t('Board settings', 'إعدادات الرقعة'), () => openReviewSettings(doc, ar, false), 'button rg-icon');
     const engineHead = el(doc, 'div', { class: 'lab-engine-head rd-switch' },
-      el(doc, 'label', { class: 'lab-engine-name' }, engineSwitch, el(doc, 'strong', {}, t('Engine', 'المحرك'))), depth, count, settings);
+      el(doc, 'label', { class: 'lab-engine-name' }, engineSwitch, el(doc, 'strong', {}, t('Engine', 'المحرك'))), depth,
+      el(doc, 'div', { class: 'lab-engine-choices' }, count, settings));
     const lines = el(doc, 'ol', { class: 'lab-lines', 'aria-label': t('Engine lines', 'خطوط المحرك') });
 
     // --- What was played ---

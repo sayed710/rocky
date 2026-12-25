@@ -57,6 +57,15 @@ const current = (page: Page) => page.locator('.lab-move[aria-current]');
 test('moves, side lines, the engine and the keys all follow the board', async ({ page }) => {
   const asked = await openLab(page);
   await expect(page.locator('.lab-lines li')).toHaveCount(3);
+  // A narrow panel must not squeeze the depth under the choices beside it.
+  const wide = page.viewportSize()!;
+  for (const width of [1280, 795, 360]) {
+    await page.setViewportSize({ width, height: 800 });
+    const depth = page.locator('.lab-depth');
+    await expect(depth).toContainText('Depth');
+    expect(await depth.evaluate((e) => e.scrollWidth <= e.clientWidth), `depth fits at ${width}px`).toBe(true);
+  }
+  await page.setViewportSize(wide);
   await play(page, 'e2', 'e4');
   await expect(current(page)).toContainText('e4');
   await expect(square(page, 'e4')).toHaveCount(1);
