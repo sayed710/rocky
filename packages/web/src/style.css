@@ -1468,7 +1468,7 @@ a.game-row:focus-visible {
   background: var(--panel);
 }
 .game-review-stat strong { font-feature-settings: 'tnum'; }
-#game-review .game-review-stat[hidden], #review-guide [hidden] {display:none}
+#game-review .game-review-stat[hidden], :is(#review-guide,.rg-panel) [hidden] {display:none}
 #game-review-summary:not([hidden]) {grid-template-columns:1fr;gap:3px}
 #game-review-summary strong {white-space:pre}
 #game-review-summary .game-review-stat {padding:5px 10px}

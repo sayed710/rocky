@@ -1351,6 +1351,20 @@ export type GameReviewResponse = {
   | { readonly isPartial: true; readonly cutoffReason: 'move_limit' | 'historical_move' }
 );
 
+/** A finished game that was not played here. The server replays it by the rules and keeps nothing. */
+export interface OutsideGameReviewRequest {
+  readonly variant: string;
+  readonly fen?: string;
+  readonly moves: readonly string[];
+  readonly result: '1-0' | '0-1' | '1/2-1/2';
+  readonly playerColor?: 'white' | 'black';
+  readonly whiteRating?: number;
+  readonly blackRating?: number;
+}
+
+/** Part of a review is done; `next` asks for the rest. */
+export interface GameReviewProgress { readonly next: string; readonly analyzed: number; readonly total: number }
+
 // --- Study Partner v1 -------------------------------------------------------
 
 export type StudyPartnerExplanation = Omit<MoveExplanationResponse, 'providerId' | 'model'>;

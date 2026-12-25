@@ -31,7 +31,7 @@ import type { TokenStore } from '../net/session.js';
 import { DEFAULT_RETRY_POLICY } from '../net/retry.js';
 import { SocialApi } from './social.js';
 import { GraphQLApi } from './graphql.js';
-import { AnalysisApi } from './analysis.js';
+import { AnalysisApi, REVIEW_BATCH_MS, reviewInBatches } from './analysis.js';
 import { StudyPartnerApi } from './study-partner.js';
 import type { RetryPolicy } from '../net/retry.js';
 import type {
@@ -111,6 +111,7 @@ import type {
   MoveExplanationResponse,
   MistakePredictionRequest,
   MistakePredictionResponse,
+  GameReviewProgress,
   GameReviewResponse,
 } from './models.js';
 
@@ -725,26 +726,15 @@ export class GamesApi {
   /** Request the authenticated player's completed-game review with caller-owned cancellation. */
   async review(id: string, signal?: AbortSignal, both = false,
     progress?: (done: number, total: number) => void): Promise<GameReviewResponse> {
-    let batch = progress ? 'start' : undefined;
-    let last = 0;
-    for (;;) {
-      signal?.throwIfAborted();
-      const result: GameReviewResponse | {next:string; analyzed:number; total:number} = await this.execute({
-        method: 'POST',
-        path: `/v1/games/${encodeURIComponent(id)}/review`,
-        ...(both || batch ? { query: { ...(both ? { scope: 'both' } : {}), ...(batch ? { batch } : {}) } } : {}),
-        timeoutMs: 135_000, // Each batch has its own server deadline.
-        auth: true,
-        ...(signal !== undefined ? { signal } : {}),
-      });
-      if (!('next' in result)) return result;
-      signal?.throwIfAborted();
-      if (!result.next || !Number.isSafeInteger(result.analyzed) || !Number.isSafeInteger(result.total)
-        || result.analyzed <= last || result.analyzed >= result.total) throw new Error('Invalid review progress');
-      last = result.analyzed;
-      batch = result.next;
-      progress?.(last, result.total);
-    }
+    const ask = (batch?: string) => this.execute<GameReviewResponse | GameReviewProgress>({
+      method: 'POST',
+      path: `/v1/games/${encodeURIComponent(id)}/review`,
+      ...(both || batch ? { query: { ...(both ? { scope: 'both' } : {}), ...(batch ? { batch } : {}) } } : {}),
+      timeoutMs: REVIEW_BATCH_MS,
+      auth: true,
+      ...(signal !== undefined ? { signal } : {}),
+    });
+    return progress ? reviewInBatches(ask, signal, progress) : await ask() as GameReviewResponse;
   }
 }
 

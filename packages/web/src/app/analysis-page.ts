@@ -4,6 +4,7 @@ import type { Square } from '../core/board.js';
 import type { I18nManager } from '../i18n/manager.js';
 import type { LegalMoveOracle } from '../ports/move-oracle.js';
 import { GRADE_COLORS, NEUTRAL_GRADE, gradeMark } from '../ui/grade-mark.js';
+import { gameReviewSupportsVariant, leelaEnabled } from './capabilities-nav.js';
 import { formatEvaluation } from './analysis-format.js';
 import { moveTable } from './analysis-moves.js';
 import { openAnalysisPicker, openSave, type OpenedAnalysis } from './analysis-open.js';
@@ -12,11 +13,13 @@ import { mountBoard } from './board.js';
 import { BOT_ENGINES, ENGINE_NAMES } from './bot-levels.js';
 import { el } from './dom.js';
 import { mountEvalBar, type Evaluation } from './eval-bar.js';
+import { gradeLabel } from './game-review-annotation.js';
 import { gradeMove } from './move-grade.js';
 import { moveAudio } from './move-sounds.js';
 import { lineEnd, onMainLine, parsePgn, pathTo, playMove, positionFrom, promoteLine, removeFrom, rootOf, startNode, toPgn, moveNumber, variantNamed,
   type MoveNode, type PgnTags } from './move-tree.js';
 import { MAX_OPENING_PLIES } from './opening-controller.js';
+import { outsideReview } from './outside-review.js';
 import { openPositionEditor } from './position-editor.js';
 import { positionEngine, type EngineState } from './position-engine.js';
 import { openDialog, openReviewSettings } from './review-dialogs.js';
@@ -34,8 +37,8 @@ export interface AnalysisPageOptions {
   /** Settles once the saved sign-in has been tried. */
   readonly restored: Promise<unknown>;
   readonly session: () => { readonly userId: string; readonly handle: string } | null;
-  /** Whether the server has Leela beside Stockfish. */
-  readonly leela?: Promise<boolean>;
+  /** What this server offers. */
+  readonly capabilities?: Promise<unknown>;
 }
 
 const LINE_MOVES = 12;
@@ -54,7 +57,7 @@ const evaluationOf = (value: AnalysisEvaluation, fen: string): Evaluation => {
 };
 
 /** The free analysis board: any position, any line, with the engine and the opening book beside it. */
-export function mountAnalysisPage({ doc, root: page, client, i18n, restored, session, leela }: AnalysisPageOptions) {
+export function mountAnalysisPage({ doc, root: page, client, i18n, restored, session, capabilities }: AnalysisPageOptions) {
   const win = doc.defaultView!;
   const sounds = moveAudio(win);
   const query = new URLSearchParams(win.location.search);
@@ -65,16 +68,18 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
   let practice: { readonly side: string; readonly level: PracticeLevel } | null = null;
   let known = new Map<MoveNode, { readonly grade: string; readonly evaluation: Evaluation }>();
   const openings = new Map<string, OpeningExplorationResponse | null>();
+  /** What the board shows, so that only a real change is drawn. */
+  let painted: MoveNode | null = null;
   let disposed = false;
   let draw = (): void => {};
   let tearDown = (): void => {};
 
   const engine = positionEngine((body) => client.analysis.analyse(body), () => draw());
   const variantOf = (at: MoveNode) => at.position.variant;
-  let hasLeela = false;
-  void leela?.then((has) => { hasLeela = has; if (has && !disposed) { draw(); look(); } });
+  let offered: unknown = null;
+  void capabilities?.then((payload) => { offered = payload; if (!disposed) { draw(); look(); } }, () => { /* only what every server has */ });
   /** Leela knows ordinary chess and Chess960; every other game stays with the usual engine. */
-  const canAskLeela = (at: MoveNode): boolean => hasLeela && ['standard', 'chess960'].includes(variantOf(at));
+  const canAskLeela = (at: MoveNode): boolean => leelaEnabled(offered) && ['standard', 'chess960'].includes(variantOf(at));
   const question = (at: MoveNode) => ({
     fen: at.fen, variant: variantOf(at), ...(reviewPreferences(doc).leela && canAskLeela(at) ? { engine: 'leela' as const } : {}),
   });
@@ -89,6 +94,12 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
     const book = usualStart(at) ? openings.get(openingKey(at)) : null;
     return !!book && book.found && !book.outOfBook;
   };
+
+  const outside = outsideReview({
+    doc, client, sounds, ar: () => i18n.locale === 'ar', label: (name) => gradeLabel(i18n, name),
+    node: () => node, go: (next) => go(next, false), changed: () => { painted = null; draw(); look(); },
+    remember: (at, grade, value) => { known.set(at, { grade, evaluation: value }); },
+  });
 
   /** The value of a finished position, read from the rules instead of the engine. */
   function ending(at: MoveNode): (Evaluation & { readonly winner: string | null }) | null {
@@ -129,7 +140,7 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
   function look(): void {
     const { engine: on, lines } = reviewPreferences(doc);
     const parent = node.parent && !known.has(node) ? [node.parent] : [];
-    engine.want(on && !practice && session() ? [node, ...parent].filter((at) => !ending(at)).map(question) : [], lines);
+    engine.want(on && !practice && !outside.running && !outside.open && session() ? [node, ...parent].filter((at) => !ending(at)).map(question) : [], lines);
     if (session()) askOpening(node);
   }
 
@@ -165,6 +176,11 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
     }
     let start = analysis.root;
     while (start.ply < ply && start.children[0]) start = start.children[0];
+    outside.load(analysis);
+    // The address cannot hold a whole game, so the page's own history entry does: reload and Back keep it.
+    const { analysis: _before, ...state } = (win.history.state ?? {}) as Record<string, unknown>;
+    win.history.replaceState(gameId || !analysis.root.children.length ? state
+      : { ...state, analysis: { pgn: toPgn(analysis.root, tags), playerColor: analysis.playerColor } }, '');
     go(start, false);
   }
 
@@ -238,9 +254,16 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
     // --- Actions ---
     const players = (): string => (tags['White'] && tags['White'] !== '?' ? `${tags['White']} – ${tags['Black'] ?? '?'}` : '');
     const setUp = (): void => openPositionEditor(doc, ar, node.position, flipped, (position) => open({ root: startNode(position), tags: {} }));
-    const fresh = button(t('New', 'جديد'), t('New analysis', 'تحليل جديد'), () => openAnalysisPicker(doc, ar, client, session(), {
-      open: (analysis) => open(analysis), openGame: (id) => void loadGame(id, 0), setUp,
-    }));
+    const pick = (importing: boolean): void => openAnalysisPicker(doc, ar, client, session(), {
+      open(analysis) {
+        if (analysis.playerColor) flipped = analysis.playerColor === 'black';
+        open(analysis);
+      },
+      openGame: (id) => void loadGame(id, 0), setUp,
+    }, importing);
+    const fresh = button(t('New', 'جديد'), t('New analysis', 'تحليل جديد'), () => pick(false));
+    const bring = button(t('Import', 'استيراد'), t('Import a game from Chess.com or Lichess', 'استورد مباراة من Chess.com أو Lichess'), () => pick(true));
+    bring.id = 'lab-import';
     const save = button(t('Save', 'احفظ'), t('Save this analysis', 'احفظ هذا التحليل'), () =>
       openSave(doc, ar, client, players() || t('Analysis', 'تحليل'), variantOf(node), toPgn(rootOf(node), tags), tags));
     const place = button(t('Set up', 'رتّب وضع'), t('Set up a position', 'رتّب وضع'), setUp);
@@ -263,17 +286,28 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
       pgn: () => Promise.resolve(toPgn(rootOf(node), tags)),
     }));
     const review = button(t('Game review', 'مراجعة المباراة'), t('Back to the game review', 'العودة إلى مراجعة المباراة'), () => win.location.assign(`/game/${gameId}`));
-    const actions = el(doc, 'div', { class: 'lab-actions' }, fresh, save, place, train, share, review);
+    const actions = el(doc, 'div', { class: 'lab-actions' }, fresh, bring, save, place, train, share, review);
+
+    // --- The full review of a game played elsewhere ---
+    const guide = el(doc, 'div', { class: 'rg-panel', hidden: '' });
+    const fullReview = button('', t('Game review', 'مراجعة المباراة'), () => {
+      if (session()) void outside.run();
+      else win.location.hash = '#auth';
+    }, 'button primary');
+    const progress = el(doc, 'progress', { max: '100', 'aria-label': t('Reviewing the moves', 'مراجعة النقلات') });
+    const reviewNote = el(doc, 'p', { class: 'rd-status', role: 'status' });
+    const ask = el(doc, 'div', { class: 'lab-ask' }, fullReview, progress, reviewNote);
     const side = el(doc, 'aside', { class: 'lab-side', 'aria-label': t('Analysis', 'تحليل') },
-      engineHead, lines, bubble, book, moves, edit, nav, actions, markTools);
+      guide, ask, engineHead, lines, bubble, book, moves, edit, nav, actions, markTools);
     page.replaceChildren(el(doc, 'h1', { class: 'sr-only', id: 'analysis-page-title' }, t('Analysis board', 'رقعة التحليل')), boardEl, feedback, side);
 
     const oracle: LegalMoveOracle = {
       setPosition: () => {},
-      destinations: (from) => node.position.legalMoves().map((move) => node.position.toUci(move))
+      destinations: (from) => outside.lent ? outside.targets(from) : node.position.legalMoves().map((move) => node.position.toUci(move))
         .filter((uci) => uci.startsWith(from)).map((uci) => uci.slice(2, 4) as Square),
     };
     const board = mountBoard({ boardEl, feedbackEl: feedback }, { oracle, i18n, onMove: (uci) => {
+      if (outside.answer(uci)) return;
       const played = playMove(node, uci) ?? playMove(node, uci.slice(0, 4));
       if (played) go(played, true, true);
     } });
@@ -351,13 +385,14 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
         name ? ltr(name) : '',
       ].filter(Boolean);
       said.textContent = (ending(node) ? `${endingText(node, ar)} ` : '') + (parts.join(' ')
-        || (node.parent ? '' : t('Move a piece, or press New to load a game or a position.', 'حرّك قطعة، أو اضغط «جديد» لتحميل مباراة أو وضع.')));
+        || (node.parent || node.children.length ? '' : t('Move a piece, or press New to load a game or a position.', 'حرّك قطعة، أو اضغط «جديد» لتحميل مباراة أو وضع.')));
       paint(grade);
     }
 
-    let painted: MoveNode | null = null;
+    painted = null;
     let shownGrade: string | undefined;
     function paint(grade: string | undefined): void {
+      if (outside.lent) return;
       const { marks, arrows, engine: on } = prefs();
       const shown = marks ? grade : undefined;
       if (painted !== node) {
@@ -369,7 +404,8 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
       }
       painted = node;
       shownGrade = shown;
-      board.view.setReviewSuggestion(on && arrows && !practice ? answer(node)?.lines[0]?.moves[0] ?? null : null);
+      if (outside.open) board.view.setReviewSuggestion(...(arrows ? outside.arrow() : [null, false] as const));
+      else board.view.setReviewSuggestion(on && arrows && !practice ? answer(node)?.lines[0]?.moves[0] ?? null : null);
     }
 
     function drawBook(): void {
@@ -394,12 +430,12 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
       if (!session()) depth.replaceChildren(el(doc, 'a', { href: '#auth' }, t('Sign in to use the engine', 'سجّل الدخول لاستخدام المحرك')));
       else depth.textContent = practice ? t('Hidden while you practise', 'مخفي أثناء التدريب') : wanted ? message(engine.state) : t('Off', 'متوقف');
       board.setOrientation(flipped ? 'black' : 'white');
-      board.setInputEnabled(!practice || node.position.turn === practice.side);
+      board.setInputEnabled(outside.lent ? outside.lent.play !== null : !practice || node.position.turn === practice.side);
       drawLines(on && session() !== null);
       drawSaid();
       drawBook();
-      bar.set(showBar && !practice && ((on && session()) || known.has(node)) ? evaluation(node) ?? { score: 0, text: '…' } : null);
-      moves.replaceChildren(...moveTable(doc, rootOf(node), node, practice ? () => undefined : gradeOf, (at) => go(at)));
+      if (!outside.lent) bar.set(showBar && !practice && ((on && session()) || known.has(node)) ? evaluation(node) ?? { score: 0, text: '…' } : null);
+      moves.replaceChildren(...moveTable(doc, rootOf(node), node, practice ? () => undefined : gradeOf, (at) => { if (!outside.follow(at)) go(at); }));
       const current = moves.querySelector<HTMLElement>('[aria-current]');
       if (current) {
         const box = moves.getBoundingClientRect(), at = current.getBoundingClientRect();
@@ -414,8 +450,19 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
       train.disabled = !practice && (ending(node) !== null || !session());
       save.disabled = !session();
       review.hidden = !gameId;
+      side.classList.toggle('lab-reviewing', outside.open);
+      ask.hidden = !outside.request || !!practice || !gameReviewSupportsVariant(offered, outside.request.variant);
+      fullReview.disabled = outside.running;
+      fullReview.textContent = outside.running ? t(`Reviewing ${ltr(`${outside.percent}%`)}`, `جارٍ المراجعة ${ltr(`${outside.percent}%`)}`)
+        : outside.review ? t('Back to the review', 'العودة إلى المراجعة') : t('Game review', 'مراجعة المباراة');
+      fullReview.setAttribute('aria-label', fullReview.textContent);
+      progress.hidden = !outside.running;
+      progress.value = outside.percent;
+      reviewNote.textContent = outside.note;
+      reviewNote.hidden = !outside.note;
     };
     tearDown = () => { bar.dispose(); board.dispose(); };
+    outside.mount({ panel: guide, board, bar });
     draw();
   }
 
@@ -432,14 +479,20 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
 
   build();
   const offKeys = onStepKeys(doc, (key) => {
-    const to = { ArrowRight: node.children[0], ArrowLeft: node.parent, Home: rootOf(node), End: lineEnd(node) }[key];
-    if (to) go(to, key === 'ArrowRight' || key === 'End');
+    // The review steps itself with the arrows.
+    if (outside.open && key.startsWith('Arrow')) return false;
+    const to = { ArrowRight: node.children[0], ArrowLeft: node.parent, Home: outside.open ? rootOf(node).children[0] : rootOf(node), End: lineEnd(node) }[key];
+    if (to && !outside.follow(to)) go(to, key === 'ArrowRight' || key === 'End');
     return to !== undefined;
   });
   const offLocale = i18n.onLocaleChange(() => { tearDown(); build(); });
   const offPreferences = onReviewPreferences(doc, () => { draw(); look(); });
   const askedGame = query.get('game'), askedFen = query.get('fen');
+  const kept = ((win.history.state ?? {}) as { analysis?: { pgn?: unknown; playerColor?: 'white' | 'black' } }).analysis;
   if (askedGame) void loadGame(askedGame, Number(query.get('ply')) || 0);
+  else if (typeof kept?.pgn === 'string') {
+    try { open({ ...parsePgn(kept.pgn), ...(kept.playerColor ? { playerColor: kept.playerColor } : {}) }); } catch { /* the usual start */ }
+  }
   else if (askedFen) {
     try { open({ root: startNode(positionFrom(askedFen, variantNamed(query.get('variant') ?? ''))), tags: {} }); } catch { /* a damaged link opens the usual start */ }
   }
@@ -450,6 +503,7 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
     onSessionChange: signedIn,
     dispose(): void {
       disposed = true;
+      outside.dispose();
       engine.dispose();
       offLocale();
       offPreferences();

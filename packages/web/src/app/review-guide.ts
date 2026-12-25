@@ -20,6 +20,7 @@ export interface ReviewGuideHost {
   readonly stage: ReviewStage;
   readonly sounds: MoveAudio;
   readonly names?: { readonly white?: string; readonly black?: string };
+  /** What to call the game when it is nobody's own and not between two engines. */ readonly title?: string;
 }
 
 /** The guide beside a finished game: first its story, then one move at a time. */
@@ -132,7 +133,7 @@ export function mountReviewGuide(root: HTMLElement, review: GameReviewResponse, 
     next.disabled = end.disabled = index === last;
     actions.offer(move, review.variant);
     if (!move) {
-      title.textContent = review.playerColor ? t('Your game', 'مباراتك') : t('The engines’ game', 'مباراة المحركين');
+      title.textContent = host.title ?? (review.playerColor ? t('Your game', 'مباراتك') : t('The engines’ game', 'مباراة المحركين'));
       heading.textContent = t('Game review', 'مراجعة المباراة');
       sentence.textContent = coachSummary(review, ar);
       graph.select(-1, t('Game overview', 'ملخص المباراة'));

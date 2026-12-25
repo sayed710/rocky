@@ -1,7 +1,7 @@
 /** The free analysis board: moves, engine, positions and links, served entirely by mocks. */
 import { expect, test, type Page } from '@playwright/test';
 import { Position } from '@chess-platform/core';
-import { openReview, square } from './review-page.js';
+import { openReview, PGN, REVIEW, square } from './review-page.js';
 
 const SESSION = {
   user: { id: 'lab-user', handle: 'analyst', country: null, createdAt: '2026-01-01T00:00:00Z', roles: ['user'] },
@@ -202,5 +202,90 @@ for (const [locale, width, opener] of [['en', 1500, '.rg-analyse'], ['ar', 375, 
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     await page.goBack();
     await expect(page.locator('#board')).toBeVisible();
+  });
+}
+
+for (const width of [1280, 360]) {
+  test(`a game from another site is found, opened from the player’s side and fully reviewed at ${width}px`, async ({ page }) => {
+    await openLab(page);
+    await page.setViewportSize({ width, height: 800 });
+    await page.route('**/v1/capabilities', (route) => route.fulfill({ json: { capabilities: { analysis: true, gameReview: true }, gameReviewVariants: ['standard'] } }));
+    const batches: unknown[] = [];
+    await page.route('**/v1/analysis/review?*', (route) => {
+      const batch = new URL(route.request().url()).searchParams.get('batch');
+      batches.push([batch, route.request().postDataJSON()]);
+      return batch === 'start' ? route.fulfill({ status: 202, json: { next: 'more', analyzed: 4, total: 9 } })
+        : route.fulfill({ json: { ...REVIEW, playerColor: 'black' } });
+    });
+    const asked: string[] = [];
+    await page.route('https://lichess.org/**', (route) => {
+      const { pathname } = new URL(route.request().url());
+      asked.push(pathname);
+      if (pathname.endsWith('/nobody')) return route.fulfill({ status: 404, json: {} });
+      return route.fulfill({ contentType: 'application/x-ndjson', body: `${JSON.stringify({ variant: 'standard', createdAt: 1, lastMoveAt: 1_760_000_000_000, pgn: PGN,
+        players: { white: { user: { id: 'reviewer', name: 'reviewer' }, rating: 1500 }, black: { user: { id: 'nadia', name: 'Nadia' } } } })}\n` });
+    });
+    await page.reload();
+
+    await button(page, 'Import a game from Chess.com or Lichess').click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('combobox', { name: 'Site' }).selectOption('lichess');
+    const name = dialog.getByRole('textbox', { name: 'Username there' });
+    await expect(name).toBeFocused();
+    await name.fill('nobody');
+    await name.press('Enter');
+    await expect(dialog.getByRole('status')).toHaveText('There is no account with this name there.');
+    await name.fill('https://lichess.org/@/Nadia');
+    await name.press('Enter');
+    const row = dialog.getByRole('button', { name: /^Lost reviewer \(1500\) 5 moves/ });
+    await expect(row).toBeVisible();
+    expect(asked).toEqual(['/api/games/user/nobody', '/api/games/user/Nadia']);
+    expect(await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth), 'nothing sticks out').toBe(true);
+    await row.click();
+
+    const board = page.locator('#lab-board .cb-board, #lab-board.cb-board').first();
+    await expect(board).toHaveAttribute('data-orientation', 'black');
+    await button(page, 'Game review').click();
+    const guide = page.locator('.rg-panel');
+    await expect(guide.locator('.rs')).toBeVisible();
+    await expect(guide.locator('.rg-coach')).toContainText('You lost');
+    expect(batches).toEqual(['start', 'more'].map((batch) => [batch, {
+      variant: 'standard', moves: REVIEW.moves.map((move) => move.move), result: '1-0', playerColor: 'black',
+    }]));
+    await expect(button(page, 'Import a game from Chess.com or Lichess')).toBeHidden();
+    await expect(page.locator('.lab-ask')).toBeHidden();
+
+    // The guide, the keys and the move list all move the same board.
+    await button(page, 'Start review').click();
+    await expect(current(page)).toHaveText('Nc6');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await expect(current(page)).toHaveText('Nf6');
+    await expect(guide.locator('.rg-head')).toContainText('Blunder');
+    await button(page, 'Retry').click();
+    await expect(square(page, 'g8')).toBeVisible();
+    await play(page, 'g7', 'g6');
+    await expect(guide.locator('.rg-lab')).toContainText('Correct');
+    await button(page, 'Done').click();
+    await expect(square(page, 'f6')).toBeVisible();
+    await page.locator('.lab-move', { hasText: 'Nd4' }).click();
+    await expect(guide.locator('.rg-head')).toContainText('Great');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+    // The free board opens where the review stands, and the way back does not ask the engine again, even after a reload.
+    await guide.getByRole('button', { name: 'Analyse this position freely' }).click();
+    await expect(guide).toBeHidden();
+    await expect(current(page)).toHaveText('Nd4');
+    await page.reload();
+    await button(page, 'Back to the review').click();
+    await expect(guide.locator('.rs')).toBeVisible();
+    expect(batches).toHaveLength(2);
+    await button(page, 'Start review').click();
+    await page.keyboard.press('Home');
+    await expect(current(page)).toHaveText('e4');
+    // A move of the player's own leaves the review for the free board.
+    await play(page, 'e7', 'e6');
+    await expect(guide).toBeHidden();
+    await expect(current(page)).toContainText('e6');
   });
 }

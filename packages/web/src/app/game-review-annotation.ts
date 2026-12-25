@@ -1,4 +1,5 @@
 import type { GameReviewClassification } from '../api/models.js';
+import type { I18nManager } from '../i18n/manager.js';
 
 export interface GameReviewAnnotation {
   readonly label: 'Brilliant' | 'Great' | 'Best move' | 'Excellent' | 'Good move' | 'Book' | 'Inaccuracy' | 'Mistake' | 'Miss' | 'Blunder' | 'Missed win' | 'Unrated';
@@ -24,5 +25,25 @@ export function gameReviewAnnotation(classification: string): GameReviewAnnotati
     case 'blunder': return { label: 'Blunder', symbol: '??', tone: 'blunder' };
     case 'missed_win': return { label: 'Missed win', symbol: '×', tone: 'missed_win' };
     default: return { label: 'Unrated', symbol: '•', tone: 'neutral' };
+  }
+}
+
+/** An annotation's label in the reader's language. */
+export function gradeLabel(i18n: I18nManager, name: string): string {
+  switch (name) {
+    case 'Brilliant': return i18n.t('game.review.classification.brilliant');
+    case 'Great': return i18n.t('game.review.classification.great');
+    case 'Best': return i18n.t('game.review.classification.best');
+    case 'Best move': return i18n.t('game.review.classification.bestMove');
+    case 'Excellent': return i18n.t('game.review.classification.excellent');
+    case 'Good': return i18n.t('game.review.classification.good');
+    case 'Good move': return i18n.t('game.review.classification.goodMove');
+    case 'Book': return i18n.t('game.review.classification.book');
+    case 'Inaccuracy': return i18n.t('game.review.classification.inaccuracy');
+    case 'Mistake': return i18n.t('game.review.classification.mistake');
+    case 'Miss': return i18n.t('game.review.classification.miss');
+    case 'Blunder': return i18n.t('game.review.classification.blunder');
+    case 'Missed win': return i18n.t('game.review.classification.missedWin');
+    default: return i18n.t('game.review.classification.unrated');
   }
 }

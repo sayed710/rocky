@@ -617,7 +617,7 @@ export function bootstrap(
   if (analysisPageEl && route.name === 'analysis') {
     const analysis = mountAnalysisPage({
       doc, root: analysisPageEl, client: app.api, i18n: app.i18n, restored: restorePromise,
-      session: () => auth.currentSession, leela: loadCapabilities(app.api).then(leelaEnabled),
+      session: () => auth.currentSession, capabilities: loadCapabilities(app.api),
     });
     gameSessionHandler = analysis.onSessionChange;
     return createBootstrapped(app, auth, theme, shellLocalization, { analysis });

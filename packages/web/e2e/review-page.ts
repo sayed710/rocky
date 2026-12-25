@@ -50,13 +50,13 @@ const moves: GameReviewMove[] = GAME.map(([move, classification, before, after, 
   };
 });
 const FINAL = position.fen();
-const PGN = `[White "reviewer"]\n[Black "nadia"]\n[Result "1-0"]\n\n${moves.map((m, i) => (i % 2 ? '' : `${i / 2 + 1}. `) + m.san).join(' ')} 1-0\n`;
+export const PGN = `[White "reviewer"]\n[Black "nadia"]\n[Result "1-0"]\n\n${moves.map((m, i) => (i % 2 ? '' : `${i / 2 + 1}. `) + m.san).join(' ')} 1-0\n`;
 
 const player = (side: 0 | 1, accuracy: number, gameRating: number): GameReviewPlayer => ({
   rating: 1200, accuracy, gameRating, phases: { opening: accuracy, middlegame: null, endgame: null },
   summary: moves.reduce((all, m, i) => i % 2 === side ? { ...all, [m.classification]: all[m.classification] + 1 } : all, NONE),
 });
-const REVIEW: GameReviewResponse = {
+export const REVIEW: GameReviewResponse = {
   gameId: GAME_ID, variant: 'standard', playerColor: 'white', result: '1-0', termination: 'resignation',
   moves, isPartial: false, totalPlayerMoves: moves.length, analyzedPlayerMoves: moves.length,
   summary: moves.reduce((all, m) => ({ ...all, [m.classification]: all[m.classification] + 1 }), NONE),

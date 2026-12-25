@@ -45,9 +45,9 @@
 #game-main:has(#review-guide:not([hidden])) .game-head{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 #game-main:has(#review-guide:not([hidden]) .rg-analyse:not([hidden])) #analysis{display:none}
 #game-review:has(#review-guide:not([hidden])){display:flex;flex-direction:column;gap:10px}
-#review-guide:not([hidden]){display:contents;font-variant-numeric:tabular-nums}
-#review-guide>*{flex:none;min-width:0}
-.rg-top{order:1}.rg-coach{order:2}#review-guide>.rg-actions,.rg-lab{order:3}.rg-graph{order:4}.rs{order:5}
+:is(#review-guide,.rg-panel):not([hidden]){display:contents;font-variant-numeric:tabular-nums}
+:is(#review-guide,.rg-panel)>*{flex:none;min-width:0}
+.rg-top{order:1}.rg-coach{order:2}:is(#review-guide,.rg-panel)>.rg-actions,.rg-lab{order:3}.rg-graph{order:4}.rs{order:5}
 .rg-start{order:6}#game-review:has(.rg-playing)>#game-review-moves{order:3}.rg-nav{order:7}
 #game-review:has(#review-guide:not([hidden]))>:is(p,progress,#game-review-error,#game-review-run,#game-review-summary,#game-review-return-final){order:8}
 #game-review:has(#review-guide:not(.rg-playing):not([hidden])) :is(#game-review-moves,.rg-nav){display:none}
@@ -78,7 +78,7 @@
 .rg-actions .button[aria-pressed=true]{background:var(--fg);color:var(--bg)}
 .rg-actions .rg-next{flex-grow:1.5}
 /* An open action takes the place of the row that opened it. */
-#review-guide.rg-busy>.rg-actions{display:none}
+:is(#review-guide,.rg-panel).rg-busy>.rg-actions{display:none}
 .rg-lab{display:grid;gap:10px;padding:12px;border-radius:12px;background:var(--panel-strong)}
 .rg-lab p{margin:0;line-height:1.5}
 .rg-lab-body{display:grid;gap:8px}
@@ -125,9 +125,9 @@
   .rg-playing>.rg-nav{position:sticky;bottom:0;z-index:3;background:var(--surface);box-shadow:0 16px var(--surface)}
   /* The summary is longer than the panel: all of it scrolls together, between its title and its one next step. */
   #game-review:has(#review-guide:not(.rg-playing):not([hidden])){flex:1 0 auto}
-  #review-guide:not(.rg-playing)>:is(.rg-top,.rg-start){position:sticky;z-index:3}
-  #review-guide:not(.rg-playing)>.rg-top{top:-16px;margin:-16px -16px 0;padding:16px 16px 8px;background:var(--surface)}
-  #review-guide:not(.rg-playing)>.rg-start{bottom:0;margin-block-start:auto;box-shadow:0 0 0 16px var(--surface)}
+  :is(#review-guide,.rg-panel):not(.rg-playing)>:is(.rg-top,.rg-start){position:sticky;z-index:3}
+  :is(#review-guide,.rg-panel):not(.rg-playing)>.rg-top{top:-16px;margin:-16px -16px 0;padding:16px 16px 8px;background:var(--surface)}
+  :is(#review-guide,.rg-panel):not(.rg-playing)>.rg-start{bottom:0;margin-block-start:auto;box-shadow:0 0 0 16px var(--surface)}
   .rg-coach{scroll-margin-block-start:72px}
   .sidebar:has(#review-guide:not(.rg-playing):not([hidden])){scroll-padding-block:72px 88px}
 }
@@ -226,11 +226,31 @@ body.route-game:has(#auth:not([hidden])) .lab-main:not([hidden]){--fit:min(100vw
   .lab-side .rg-nav{position:sticky;bottom:0;z-index:3;margin-inline:-14px;padding:8px 14px calc(8px + env(safe-area-inset-bottom));background:var(--surface)}
 }
 
+/* The full review of a game played elsewhere takes the panel; only the moves stay beside it. */
+.lab-ask:not([hidden]){display:grid;gap:8px}
+.lab-ask .button{min-height:50px;font-size:1.05rem;font-weight:700}
+.lab-ask progress{width:100%;height:10px;accent-color:var(--brand)}
+.lab-ask :is(progress,p)[hidden]{display:none}
+.lab-reviewing{padding:16px}
+.lab-reviewing>:not(.rg-panel,.lab-moves),.lab-reviewing:has(>.rg-panel:not(.rg-playing))>.lab-moves{display:none}
+.lab-reviewing>.lab-moves{order:3}
+
 /* --- Dialogs of the analysis board --- */
 .review-dialog.rd-wide{width:min(96vw,820px)}
 .review-dialog :is(input:not([type=checkbox]),textarea,select){box-sizing:border-box;min-height:42px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--fg);font:inherit;min-width:0}
 .review-dialog textarea{width:100%;resize:vertical;font-size:.85rem;font-family:ui-monospace,monospace}
 .rd-status{margin:0;min-height:1.5em;line-height:1.5}
+.rd-import{display:grid;gap:8px;padding:2px}
+.rd-import :is(.rd-status,.rd-list):empty{display:none}
+.rd-import .rd-list{max-height:min(26rem,55dvh)}
+.rd-game{display:grid;grid-template-columns:3.6rem minmax(0,1fr) auto;gap:8px;align-items:baseline}
+.rd-game span{text-align:start;font-weight:600;overflow-wrap:anywhere}
+.rd-game small{color:var(--muted);font-weight:400}
+.rd-game [data-result=won]{color:var(--review-excellent)}
+.rd-game [data-result=lost]{color:var(--ember)}
+@media(max-width:480px){.rd-game{grid-template-columns:3.6rem minmax(0,1fr)}.rd-game small{grid-column:2}}
+.rd-import-account{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px}
+@media(max-width:420px){.rd-import-account{grid-template-columns:auto minmax(0,1fr)}.rd-import-account .button{grid-column:1/-1}}
 .rd-field{display:grid;grid-template-columns:3.6rem minmax(0,1fr) auto;gap:8px;align-items:center}
 .rd-field input{width:100%;font-size:.85rem}
 .rd-pgn,.rd-image,.rd-form{display:grid;gap:8px}
@@ -238,7 +258,7 @@ body.route-game:has(#auth:not([hidden])) .lab-main:not([hidden]){--fit:min(100vw
 .rd-picture{display:grid;place-items:center;min-height:200px}
 .rd-picture canvas{width:min(100%,260px);height:auto;border-radius:6px}
 .rd-more summary{cursor:pointer;min-height:40px;display:list-item;align-content:center;font-weight:600}
-.rd-list{display:grid;gap:6px;max-height:15rem;overflow-y:auto;scrollbar-width:thin}
+.rd-list{display:grid;grid-auto-rows:max-content;gap:6px;max-height:15rem;overflow-y:auto;scrollbar-width:thin}
 .rd-row{min-width:0;min-height:42px;padding:6px 12px;text-align:start;overflow-wrap:anywhere}
 .rd-pair{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
 .pe{display:grid;gap:14px}
