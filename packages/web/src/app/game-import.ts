@@ -20,6 +20,7 @@ export class ImportError extends Error {
 
 const PAGE = 30;
 const TIMEOUT_MS = 20_000;
+const EMPTY_MONTHS = 5;
 // What each site calls the games we can replay. Everything else (bughouse, antichess…) is left out of the list.
 const CHESSCOM_RULES: Readonly<Record<string, Variant>> = {
   chess: 'standard', chess960: 'chess960', kingofthehill: 'kingofthehill', threecheck: 'threecheck', crazyhouse: 'crazyhouse',
@@ -53,7 +54,9 @@ async function ask(url: string, accept: string): Promise<string> {
 function gameOf(pgn: unknown, playerColor: 'white' | 'black', opponent: string, rating: unknown, endedAt: number): OutsideGame[] {
   if (typeof pgn !== 'string') return [];
   const result = /^\[Result "(1-0|0-1|1\/2-1\/2)"\]/m.exec(pgn)?.[1];
-  const moves = Number([...pgn.replace(/\{[^}]*\}/g, '').matchAll(/(\d+)\.+\s/g)].at(-1)?.[1] ?? 0);
+  // From the first number to the last: a game may begin from a position with its own move count.
+  const numbers = [...pgn.replace(/^\[.*$/gm, '').replace(/\{[^}]*\}/g, '').matchAll(/(\d+)\.+\s/g)].map((found) => Number(found[1]));
+  const moves = numbers.length ? numbers.at(-1)! - numbers[0]! + 1 : 0;
   if (!result || !moves) return [];
   return [{
     pgn, playerColor, opponent, moves, endedAt, rating: typeof rating === 'number' ? rating : null,
@@ -82,8 +85,11 @@ const chunk = (games: readonly OutsideGame[], after: OutsidePage['older']): Outs
   games: games.slice(0, PAGE), older: games.length > PAGE ? () => Promise.resolve(chunk(games.slice(PAGE), after)) : after,
 });
 
-/** Chess.com keeps one list a month. `months` is what is left to read, the newest last. */
-async function chesscom(name: string, months: readonly string[]): Promise<OutsidePage> {
+/**
+ * Chess.com keeps one list a month. `months` is what is left to read, the newest last. Months with nothing we can
+ * replay are passed over, a few at a time so that one press never walks through a whole career.
+ */
+async function chesscom(name: string, months: readonly string[], skips = EMPTY_MONTHS): Promise<OutsidePage> {
   const month = months.at(-1);
   if (!month) return { games: [], older: null };
   const rest = months.slice(0, -1);
@@ -97,7 +103,7 @@ async function chesscom(name: string, months: readonly string[]): Promise<Outsid
     const pgn = variant === 'standard' ? game.pgn : `[Variant "${variant}"]\n${game.pgn.replace(/^\[Variant "[^"]*"\]\s*/m, '')}`;
     return gameOf(pgn, playerColor, other?.username ?? '?', other?.rating, (game.end_time ?? 0) * 1000);
   }).reverse();
-  return found.length || !rest.length ? chunk(found, rest.length ? () => chesscom(name, rest) : null) : chesscom(name, rest);
+  return found.length || !rest.length || !skips ? chunk(found, rest.length ? () => chesscom(name, rest) : null) : chesscom(name, rest, skips - 1);
 }
 
 /**

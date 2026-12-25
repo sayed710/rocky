@@ -15,7 +15,7 @@ export class PgMistakesRepository implements MistakesRepository {
        SELECT id, "userId", "gameId", outside, ply, fen, played, accepted, line, grade, "dueAt"
        FROM jsonb_to_recordset($1::jsonb) AS card(id uuid, "userId" uuid, "gameId" uuid, outside boolean, ply integer,
          fen text, played text, accepted jsonb, line jsonb, grade text, "dueAt" timestamptz)
-       ON CONFLICT (user_id, fen) DO NOTHING`,
+       ON CONFLICT DO NOTHING`,
       [JSON.stringify(cards)],
     );
   }
@@ -39,9 +39,9 @@ export class PgMistakesRepository implements MistakesRepository {
     return rows[0] ?? null;
   }
 
-  async schedule(userId: string, id: string, fromBox: number, box: number, dueAt: Date | null): Promise<boolean> {
+  async schedule(userId: string, id: string, asked: Date, box: number, dueAt: Date | null): Promise<boolean> {
     const { rowCount } = await this.pool.query(
-      'UPDATE mistake_cards SET box = $4, due_at = $5 WHERE user_id = $1 AND id = $2 AND box = $3 AND NOT dropped', [userId, id, fromBox, box, dueAt]);
+      'UPDATE mistake_cards SET box = $4, due_at = $5 WHERE user_id = $1 AND id = $2 AND due_at = $3 AND NOT dropped', [userId, id, asked, box, dueAt]);
     return rowCount === 1;
   }
 

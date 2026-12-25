@@ -16,7 +16,7 @@ function review(change: object = {}, move: object = {}): GameReviewOutcome {
     gameId: 'game', variant: 'standard', playerColor: 'white', players: { white: { rating: 1500 }, black: null },
     moves: [{
       ply: 1, san: 'a3', move: 'a2a3', fenBefore: WHITE, classification: 'blunder', winBefore: 0.6, winAfter: 0.2,
-      assessment: { bestMove: 'e2e4', bestLine: ['e2e4', 'e7e5'] }, alternative: null, ...move,
+      assessment: { before: { evalKind: 'cp', evalValue: 100 }, bestMove: 'e2e4', bestLine: ['e2e4', 'e7e5'] }, alternative: null, ...move,
     }],
     ...change,
   } as unknown as GameReviewOutcome;
@@ -31,6 +31,8 @@ test('a review keeps its own player’s real mistakes, with every move that solv
   const other = (value: number, move = 'd2d4') => cards({}, { alternative: { move, evaluation: { kind: 'cp', value } } })[0]!.accepted;
   assert.deepEqual(other(90), ['e2e4', 'd2d4']);
   assert.deepEqual(other(20), ['e2e4'], 'a clearly weaker second choice is not an answer');
+  assert.deepEqual(mistakeCards(review({ players: { white: { rating: 2400 }, black: null } }, { alternative: { move: 'd2d4', evaluation: { kind: 'cp', value: 55 } } }), player, () => 'id', NOW)[0]!.accepted,
+    ['e2e4', 'd2d4'], 'how strong the player is does not change what is right');
   assert.deepEqual(other(90, 'a2a3'), ['e2e4'], 'the mistake itself is never an answer');
 
   for (const kept of ['mistake', 'miss', 'missed_win']) assert.equal(cards({}, { classification: kept }).length, 1, kept);

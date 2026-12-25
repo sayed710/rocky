@@ -11,19 +11,21 @@ const DAY = 24 * 60 * MINUTE;
 /** How long a card rests after being solved 0, 1, 2… times in a row. Solved once more than this knows, it is memorised. */
 const WAITS = [10 * MINUTE, DAY, 3 * DAY, 7 * DAY, 21 * DAY] as const;
 
+/** For an average player: the practice page measures a move the review did not list the same way. */
+const points = (kind: 'cp' | 'mate', value: number): number => expectedPoints(kind, value, null);
+
 /** The player's own mistakes in a finished review, as cards to ask from now on. */
 export function mistakeCards(review: GameReviewOutcome, player: { readonly userId: string; readonly outside: boolean },
   nextId: () => string, now: Date): NewMistakeCard[] {
   // ponytail: ordinary chess only; the practice page has no drops or variant endings.
   if (review.variant !== 'standard' || !review.playerColor) return [];
   const side = review.playerColor === 'white' ? 'w' : 'b';
-  const rating = review.players[review.playerColor]?.rating ?? null;
   return review.moves.flatMap((move): NewMistakeCard[] => {
-    const { bestMove: best, bestLine } = move.assessment;
+    const { before, bestMove: best, bestLine } = move.assessment;
     if (move.fenBefore.split(' ')[1] !== side || !LEARNED_GRADES.has(move.classification) || !best || best === move.move) return [];
     const other = move.alternative;
     const also = other && other.move !== best && other.move !== move.move
-      && move.winBefore - expectedPoints(other.evaluation.kind, other.evaluation.value, rating) <= AS_GOOD;
+      && points(before.evalKind, before.evalValue) - points(other.evaluation.kind, other.evaluation.value) <= AS_GOOD;
     return [{
       id: nextId(), userId: player.userId, gameId: review.gameId, outside: player.outside, ply: move.ply, fen: move.fenBefore,
       played: move.move, accepted: also ? [best, other.move] : [best], line: bestLine[0] === best ? [...bestLine] : [best],

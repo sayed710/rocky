@@ -4590,7 +4590,7 @@
             }
           }
         },
-        "description": "The game is not stored. Send the same body with each batch cursor until the answer is HTTP 200.",
+        "description": "The game is not saved; only the moves reviewed so far are kept, for ten minutes, until the next request. Send the same body with each batch cursor until the answer is HTTP 200.",
         "security": [
           {
             "bearerAuth": []
@@ -4601,7 +4601,7 @@
             "name": "batch",
             "in": "query",
             "required": false,
-            "description": "Use start, then the returned next value until HTTP 200",
+            "description": "The returned next value, until HTTP 200. Leave it out, or use start, to begin",
             "schema": {
               "type": "string"
             }

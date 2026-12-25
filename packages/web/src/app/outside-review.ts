@@ -24,7 +24,7 @@ export function outsideReviewRequest({ root, tags, playerColor, gameId }: Opened
   const status = moves.at(-1)?.position.status();
   const winner = status?.over && 'winner' in status ? status.winner : null;
   const result = RESULTS.includes(tags['Result'] ?? '') ? tags['Result'] : status?.over ? (winner ? (winner === 'w' ? '1-0' : '0-1') : '1/2-1/2') : undefined;
-  if (gameId || !result || moves.length > MAX_REVIEW_PLIES) return null;
+  if (gameId || !result || !moves.length || moves.length > MAX_REVIEW_PLIES) return null;
   const { variant } = root.position;
   const rating = (tag: string): number | undefined => {
     const value = Number(tags[tag]);
@@ -72,11 +72,12 @@ export function outsideReview({ doc, client, sounds, ar, label, node, go, rememb
   const stage: ReviewStage = {
     show(fen, move) {
       const { board, bar } = surface!;
-      lent = { fen, play: null };
+      // Retry shows its position again after a wrong try, and is still asking.
+      lent = { fen, play: lent?.play ?? null };
       board.setPosition(fen);
       board.setLastMove(null, null);
       board.view.setReviewSuggestion(null);
-      board.setInputEnabled(false);
+      board.setInputEnabled(lent.play !== null);
       if (!move) return;
       board.view.showVerdict(move.uci, move.grade, move.color, move.castle);
       bar.set(reviewPreferences(doc).bar ? move.evaluation : null);
@@ -116,7 +117,7 @@ export function outsideReview({ doc, client, sounds, ar, label, node, go, rememb
   }
   function open(index: number): void {
     if (!review || !surface || !game || guide) return;
-    // The player may have cut or reordered lines since, so the played moves are found again from the start.
+    // The player may have added or reordered lines since, so the played moves are found again from the start.
     const nodes: MoveNode[] = [];
     for (const move of review.moves) {
       const next = playMove(nodes.at(-1) ?? game.root, move.move);
@@ -172,8 +173,8 @@ export function outsideReview({ doc, client, sounds, ar, label, node, go, rememb
     get open() { return guide !== null; },
     get lent() { return lent; },
     run,
-    /** Another game or position took the board. */
-    load(next: OpenedAnalysis): void {
+    /** Another game or position took the board. `asked` is what an earlier visit had to review. */
+    load(next: OpenedAnalysis, asked = outsideReviewRequest(next)): void {
       running?.abort();
       running = null;
       shut();
@@ -181,8 +182,14 @@ export function outsideReview({ doc, client, sounds, ar, label, node, go, rememb
       at = -1;
       walk = [];
       game = next;
-      request = outsideReviewRequest(next);
+      request = asked;
       review = request && keptOutsideReview(doc, request);
+    },
+    /** Whether the game under review is still on the board after a deletion. */
+    get whole(): boolean {
+      let at: MoveNode | undefined = game?.root;
+      for (const uci of request?.moves ?? []) at = at?.children.find((child) => child.uci === uci);
+      return at !== undefined;
     },
     /** The page was built, or built again in another language. */
     mount(next: Surface): void {
@@ -205,7 +212,7 @@ export function outsideReview({ doc, client, sounds, ar, label, node, go, rememb
       if (guide) shut();
       return false;
     },
-    targets: (from: string): readonly Square[] => (lent?.play ? legalTargets(lent.fen).get(from) ?? [] : []) as readonly Square[],
+    targets: (from: string): readonly Square[] => (lent?.play && game ? legalTargets(lent.fen, game.root.position.variant).get(from) ?? [] : []) as readonly Square[],
     arrow: (): ReturnType<typeof reviewArrow> => (at >= 0 && review ? reviewArrow(review.moves[at]!) : [null, false]),
     dispose(): void {
       running?.abort();

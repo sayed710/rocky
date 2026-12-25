@@ -2,7 +2,7 @@ import {
   Position, applyMove, colorOf, generatePseudoLegal, isSquareAttacked, opposite, rankOf,
   squareFromName, squareName, typeOf,
 } from '@chess-platform/core';
-import type { Color, Move, PieceType, PositionState } from '@chess-platform/core';
+import type { Color, Move, PieceType, PositionState, Variant } from '@chess-platform/core';
 
 export type Motif = 'mate' | 'fork' | 'pin' | 'skewer' | 'discovered' | 'hanging' | 'trade_up' | 'promotion' | 'back_rank' | 'check';
 export interface LineStep {
@@ -34,10 +34,10 @@ const SHOWN = 6;
 const VALUE: Record<PieceType, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 const SLIDERS = 'brq';
 
-function walk(fen: string, line: readonly string[], max: number): Ply[] {
+function walk(fen: string, line: readonly string[], max: number, variant: Variant = 'standard'): Ply[] {
   const plies: Ply[] = [];
   try {
-    let before = Position.fromFen(fen);
+    let before = Position.fromFen(fen, variant);
     for (const uci of line.slice(0, Math.max(0, max))) {
       const from = before;
       const move = from.legalMoves().find(m => from.toUci(m) === uci);
@@ -51,8 +51,8 @@ function walk(fen: string, line: readonly string[], max: number): Ply[] {
 }
 
 /** Legal prefix of an engine line; stops at the first illegal/unknown move. Never throws. */
-export function lineSteps(fen: string, line: readonly string[], max = SHOWN): LineStep[] {
-  return walk(fen, line, max).map(({ uci, before, move, after }, i) =>
+export function lineSteps(fen: string, line: readonly string[], max = SHOWN, variant: Variant = 'standard'): LineStep[] {
+  return walk(fen, line, max, variant).map(({ uci, before, move, after }, i) =>
     ({ uci, san: before.toSan(move), fen: after.fen(), byMover: i % 2 === 0 }));
 }
 

@@ -94,6 +94,30 @@ test('a move the review did not list but that is as good solves it', async ({ pa
   expect(sent).toEqual(['2 true']);
 });
 
+test('a move that forces a draw is measured as a draw', async ({ page }) => {
+  // The engine calls the position level, so a stalemate keeps it.
+  const sent = await open(page, [{ ...MATE, fen: '7k/8/6K1/8/8/8/8/5Q2 w - - 0 60', played: 'f1a1', accepted: ['f1f8'], line: ['f1f8'], gameId: null }]);
+  await play(page, 'f1', 'f7');
+  await expect(said(page)).toContainText('works too');
+  expect(sent).toEqual(['1 true']);
+});
+
+test('a move the engine could not check does not count, and can be played again', async ({ page }) => {
+  const sent = await open(page, [GRAB], { good: ['rnbqk2r/ppppbppp/5n2'] });
+  let refused = false;
+  await page.route('**/v1/analysis', (route) => {
+    if (refused) return route.fallback();
+    refused = true;
+    return route.fulfill({ status: 409, json: { error: { code: 'conflict', message: 'no', details: { reason: 'active_human_game' } } } });
+  });
+  await play(page, 'f8', 'e7');
+  await expect(said(page)).toContainText('cannot be checked while you have a live game');
+  expect(sent).toEqual([]);
+  await play(page, 'f8', 'e7');
+  await expect(said(page)).toContainText('works too');
+  expect(sent).toEqual(['2 true']);
+});
+
 test('a hint points at the piece, the move can be shown, and both count as not known', async ({ page }) => {
   const sent = await open(page, [GRAB]);
   await button(page, 'Hint').click();
