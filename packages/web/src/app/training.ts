@@ -618,7 +618,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
         }else next();
       }else{
         recordAttempt(false);
-        errors++;feedback.textContent=t('ليس مات. حاول مرة أخرى','Not mate. Try again.');
+        errors++;feedback.textContent=t('ليس ماتًا. حاول مرة أخرى','Not mate. Try again.');
         if(!daily&&errors>=3)ended=true;
         draw();scoreline();
       }
