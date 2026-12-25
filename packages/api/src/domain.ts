@@ -64,7 +64,7 @@ export const CREATABLE_VARIANTS: readonly Variant[] = [
   'racingkings',
 ];
 
-/** Every assignable role (mirrors `Role` in @chess-platform/persistence). */
+/** Every role an admin can grant: `Role` in @chess-platform/persistence without `guest`. */
 export const ROLES: readonly Role[] = [
   'user',
   'coach',
@@ -87,6 +87,9 @@ export const SEEK_COLORS: readonly SeekColor[] = ['white', 'black', 'random'];
 
 /** Handles: 3–30 chars, alphanumerics plus `_` and `-`. */
 export const HANDLE_PATTERN = /^[A-Za-z0-9_-]{3,30}$/;
+
+/** How a guest's handle starts. Nobody can register one like it. */
+export const GUEST_HANDLE_PREFIX = 'Guest-';
 
 /** RFC-4122 UUID (any version/variant), the shape of every id column in the schema. */
 export const UUID_PATTERN =

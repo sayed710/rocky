@@ -313,27 +313,66 @@ export class PgUsersRepository implements UsersRepository {
     return toUser(res.rows[0]!);
   }
 
-  async createWithPasswordAndRole(user: NewUser, secretHash: string, role: Role): Promise<UserRow> {
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-      const created = await client.query<UserDbRow>(
-        `INSERT INTO users (id, handle, email, email_hash, country)
-         VALUES ($1, $2, $3, $4, $5)
+  createWithPasswordAndRole(user: NewUser, secretHash: string, role: Role): Promise<UserRow> {
+    return this.accountTransaction(async (client) => {
+      const created = await this.insertUser(client, user);
+      await this.grantFirstRole(client, user.id, role, secretHash);
+      return created;
+    });
+  }
+
+  createGuest(user: NewUser): Promise<UserRow> {
+    return this.accountTransaction(async (client) => {
+      const created = await this.insertUser(client, user);
+      await this.grantFirstRole(client, user.id, 'guest');
+      return created;
+    });
+  }
+
+  upgradeGuest(user: NewUser, secretHash: string): Promise<UserRow | null> {
+    return this.accountTransaction(async (client) => {
+      // Taking the role away first settles two upgrades at once: the second one finds no guest.
+      const guest = await client.query("DELETE FROM roles WHERE user_id = $1 AND role = 'guest'", [user.id]);
+      if (guest.rowCount !== 1) return null;
+      const updated = await client.query<UserDbRow>(
+        `UPDATE users SET handle = $2, email = $3, email_hash = $4 WHERE id = $1
          RETURNING id, handle, email, email_verified_at, email_hash, country, flags, created_at`,
-        [user.id, user.handle, user.email ?? null, user.emailHash ?? null, user.country ?? null],
+        [user.id, user.handle, user.email ?? null, user.emailHash ?? null],
       );
+      await this.grantFirstRole(client, user.id, 'user', secretHash);
+      return toUser(updated.rows[0]!);
+    });
+  }
+
+  private async insertUser(client: PoolClient, user: NewUser): Promise<UserRow> {
+    const created = await client.query<UserDbRow>(
+      `INSERT INTO users (id, handle, email, email_hash, country)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id, handle, email, email_verified_at, email_hash, country, flags, created_at`,
+      [user.id, user.handle, user.email ?? null, user.emailHash ?? null, user.country ?? null],
+    );
+    return toUser(created.rows[0]!);
+  }
+
+  private async grantFirstRole(client: PoolClient, userId: string, role: Role, secretHash?: string): Promise<void> {
+    if (secretHash !== undefined) {
       await client.query(
         `INSERT INTO credentials (user_id, kind, secret_hash)
          VALUES ($1, 'password', $2)`,
-        [user.id, secretHash],
+        [userId, secretHash],
       );
-      await client.query(
-        'INSERT INTO roles (user_id, role) VALUES ($1, $2)',
-        [user.id, role],
-      );
+    }
+    await client.query('INSERT INTO roles (user_id, role) VALUES ($1, $2)', [userId, role]);
+  }
+
+  /** Run `work` in one transaction, naming a taken id, handle or email {@link DuplicateUserError}. */
+  private async accountTransaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await work(client);
       await client.query('COMMIT');
-      return toUser(created.rows[0]!);
+      return result;
     } catch (error) {
       await rollback(client);
       if (isUniqueViolation(error)) throw new DuplicateUserError();

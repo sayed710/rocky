@@ -140,7 +140,7 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
       handle: { type: 'string' },
       country: nullableString,
       createdAt: dateTime,
-      roles: { type: 'array', items: { type: 'string', enum: [...ROLES] } },
+      roles: { type: 'array', items: { type: 'string', enum: [...ROLES, 'guest'] } },
     },
   },
 
@@ -609,6 +609,7 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
         maxLength: 320,
         description: 'Required. Must be verified before the password can be used to sign in.',
       },
+      refreshToken: { type: 'string', description: 'A guest\'s refresh token: that guest becomes the account and keeps their games. Optional, and the httpOnly cookie is preferred when both are present.' },
     },
     additionalProperties: false,
   },

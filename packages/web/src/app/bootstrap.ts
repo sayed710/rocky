@@ -59,6 +59,7 @@ import type { MessagesController } from './messages-controller.js';
 import { ThemeToggle } from './theme-toggle.js';
 import { AuthController } from './auth-controller.js';
 import type { AuthErrorInfo, AuthSession } from './auth-controller.js';
+import { mountGuest } from './guest.js';
 import { mountPasswordRecovery } from './password-recovery-mount.js';
 import { mountEmailVerification } from './email-verification-mount.js';
 import type { WebAuthnAdapter } from '../ports/webauthn.js';
@@ -380,7 +381,7 @@ export function bootstrap(
   let currentAuthError: AuthErrorInfo | null = null;
   const updateAuthStatus = (): void => {
     if (authStatusEl) {
-      if (currentAuthSession) renderInterpolatedText(authStatusEl, app.i18n.t('shell.authStatus.signedIn'), { handle: currentAuthSession.handle });
+      if (currentAuthSession) renderInterpolatedText(authStatusEl, currentAuthSession.guest ? '{handle}' : app.i18n.t('shell.authStatus.signedIn'), { handle: currentAuthSession.handle });
       else authStatusEl.textContent = app.i18n.t('shell.authStatus.notSignedIn');
     }
   };
@@ -408,6 +409,8 @@ export function bootstrap(
       unsubAuthLocale();
       tools.dispose();
       training.dispose();
+      guest.dispose();
+      app.api.onAccountNeeded = null;
       seasons?.dispose();
       create?.dispose();
       unsubThemeLocale();
@@ -422,13 +425,29 @@ export function bootstrap(
   };
 
   let selfProfileSessionHandler: ((session: AuthSession | null) => void) | null = null;
-  let setCreateGameAuthenticated: ((authenticated: boolean) => void) | null = null;
+  let setCreateGameAuthenticated: ((authenticated: boolean, guest?: boolean) => void) | null = null;
   let setPlayBotAuthenticated: ((authenticated: boolean) => void) | null = null;
   let lobbySessionHandler: (() => void) | null = null;
   let gameSessionHandler: ((session: AuthSession | null) => void) | null = null;
   let gameLogoutHandler: (() => void) | null = null;
   let endgameSessionHandler: (() => void) | null = null;
   let commentarySessionHandler: ((signedIn: boolean) => void) | null = null;
+  const guest = mountGuest(doc, app.i18n, {
+    offered: route.name === 'lobby' || route.name === 'analysis' || route.name === 'game',
+    hasCard: !hideAuthSection,
+    start: () => auth.playAsGuest(),
+    onToggle: () => showAuthSection(),
+  });
+  app.api.onAccountNeeded = guest.accountNeeded;
+  /** Show the sign-in card or the sign-out button. The section is what hides, not just the form
+      inside it: hiding only the form left a signed-in visitor looking at an empty box. */
+  const showAuthSection = (): void => {
+    const session = auth.currentSession;
+    if (authSectionEl) authSectionEl.hidden = hideAuthSection || (session !== null && !guest.joining);
+    if (authLogoutEl) authLogoutEl.hidden = session === null || session.guest === true;
+  };
+  /** The session of somebody with an account: what a guest has opens none of the pages that need one. */
+  const memberOf = (session: AuthSession | null): AuthSession | null => (session?.guest ? null : session);
   const auth = new AuthController({
     client: app.api,
     i18n: app.i18n,
@@ -436,8 +455,10 @@ export function bootstrap(
     callbacks: {
       onLogoutRequested: () => gameLogoutHandler?.(),
       onSessionChange: (session) => {
+        const member = memberOf(session);
+        guest.session(session);
         if(away){
-          away.hidden=!session;
+          away.hidden=!member;
           if(session?.userId!==currentAuthSession?.userId){
             away.open=false;
             retryNeeded=false;
@@ -449,27 +470,24 @@ export function bootstrap(
           }
         }
         currentAuthSession = session;
-        void seasons?.session(session?.userId??null);
-        create?.session(session?.userId ?? null);
-        tools.session(session?.userId);
-        training.session(session);
+        void seasons?.session(member?.userId??null);
+        create?.session(member?.userId ?? null);
+        tools.session(member?.userId);
+        training.session(member);
         if (session !== null) {
           currentAuthError = null;
           if (authErrorEl) authErrorEl.textContent = '';
         }
         updateAuthStatus();
         updatePlayBotButton();
-        // Show/hide the sign-in surface vs the logout button. The section is what hides, not just
-        // the form inside it: hiding only the form left a signed-in visitor looking at an empty box.
-        if (authSectionEl) authSectionEl.hidden = session !== null || hideAuthSection;
-        if (authLogoutEl) authLogoutEl.hidden = session === null;
-        setCreateGameAuthenticated?.(session !== null);
+        showAuthSection();
+        setCreateGameAuthenticated?.(session !== null, session?.guest === true);
         setPlayBotAuthenticated?.(session !== null);
         lobbySessionHandler?.();
-        selfProfileSessionHandler?.(session);
+        selfProfileSessionHandler?.(member);
         gameSessionHandler?.(session);
         endgameSessionHandler?.();
-        commentarySessionHandler?.(session !== null);
+        commentarySessionHandler?.(member !== null);
       },
       onPending: (pending) => {
         if (pending) {
@@ -495,6 +513,13 @@ export function bootstrap(
     ...(preferenceStorage ? { storage: preferenceStorage } : {}),
   });
 
+  const submitRegistration = (): void => {
+    if (authFormEl instanceof HTMLFormElement && !authFormEl.reportValidity()) return;
+    const handle = authHandleEl?.value ?? '';
+    const password = authPasswordEl?.value ?? '';
+    if (handle && password) void auth.register(handle, password, authEmailEl?.value ?? '');
+  };
+
   // Wire auth form submit (sign in). Bound on the form so pressing Enter in the password field signs in.
   const submitSignIn = (): void => {
     if (authHandleEl && typeof authHandleEl.reportValidity === 'function' && !authHandleEl.reportValidity()) {
@@ -512,24 +537,14 @@ export function bootstrap(
   if (authFormEl instanceof HTMLFormElement) {
     authFormEl.onsubmit = (e): void => {
       e.preventDefault();
-      submitSignIn();
+      if (guest.joining) submitRegistration();
+      else submitSignIn();
     };
   }
 
   // Static auth controls survive SPA re-bootstrap, so property assignment keeps these bindings
   // idempotent. The register button is type="button", so trigger native form validation explicitly.
-  if (authRegisterEl instanceof HTMLButtonElement) {
-    authRegisterEl.onclick = () => {
-      if (authFormEl instanceof HTMLFormElement && !authFormEl.reportValidity()) {
-        return;
-      }
-      const handle = authHandleEl?.value ?? '';
-      const password = authPasswordEl?.value ?? '';
-      if (handle && password) {
-        void auth.register(handle, password, authEmailEl?.value ?? '');
-      }
-    };
-  }
+  if (authRegisterEl instanceof HTMLButtonElement) authRegisterEl.onclick = submitRegistration;
 
   const authResendEl = doc.getElementById('auth-resend-verification');
   if (authResendEl instanceof HTMLButtonElement) {
@@ -555,17 +570,16 @@ export function bootstrap(
   // for the access token asynchronously via httpOnly refresh cookie.
   const restorePromise = auth.restore();
   // A signed-out visitor is told how to join, but only once the saved sign-in has been tried.
-  void restorePromise.then(() => { if (currentAuthSession === null) void seasons?.session(null); });
+  void restorePromise.then(() => { if (memberOf(currentAuthSession) === null) void seasons?.session(null); });
 
   // --- Determine route & game params ---
   const gameId = deps?.gameId ?? (route.name === 'game' ? route.gameId : null);
   const token = deps?.token ?? app.api.session.current?.tokens.accessToken;
 
   // Set initial auth section visibility from already-known route and auth state
-  if (authSectionEl) authSectionEl.hidden = auth.currentSession !== null || hideAuthSection;
-  if (authLogoutEl) authLogoutEl.hidden = auth.currentSession === null;
-  tools.session(auth.currentSession?.userId);
-  training.session(auth.currentSession);
+  showAuthSection();
+  tools.session(memberOf(auth.currentSession)?.userId);
+  training.session(memberOf(auth.currentSession));
 
   applyRouteSurface(doc, route);
   if (route.name === 'puzzles') {
@@ -634,6 +648,7 @@ export function bootstrap(
       doc,
       client: app.api,
       isAuthenticated: () => auth.isAuthenticated(),
+      isGuest: () => auth.currentSession?.guest === true,
       ...(deps?.storage !== undefined ? { storage: deps.storage } : {}),
       i18n: app.i18n,
       leela: loadCapabilities(app.api).then(leelaEnabled),
@@ -648,12 +663,16 @@ export function bootstrap(
   // --- Profile view ---
   const profileEl = doc.getElementById('profile');
   if (profileEl && route.name === 'profile') {
+    // A guest has no account page, but their games are on their public one.
+    if (!route.handle) void restorePromise.then((session) => {
+      if (session?.guest) doc.defaultView?.location.replace('/profile/' + session.handle);
+    });
     const mountedProfile = mountProfile({
       doc,
       client: app.api,
       handle: route.handle ?? null,
-      getCurrentSession: () => auth.currentSession,
-      restorePromise,
+      getCurrentSession: () => memberOf(auth.currentSession),
+      restorePromise: restorePromise.then(memberOf),
       ...(deps?.webauthnAdapter !== undefined ? { webauthnAdapter: deps.webauthnAdapter } : {}),
       i18n: app.i18n,
     });
@@ -790,7 +809,7 @@ export function bootstrap(
     const mounted = mountEndgames({
       doc,
       client: app.api,
-      isAuthenticated: () => auth.currentSession !== null,
+      isAuthenticated: () => memberOf(auth.currentSession) !== null,
       i18n: app.i18n,
     });
     endgameSessionHandler = mounted.onSessionChange;

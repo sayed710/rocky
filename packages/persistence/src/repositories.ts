@@ -14,7 +14,7 @@ export type Speed = 'ultrabullet' | 'bullet' | 'blitz' | 'rapid' | 'classical' |
 export const SPEEDS: readonly Speed[] = ['ultrabullet', 'bullet', 'blitz', 'rapid', 'classical', 'correspondence'];
 
 /** RBAC roles enforced at the gateway and re-checked in services. */
-export type Role = 'user' | 'coach' | 'tournament_director' | 'moderator' | 'admin';
+export type Role = 'user' | 'guest' | 'coach' | 'tournament_director' | 'moderator' | 'admin';
 
 // --- Users / identity ------------------------------------------------------
 
@@ -48,6 +48,10 @@ export interface UsersRepository {
   create(user: NewUser): Promise<UserRow>;
   /** Atomically create the user, password credential, and initial role. */
   createWithPasswordAndRole(user: NewUser, secretHash: string, role: Role): Promise<UserRow>;
+  /** Atomically create an account that has the `guest` role and no way to sign in again. */
+  createGuest(user: NewUser): Promise<UserRow>;
+  /** Atomically turn a guest into the account described, under the same id. Null when it is no guest. */
+  upgradeGuest(user: NewUser, secretHash: string): Promise<UserRow | null>;
   findById(id: string): Promise<UserRow | null>;
   /**
    * Resolve many users in one round trip. Rows come back in an unspecified order and ids that

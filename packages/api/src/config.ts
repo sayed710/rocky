@@ -118,6 +118,9 @@ export interface RateLimitConfig {
   readonly register: {
     readonly perIp: RateLimitEndpointConfig;
   };
+  readonly guest: {
+    readonly perIp: RateLimitEndpointConfig;
+  };
   readonly refresh: {
     readonly perIp: RateLimitEndpointConfig;
   };
@@ -269,6 +272,10 @@ export const DEFAULT_RATE_LIMIT: RateLimitConfig = {
   },
   register: {
     perIp: { maxRequests: 5, windowMs: 60 * 60 * 1000 }, // 5 / 60 min
+  },
+  // Each guest is a stored account, but a classroom behind one address may bring a whole class.
+  guest: {
+    perIp: { maxRequests: 30, windowMs: 60 * 60 * 1000 }, // 30 / 60 min
   },
   refresh: {
     perIp: { maxRequests: 60, windowMs: 5 * 60 * 1000 }, // 60 / 5 min
@@ -479,8 +486,9 @@ function validateCors(cors: CorsConfig): void {
 
 const USER_AND_IP = ['perUser', 'perIp'] as const;
 
-/** The budgets on authenticated writes that {@link validateWriteRateLimits} checks, with their dimensions. */
+/** The budgets on writes that {@link validateWriteRateLimits} checks, with their dimensions. */
 const WRITE_RATE_LIMITS = {
+  guest: ['perIp'],
   seekCreation: USER_AND_IP,
   conversationCreation: USER_AND_IP,
   messageSend: USER_AND_IP,

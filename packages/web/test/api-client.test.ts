@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GambitClient } from '../src/api/client.js';
 import type { RetryPolicy } from '../src/net/retry.js';
-import { NetworkError, RequestAbortedError, ServiceUnavailableError, UnauthorizedError } from '../src/net/errors.js';
+import { ForbiddenError, NetworkError, RequestAbortedError, ServiceUnavailableError, UnauthorizedError } from '../src/net/errors.js';
 import { NoSessionError } from '../src/net/session.js';
 import type { HttpRequest, HttpResponse, HttpTransport } from '../src/ports/http.js';
 import { abortableHang, FakeTransport, empty, json } from './support/fake-transport.js';
@@ -81,6 +81,18 @@ test('authed call without a session fails fast before any request', async () => 
   const t = new FakeTransport();
   await assert.rejects(make(t).users.me(), UnauthorizedError);
   assert.equal(t.calls.length, 0);
+});
+
+test('a guest refused for want of an account is offered one, and the error says it in their words', async () => {
+  const refused = (details?: object) => () => json(403, { error: { code: 'forbidden', message: 'no', requestId: 'r', details } });
+  const t = new FakeTransport(() => json(200, auth('tok-A')), refused({ reason: 'guest' }), refused());
+  const c = make(t);
+  let offers = 0;
+  c.onAccountNeeded = () => { offers++; return 'Create an account'; };
+  await c.auth.guest();
+  await assert.rejects(c.users.me(), (error) => error instanceof ForbiddenError && error.status === 403 && error.message === 'Create an account');
+  await assert.rejects(c.users.me(), /no/);
+  assert.equal(offers, 1, 'any other refusal is left alone');
 });
 
 test('a server 401 triggers one refresh and replays with the new token', async () => {

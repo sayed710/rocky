@@ -145,7 +145,7 @@ body:has(#focus-game[aria-pressed=true]) .topbar{display:none}
 #focus-game[aria-pressed=true]{background:var(--fg);color:var(--bg)}
 #game-main .board-tools #sound-toggle{flex:none;min-width:52px}
 @media(max-width:719px){
-  body.route-game .topbar :is(#auth-status,#auth-logout){display:none}
+  body.route-game .topbar :is(#auth-status,#auth-join,#auth-logout){display:none}
   body.route-game .topbar .brand{margin-inline-end:auto}
   body.route-game .topbar .nav{flex-wrap:nowrap;justify-content:start;overflow-x:auto;scrollbar-width:none}
 }

@@ -30,7 +30,8 @@ import type { RequestMeta } from './auth/service';
 import { EMAIL_ADDRESS_PATTERN } from './email/address.js';
 import type { Repositories } from './deps';
 import { Game, GameError, classifySpeed, isHumanGamePlayers } from '@chess-platform/game';
-import { parseRole, parseSeekColor, parseSpeed, parseTimeControl, parseUuid, parseVariant, parseCreatableVariant, CREATABLE_VARIANTS, HANDLE_PATTERN, UUID_PATTERN } from './domain';
+import type { TimeControl } from '@chess-platform/game';
+import { parseRole, parseSeekColor, parseSpeed, parseTimeControl, parseUuid, parseVariant, parseCreatableVariant, CREATABLE_VARIANTS, HANDLE_PATTERN, GUEST_HANDLE_PREFIX, UUID_PATTERN } from './domain';
 import { BOT_ACCOUNTS, botAccountByLevel, type BotAccount } from './bot/catalogue';
 import { LiveGameAssistanceGuard } from './fair-play/live-game-assistance-guard';
 import { HttpError } from './http/errors';
@@ -246,6 +247,8 @@ function isStringArray(value: unknown): value is readonly string[] {
 
 const PUBLIC: AuthPolicy = { required: false };
 const AUTHED: AuthPolicy = { required: true };
+/** Signed in, or playing as a guest. */
+const PLAYER: AuthPolicy = { required: true, guests: true };
 const ADMIN: AuthPolicy = { required: true, anyRole: ['admin'] };
 const MODERATION: AuthPolicy = { required: true, anyRole: ['moderator', 'admin'] };
 
@@ -486,7 +489,8 @@ export function buildRouter(deps: RouteDeps): Router {
         { key: `register:ip:${ctx.ip ?? 'unknown'}`, limit: config.rateLimit.register.perIp },
       ]);
 
-      const body = strictObject(ctx.body, ['handle', 'password', 'email']);
+      const body = strictObject(ctx.body, ['handle', 'password', 'email', 'refreshToken']);
+      if (body['refreshToken'] !== undefined) reqString(body, 'refreshToken');
       const handle = reqString(body, 'handle', { trim: true, pattern: HANDLE_PATTERN });
       // Engine bot handles are seeded by migration 0021 and must stay unclaimable: a human holding
       // one turns that migration into a unique violation that blocks the deploy. `handle` is CITEXT
@@ -494,10 +498,32 @@ export function buildRouter(deps: RouteDeps): Router {
       if (BOT_ACCOUNTS.some((bot) => bot.handle.toLowerCase() === handle.toLowerCase())) {
         throw HttpError.conflict('handle is reserved');
       }
+      if (handle.toLowerCase().startsWith(GUEST_HANDLE_PREFIX.toLowerCase())) throw HttpError.conflict('handle is reserved');
       const password = reqString(body, 'password', { min: 8, max: 1024 });
       // Required (audit P1-1): a password account's verified email is its step-up proof.
       const email = reqString(body, 'email', { max: 320, trim: true, pattern: EMAIL_ADDRESS_PATTERN });
-      const result = await auth.register({ handle, password, email }, meta(ctx));
+      const result = await auth.register({ handle, password, email }, meta(ctx), resolveRefreshToken(ctx));
+      return json(201, {
+        user: selfUser(result.user, result.roles),
+        tokens: result.tokens,
+      }, {
+        'Set-Cookie': buildRefreshCookie(result.tokens.refreshToken, refreshTokenTtlSec, cookieOpts),
+      });
+    },
+  );
+
+  router.post(
+    '/v1/auth/guest',
+    doc({
+      summary: 'Start playing without an account',
+      tags: ['auth'],
+      responses: { 201: ['AuthResponse', 'A guest: unrated games only. Registering with this session keeps them'] },
+    }),
+    PUBLIC,
+    async (ctx) => {
+      await admit([{ key: `guest:ip:${ctx.ip ?? 'unknown'}`, limit: config.rateLimit.guest.perIp }]);
+      noBody(ctx);
+      const result = await auth.guest(meta(ctx));
       return json(201, {
         user: selfUser(result.user, result.roles),
         tokens: result.tokens,
@@ -612,7 +638,7 @@ export function buildRouter(deps: RouteDeps): Router {
       requestSchema: 'RefreshRequest',
       responses: { 204: [undefined, 'Logged out'] },
     }),
-    AUTHED,
+    PLAYER,
     async (ctx) => {
       const identity = requireAuth(ctx);
       // Prefer the cookie; fall back to the JSON body for non-browser API clients.
@@ -1221,7 +1247,7 @@ export function buildRouter(deps: RouteDeps): Router {
       security: 'bearer',
       responses: { 200: ['SelfUser', 'The caller'] },
     }),
-    AUTHED,
+    PLAYER,
     async (ctx) => {
       const identity = requireAuth(ctx);
       const user = await repos.users.findById(identity.userId);
@@ -1944,13 +1970,14 @@ export function buildRouter(deps: RouteDeps): Router {
       requestSchema: 'CreateSeekRequest',
       responses: { 201: ['SeekView', 'Seek created'] },
     }),
-    AUTHED,
+    PLAYER,
     async (ctx) => {
       const identity = requireAuth(ctx);
       const body = strictObject(ctx.body, ['variant', 'timeControl', 'rated', 'color', 'minRating', 'maxRating', 'opponent']);
       const variant = parseCreatableVariant(reqString(body, 'variant'));
       const timeControl = parseTimeControl(body['timeControl']);
       const rated = body['rated'] === undefined ? true : body['rated'] === true;
+      guestsPlayCasual(identity, { rated, timeControl });
       const color = body['color'] === undefined ? 'random' : parseSeekColor(reqString(body, 'color'));
       const minRating = optInt(body, 'minRating', { min: 0, max: 4000 });
       const maxRating = optInt(body, 'maxRating', { min: 0, max: 4000 });
@@ -1968,6 +1995,10 @@ export function buildRouter(deps: RouteDeps): Router {
       const target = opponent ? await findUserByHandle(repos, opponent) : null;
       if (target) {
         if (target.id === identity.userId) throw HttpError.badRequest('cannot challenge yourself');
+        // A guest is a new name every time, so blocking one stops nobody: they may only ask for a rematch.
+        if (isGuest(identity) && !(await repos.games.recentForUser(identity.userId, 1, undefined, target.id)).length) {
+          throw HttpError.accountNeeded('create an account to challenge a player by name');
+        }
         if (await checkSocialRepo().isBlockedBetween(identity.userId, target.id)) throw HttpError.notFound('user not found');
       }
       const seek = await repos.seeks.create({
@@ -1995,7 +2026,7 @@ export function buildRouter(deps: RouteDeps): Router {
       params: [pathParam('id', 'Seek id')],
       responses: { 204: [undefined, 'Cancelled'], 403: ['Error', 'Not owner'], 404: ['Error', 'No such seek'] },
     }),
-    AUTHED,
+    PLAYER,
     async (ctx) => {
       const identity = requireAuth(ctx);
       const seek = await repos.seeks.findById(ctx.params['id']!);
@@ -2027,7 +2058,7 @@ export function buildRouter(deps: RouteDeps): Router {
         503: ['Error', 'Game creation coordination is temporarily unavailable'],
       },
     }),
-    AUTHED,
+    PLAYER,
     async (ctx) => {
       const identity = requireAuth(ctx);
       const seek = await repos.seeks.findById(ctx.params['id']!);
@@ -2044,6 +2075,7 @@ export function buildRouter(deps: RouteDeps): Router {
         throw HttpError.notFound('seek not found or already accepted');
       }
       if (seek.creatorId === identity.userId) throw HttpError.badRequest('cannot accept own seek');
+      guestsPlayCasual(identity, seek);
 
       // Before the rating checks, deliberately. This variant comes from a stored row rather than from
       // the request, so validating seek *creation* does not cover it.
@@ -2168,7 +2200,7 @@ export function buildRouter(deps: RouteDeps): Router {
         429: ['Error', 'Too many games between two engines'],
       },
     }),
-    AUTHED,
+    PLAYER,
     async (ctx) => {
       const identity = requireAuth(ctx);
       const body = strictObject(ctx.body, ['level', 'variant', 'timeControl', 'color', 'against']);
@@ -2188,6 +2220,7 @@ export function buildRouter(deps: RouteDeps): Router {
       const variant = parseCreatableVariant(reqString(body, 'variant'));
       if (needsLeela && !deps.leela?.supportsVariant(variant)) throw HttpError.validation('Leela does not play this variant', { variant: 'not played by Leela' });
       const timeControl = parseTimeControl(body['timeControl']);
+      guestsPlayCasual(identity, { rated: false, timeControl });
       const colorPref = body['color'] !== undefined ? parseSeekColor(reqString(body, 'color')) : 'random';
 
       if (against) {
@@ -2293,7 +2326,7 @@ export function buildRouter(deps: RouteDeps): Router {
         503: ['Error', 'Game review is not configured, cancelled, or the engine is unavailable'],
       },
     }),
-    AUTHED,
+    PLAYER,
     async (ctx) => {
       const identity = requireAuth(ctx);
       const service = deps.gameReview;
@@ -2364,7 +2397,7 @@ export function buildRouter(deps: RouteDeps): Router {
         503: ['Error', 'Analysis is not configured, the engine is unavailable, or player coordination is temporarily unavailable'],
       },
     }),
-    AUTHED,
+    PLAYER,
     withAssistanceGuard(async (ctx, identity) => {
       if (!deps.analysis && !deps.leela) throw HttpError.unavailable('analysis is not configured');
 
@@ -2467,7 +2500,7 @@ export function buildRouter(deps: RouteDeps): Router {
         503: ['Error', 'Opening exploration or player coordination is temporarily unavailable'],
       },
     }),
-    AUTHED,
+    PLAYER,
     withAssistanceGuard(async (ctx, identity) => {
       const service = deps.openingExploration;
       if (!service) throw HttpError.unavailable('opening exploration is not configured');
@@ -7009,6 +7042,15 @@ function meta(ctx: RequestContext): RequestMeta {
 function requireAuth(ctx: RequestContext): NonNullable<RequestContext['auth']> {
   if (!ctx.auth) throw HttpError.unauthorized();
   return ctx.auth;
+}
+
+const isGuest = (identity: NonNullable<RequestContext['auth']>): boolean => identity.roles.includes('guest');
+
+/** Ratings belong to accounts, and a game of days outlives the browser session that a guest is. */
+function guestsPlayCasual(identity: NonNullable<RequestContext['auth']>, game: { rated: boolean; timeControl: TimeControl }): void {
+  if (isGuest(identity) && (game.rated || game.timeControl.kind === 'daily')) {
+    throw HttpError.accountNeeded('guests play neither rated nor daily games');
+  }
 }
 
 async function findUserByHandle(repos: Repositories, handle: string) {

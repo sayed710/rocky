@@ -107,7 +107,7 @@ export class PgSearchBackfillSource implements SearchBackfillSource {
 
     if (afterId !== null && afterId !== undefined) {
       params.push(afterId);
-      whereClause = 'WHERE id > $1::uuid';
+      whereClause = 'AND id > $1::uuid';
     }
 
     params.push(safeLimit);
@@ -119,6 +119,7 @@ export class PgSearchBackfillSource implements SearchBackfillSource {
         handle,
         country
       FROM users
+      WHERE NOT EXISTS (SELECT 1 FROM roles WHERE user_id = users.id AND role = 'guest')
       ${whereClause}
       ORDER BY id ASC
       LIMIT ${limitParam}

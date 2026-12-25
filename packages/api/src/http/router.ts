@@ -29,6 +29,8 @@ export interface AuthPolicy {
   readonly required: boolean;
   /** If set, the caller must hold at least one of these roles (403 otherwise). */
   readonly anyRole?: readonly Role[];
+  /** Whether a guest may call it. Unless a route says so, whatever needs an account refuses them. */
+  readonly guests?: true;
 }
 
 /** A route registration. */
@@ -255,6 +257,7 @@ export class Router {
         const permitted = route.auth.anyRole.some((r) => auth.roles.includes(r));
         if (!permitted) throw HttpError.forbidden();
       }
+      if (route.auth.required && !route.auth.guests && auth?.roles.includes('guest')) throw HttpError.accountNeeded();
 
       const logger = runtime.logger.child({ requestId, traceId, method, path: route.path });
 

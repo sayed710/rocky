@@ -134,6 +134,7 @@
         </details>
       </div>
       <button id="player-tools" type="button" class="button" data-i18n="shell.tools" hidden>Tools</button>
+      <button id="auth-join" type="button" class="button" aria-expanded="false" aria-controls="auth" data-i18n="auth.register" hidden>Register</button>
       <button id="auth-logout" type="button" aria-label="Sign out" data-i18n-aria-label="shell.authStatus.signOut" data-i18n="shell.authStatus.signOut" hidden>Sign out</button>
     </header>
     <dialog id="player-panel" aria-labelledby="player-tools"></dialog>
@@ -396,7 +397,8 @@
     <dialog id="training-panel" aria-labelledby="training-title"></dialog>
     <section id="auth" class="auth" aria-labelledby="auth-heading">
       <h2 id="auth-heading">Sign in to play</h2>
-      <p class="auth-context" data-i18n="auth.context">Sign in or register to create seeks, challenge bots, and track your rating.</p>
+      <p id="auth-context" class="auth-context" data-i18n="auth.context">Sign in or register to create seeks, challenge bots, and track your rating.</p>
+      <button id="auth-guest" type="button" class="button" data-i18n="auth.guest.start" hidden>Play without an account</button>
       <!-- `auth-submit` is type="submit" so Enter in either field signs in, the way every other
            form in this app already behaves. `auth-register` stays type="button": it is the second
            action on a form that has one default. -->

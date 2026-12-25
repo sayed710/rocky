@@ -79,8 +79,8 @@ export const OFFERED_VARIANTS: readonly Variant[] = [
 export const SEEK_COLORS = ['white', 'black', 'random'] as const;
 export type SeekColor = (typeof SEEK_COLORS)[number];
 
-/** Account roles (matches the server's `role` enum). */
-export const USER_ROLES = ['user', 'coach', 'tournament_director', 'moderator', 'admin'] as const;
+/** Account roles (matches the server's `role` enum). A `guest` plays without an account. */
+export const USER_ROLES = ['user', 'guest', 'coach', 'tournament_director', 'moderator', 'admin'] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
 /**

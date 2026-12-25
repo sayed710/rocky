@@ -53,6 +53,11 @@ export class HttpError extends Error {
     return new HttpError(403, 'forbidden', message);
   }
 
+  /** A guest asked for something that needs an account. `details.reason` lets a client offer one. */
+  static accountNeeded(message = 'create an account to do this'): HttpError {
+    return new HttpError(403, 'forbidden', message, { reason: 'guest' });
+  }
+
   static notFound(message = 'resource not found'): HttpError {
     return new HttpError(404, 'not_found', message);
   }

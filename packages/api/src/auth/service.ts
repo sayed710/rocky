@@ -36,6 +36,7 @@ import { HttpError } from '../http/errors';
 import type { Clock } from '../ports/clock';
 import type { IdGenerator } from '../ports/ids';
 import type { Repositories } from '../deps';
+import { GUEST_HANDLE_PREFIX } from '../domain';
 import { generateRefreshToken, hashRefreshToken } from './refresh';
 import type { AccessTokenService } from './tokens';
 import type { PasswordHasher } from './password';
@@ -255,10 +256,44 @@ export class AuthService {
     this.refreshGracePeriodMs = refreshGracePeriodMs;
   }
 
-  /** Create an account, grant the base `user` role, and start a session. */
+  /** Start a session for someone who has no account: a name of their own, and the `guest` role alone. */
+  async guest(meta: RequestMeta): Promise<AuthResult> {
+    const user = await this.createGuest();
+    const roles: Role[] = ['guest'];
+    const tokens = await this.startSession(user, roles, meta);
+    await this.audit(meta, user.id, 'auth.guest', user.id);
+    return { user, roles, tokens };
+  }
+
+  /** Guests are kept, so a random name is sometimes taken: draw again rather than turn the visitor away. */
+  private async createGuest(attempts = 5): Promise<UserRow> {
+    try {
+      return await this.repos.users.createGuest({
+        id: this.ids.next(),
+        handle: GUEST_HANDLE_PREFIX + randomBytes(4).toString('hex'),
+      });
+    } catch (error) {
+      if (attempts <= 1 || !(error instanceof DuplicateUserError)) throw error;
+      return this.createGuest(attempts - 1);
+    }
+  }
+
+  /** The guest whose session this refresh token holds, if it is one. */
+  private async guestHolding(refreshToken: string): Promise<string | null> {
+    const session = await this.repos.sessions.findByRefreshHash(hashRefreshToken(refreshToken));
+    if (!session || session.revokedAt || session.expiresAt.getTime() <= this.clock.now()) return null;
+    return (await this.repos.users.rolesOf(session.userId)).includes('guest') ? session.userId : null;
+  }
+
+  /**
+   * Create an account, grant the base `user` role, and start a session.
+   *
+   * With the refresh token of a guest, that guest becomes the account and keeps their games.
+   */
   async register(
     input: { handle: string; password: string; email?: string | null },
     meta: RequestMeta,
+    refreshToken?: string,
   ): Promise<AuthResult> {
     // Password accounts need an email they can verify: it is the second proof when step-up applies.
     if (!input.email) throw HttpError.validation('email is required');
@@ -267,14 +302,18 @@ export class AuthService {
       throw HttpError.conflict('handle is already taken', { handle: 'taken' });
     }
     const secretHash = await this.hasher.hash(input.password);
+    const guestId = refreshToken ? await this.guestHolding(refreshToken) : null;
+    const account = {
+      handle: input.handle,
+      email: input.email ?? null,
+      emailHash: input.email ? emailHash(input.email) : null,
+    };
     let user: UserRow;
     try {
-      user = await this.repos.users.createWithPasswordAndRole({
-        id: this.ids.next(),
-        handle: input.handle,
-        email: input.email ?? null,
-        emailHash: input.email ? emailHash(input.email) : null,
-      }, secretHash, 'user');
+      // A guest upgraded by another tab in the meantime is no guest any more: make a new account.
+      const upgraded = guestId ? await this.repos.users.upgradeGuest({ id: guestId, ...account }, secretHash) : null;
+      if (upgraded) await this.revokeAllForUser(upgraded.id, this.clock.now());
+      user = upgraded ?? await this.repos.users.createWithPasswordAndRole({ id: this.ids.next(), ...account }, secretHash, 'user');
     } catch (error) {
       if (error instanceof DuplicateUserError || (await this.repos.users.findByHandle(input.handle))) {
         throw HttpError.conflict('handle is already taken', { handle: 'taken' });

@@ -52,6 +52,8 @@ interface RenderSeeksInternalOptions {
   readonly names: ReadonlyMap<string, SocialPlayer> | undefined;
   readonly i18n: I18nManager;
   readonly filterVariant?: string;
+  /** The viewer plays without an account, so rated and daily games are not for them. */
+  readonly guest?: boolean;
   readonly onFocusRecovery?: () => void;
 }
 
@@ -212,12 +214,14 @@ function renderSeeksInternal(opts: RenderSeeksInternalOptions): void {
       const acceptBtn = doc.createElement('button');
       acceptBtn.type = 'button';
       acceptBtn.className = 'seek-accept button primary';
-      acceptBtn.textContent = i18n.t('lobby.play');
+      const memberOnly = opts.guest === true && (seek.rated || seek.timeControl.kind === 'daily');
+      acceptBtn.disabled = memberOnly;
+      acceptBtn.textContent = i18n.t(memberOnly ? 'lobby.needsAccount' : 'lobby.play');
       acceptBtn.dataset.seekId = seek.id;
       const acceptAria = opponentHandle
         ? i18n.t('lobby.acceptSeekWith', { handle: opponentHandle })
         : i18n.t('lobby.acceptSeek');
-      acceptBtn.setAttribute('aria-label', acceptAria);
+      if (!memberOnly) acceptBtn.setAttribute('aria-label', acceptAria);
       row.appendChild(acceptBtn);
       if (seek.recipientHandle) {
         const decline = doc.createElement('button');
@@ -258,6 +262,7 @@ export interface LobbyMountDependencies {
   readonly doc: Document;
   readonly client: GambitClient;
   readonly isAuthenticated: () => boolean;
+  readonly isGuest?: () => boolean;
   readonly storage?: KeyValueStorage;
   readonly i18n: I18nManager;
   /** Whether the server has Leela to play against. */
@@ -267,7 +272,7 @@ export interface LobbyMountDependencies {
 /** The result of mounting the lobby view. */
 export interface MountedLobby {
   readonly lobby: LobbyController;
-  readonly setCreateGameAuthenticated: (authenticated: boolean) => void;
+  readonly setCreateGameAuthenticated: (authenticated: boolean, guest?: boolean) => void;
   readonly setPlayBotAuthenticated: (authenticated: boolean) => void;
   readonly onSessionChange: () => void;
 }
@@ -279,7 +284,7 @@ export interface MountedLobby {
  * and delegated click handlers for seek cancellation and acceptance.
  */
 export function mountLobby(deps: LobbyMountDependencies): MountedLobby {
-  const { doc, client, isAuthenticated, storage, i18n, leela } = deps;
+  const { doc, client, isAuthenticated, isGuest, storage, i18n, leela } = deps;
   const preferenceStorage = storage ?? resolveBrowserStorage();
   const seekListEl = doc.getElementById('seek-list');
   const filterHostEl = doc.getElementById('seek-filter');
@@ -372,6 +377,7 @@ export function mountLobby(deps: LobbyMountDependencies): MountedLobby {
       names: renderedNames,
       i18n,
       filterVariant: selectedVariant,
+      guest: isGuest?.() ?? false,
       onFocusRecovery: () => {
         if (filterSelectEl) filterSelectEl.focus();
       },
@@ -445,6 +451,8 @@ export function mountLobby(deps: LobbyMountDependencies): MountedLobby {
     const id = target.dataset.seekId;
     if (target.classList.contains('seek-cancel')) {
       void lobby.cancelSeek(id);
+    } else if (target.classList.contains('seek-accept') && !isAuthenticated()) {
+      if (errorEl) errorEl.textContent = i18n.t('lobby.signInToAccept');
     } else if (target.classList.contains('seek-accept')) {
       void lobby.acceptSeek(id);
     }
@@ -555,6 +563,7 @@ export function mountLobby(deps: LobbyMountDependencies): MountedLobby {
       doc,
       mount: createGameEl,
       initialAuthenticated: isAuthenticated(),
+      initialGuest: isGuest?.(),
       i18n,
       ...(preferenceStorage ? { storage: preferenceStorage } : {}),
       callbacks: {
@@ -608,8 +617,8 @@ export function mountLobby(deps: LobbyMountDependencies): MountedLobby {
   lobby.start();
 
   /** Forward session state only while this lobby route still owns its create-game panel. */
-  function setCreateGameAuthenticated(authenticated: boolean): void {
-    if (routeActive) panel?.setAuthenticated(authenticated);
+  function setCreateGameAuthenticated(authenticated: boolean, guest = false): void {
+    if (routeActive) panel?.setAuthenticated(authenticated, guest);
   }
 
   /** Forward session state only while this lobby route still owns its bot-game dialog. */

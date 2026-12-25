@@ -8,8 +8,9 @@ import { createPool } from '../src/pg/pool';
 import { migrate, migrationChecksum, readMigrationSql } from '../src/pg/migrate';
 import { PostgresEventStore } from '../src/pg/event-store';
 import { PgGamesRepository, PgSeeksRepository, PgSeekAcceptor, PgGameStarter, PgUsersRepository } from '../src/pg/repositories';
+import { PgSearchBackfillSource } from '../src/pg/search-backfill';
 import { uuidv7 } from '../src/ids';
-import { ConcurrencyError, PlayerLockUnavailableError } from '../src/errors';
+import { ConcurrencyError, DuplicateUserError, PlayerLockUnavailableError } from '../src/errors';
 import { withTestDatabase } from '../src/test-support/database';
 
 // Integration tests need a real Postgres. They SKIP (not fail) when DATABASE_URL
@@ -669,6 +670,31 @@ test('archive pagination breaks time ties and only accepts cursors from this pla
     assert.deepEqual(await games.recordForUser(opponent,user),{wins:0,draws:1,losses:1});
     assert.deepEqual((await games.recentForUser(user,2,ids[0],opponent)).map(g=>g.id),[ids[1]]);
   },isolated);
+});
+
+test('a guest becomes a member once, under the same id, and never with a taken name', { skip }, async () => {
+  await withTestDatabase(async ({ pool }) => {
+    await migrate(pool, join(process.cwd(), 'migrations'));
+    const users = new PgUsersRepository(pool);
+    const [id, member] = [uuidv7(), uuidv7()];
+    await users.createWithPasswordAndRole({ id: member, handle: 'member' }, 'hash', 'user');
+    await users.createGuest({ id, handle: 'Guest-00000001' });
+    assert.deepEqual(await users.rolesOf(id), ['guest']);
+    assert.ok(!(await new PgSearchBackfillSource(pool).listPlayers(null, 50)).some((player) => player.id === id));
+
+    await assert.rejects(users.upgradeGuest({ id, handle: 'MEMBER' }, 'secret'), DuplicateUserError);
+    assert.deepEqual(await users.rolesOf(id), ['guest'], 'a refused upgrade changes nothing');
+    assert.equal((await users.findById(id))?.handle, 'Guest-00000001');
+
+    const both = await Promise.all(['nora', 'nour'].map((handle) =>
+      users.upgradeGuest({ id, handle, email: `${handle}@example.test` }, `secret-${handle}`)));
+    const upgraded = both.filter((row) => row !== null);
+    assert.equal(upgraded.length, 1, 'two upgrades at once make one account');
+    assert.deepEqual(await users.rolesOf(id), ['user']);
+    assert.equal((await users.findById(id))?.handle, upgraded[0]!.handle);
+    assert.equal(await users.getPasswordHash(id), `secret-${upgraded[0]!.handle}`);
+    assert.equal(await users.upgradeGuest({ id: member, handle: 'other' }, 'secret'), null, 'a member is no guest');
+  }, isolated);
 });
 
 test('postgres seek acceptance: optimistic concurrency', { skip }, async () => {
