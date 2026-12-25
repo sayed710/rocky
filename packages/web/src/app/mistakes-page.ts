@@ -6,6 +6,7 @@ import type { I18nManager } from '../i18n/manager.js';
 import { dateLocale } from '../i18n/metadata.js';
 import { ApiError } from '../net/errors.js';
 import { GRADE_COLORS, gradeMark } from '../ui/grade-mark.js';
+import { classifyFailure } from './analysis-controller.js';
 import { mountBoard } from './board.js';
 import { el } from './dom.js';
 import { gameReviewAnnotation, gradeLabel } from './game-review-annotation.js';
@@ -113,11 +114,12 @@ export function mountMistakesPage({ doc, root: page, client, i18n, restored, ses
   function settle(right: boolean): void {
     if (answered || !card) return;
     answered = true;
-    const { id } = card;
+    const { id } = card, user = owner;
     set = { ...set, due: Math.max(0, set.due - 1) };
     saving = client.mistakes.answer(id, right).then((schedule) => {
+      if (disposed || owner !== user) return;
       if (schedule.dueAt === null) set = { ...set, learning: set.learning - 1, memorised: set.memorised + 1 };
-      if (disposed || card?.id !== id) return;
+      if (card?.id !== id) return;
       next = schedule;
       draw();
     }, (error: unknown) => {
@@ -136,18 +138,17 @@ export function mountMistakesPage({ doc, root: page, client, i18n, restored, ses
     void sounds.play(step.san, 'best');
   }
 
-  /** Whether a move the review did not list keeps the position too. A silent engine leaves the review's word. */
+  /** Whether a move the review did not list keeps the position too. Throws when the engine does not say. */
   async function alsoGood(fen: string, step: LineStep): Promise<boolean> {
     const status = Position.fromFen(step.fen).status();
-    if (status.over) return status.reason === 'checkmate';
-    try {
-      const value = async (asked: string) =>
-        (await client.analysis.analyse({ fen: asked, variant: 'standard', multiPv: 1, movetimeMs: CHECK_MS })).lines[0]?.evaluation;
-      const best = await value(fen), reply = await value(step.fen);
-      return !!best && !!reply && expectedPoints(best) - (1 - expectedPoints(reply)) <= AS_GOOD;
-    } catch {
-      return false;
-    }
+    if (status.over && status.reason === 'checkmate') return true;
+    const value = async (asked: string): Promise<number> => {
+      const [line] = (await client.analysis.analyse({ fen: asked, variant: 'standard', multiPv: 1, movetimeMs: CHECK_MS })).lines;
+      if (!line) throw new Error('The engine had no answer');
+      return expectedPoints(line.evaluation);
+    };
+    // A move that ends the game any other way draws it.
+    return await value(fen) - (status.over ? 0.5 : 1 - await value(step.fen)) <= AS_GOOD;
   }
 
   async function play(uci: string): Promise<void> {
@@ -160,8 +161,19 @@ export function mountMistakesPage({ doc, root: page, client, i18n, restored, ses
       state = 'checking';
       found = step;
       draw();
-      right = await alsoGood(asked.fen, step);
+      let unknown: unknown = null;
+      try { right = await alsoGood(asked.fen, step); } catch (error) { unknown = error; }
       if (disposed || card !== asked || state !== 'checking') return;
+      if (unknown) {
+        // Nobody knows whether it is wrong, so it does not count.
+        found = null;
+        state = 'asking';
+        message = classifyFailure(unknown) === 'active-game'
+          ? t(`${san(step.san)} cannot be checked while you have a live game. Look for another move, or come back after it.`, `لا يمكن فحص ${san(step.san)} ما دامت لديك مباراة جارية. ابحث عن نقلة أخرى أو عُد بعدها.`)
+          : t(`${san(step.san)} could not be checked just now. Play it again, or try another move.`, `تعذّر فحص ${san(step.san)} الآن. العبها مرة أخرى أو جرّب غيرها.`);
+        draw();
+        return;
+      }
     }
     if (right) {
       settle(true);
@@ -190,7 +202,7 @@ export function mountMistakesPage({ doc, root: page, client, i18n, restored, ses
 
   async function forget(): Promise<void> {
     if (!card) return;
-    const gone = card, index = set.cards.indexOf(gone);
+    const gone = card, index = set.cards.indexOf(gone), user = owner;
     try {
       await saving;
       await client.mistakes.remove(gone.id);
@@ -200,7 +212,7 @@ export function mountMistakesPage({ doc, root: page, client, i18n, restored, ses
       draw();
       return;
     }
-    if (disposed) return;
+    if (disposed || owner !== user) return;
     set = {
       ...set, cards: set.cards.filter((kept) => kept !== gone), due: Math.max(0, set.due - (answered ? 0 : 1)),
       ...(next?.dueAt === null ? { memorised: set.memorised - 1 } : { learning: set.learning - 1 }),
@@ -377,6 +389,7 @@ export function mountMistakesPage({ doc, root: page, client, i18n, restored, ses
     onSessionChange: sessionChanged,
     dispose(): void {
       disposed = true;
+      sounds.close();
       offLocale();
       tearDown();
       page.replaceChildren();

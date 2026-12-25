@@ -54,7 +54,8 @@ test('POST /v1/analysis/review reviews both sides in batches and refuses a playe
       assert.equal((await h.json('POST', url, { token: reader.token, body: { ...body, ...wrong } })).status, 422, JSON.stringify(wrong));
     }
 
-    const first = await h.json('POST', `${url}?batch=start`, { token: reader.token, body });
+    // Leaving the cursor out begins a review too, so nobody is left with half of one.
+    const first = await h.json('POST', url, { token: reader.token, body });
     assert.equal(first.status, 202);
     assert.equal(first.body.total, 20);
     // The cursor belongs to that game only.

@@ -1,3 +1,4 @@
+import type { Variant } from '@chess-platform/core';
 import type { GameReviewResponse } from '../api/models.js';
 import { gradeMark } from '../ui/grade-mark.js';
 import { el } from './dom.js';
@@ -131,7 +132,7 @@ export function mountReviewGuide(root: HTMLElement, review: GameReviewResponse, 
     actions.row.hidden = back.hidden = badge.hidden = chip.hidden = !move;
     first.disabled = previous.disabled = index <= 0;
     next.disabled = end.disabled = index === last;
-    actions.offer(move, review.variant);
+    actions.offer(move, review.variant as Variant);
     if (!move) {
       title.textContent = host.title ?? (review.playerColor ? t('Your game', 'مباراتك') : t('The engines’ game', 'مباراة المحركين'));
       heading.textContent = t('Game review', 'مراجعة المباراة');

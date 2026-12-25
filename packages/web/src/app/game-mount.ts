@@ -1976,7 +1976,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
     },
     listen(play) {
       retry = play && boardBorrowed && selectedReviewFen !== null
-        ? { play, targets: legalTargets(selectedReviewFen), color: selectedReviewFen.split(' ')[1] === 'b' ? 'black' : 'white' }
+        ? { play, targets: legalTargets(selectedReviewFen, (currentVariant ?? 'standard') as Variant), color: selectedReviewFen.split(' ')[1] === 'b' ? 'black' : 'white' }
         : null;
       syncBoardOwnership();
       board.setTurn(retry !== null);

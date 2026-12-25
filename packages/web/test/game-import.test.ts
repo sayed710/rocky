@@ -64,6 +64,22 @@ test('Chess.com months are read newest first, 30 games at a time, with variants 
   assert.equal(parsePgn(third.games[0]!.pgn).root.position.variant, 'threecheck');
 });
 
+test('the moves of a game from a set-up position are counted from where it began', async () => {
+  const text = '[Event "Round 1. Final"]\n[FEN "4k3/8/8/8/8/8/4P3/4K3 b - - 0 37"]\n[Result "1-0"]\n\n37... Kd7 38. e4 Kd6 1-0';
+  const me = { user: { id: 'me', name: 'Me' } };
+  site({ 'games/user/me?': JSON.stringify({ variant: 'fromPosition', createdAt: 5, pgn: text, players: { white: me } }) });
+  assert.equal((await outsideGames('lichess', 'me')).games[0]!.moves, 2);
+});
+
+test('months with nothing to replay are passed over a few at a time', async () => {
+  const months = Array.from({ length: 9 }, (_, i) => `https://api.chess.com/pub/player/me/games/2026/0${i + 1}`);
+  const asked = site({ '/games/archives': { archives: months }, '/games/2026/': { games: [] } });
+  const first = await outsideGames('chess.com', 'me');
+  assert.deepEqual([first.games.length, asked.length], [0, 7]);
+  assert.equal((await first.older!()).older, null);
+  assert.equal(asked.length, 10);
+});
+
 test('each way of failing has its own reason', async () => {
   const reason = async (answers: Record<string, unknown>): Promise<unknown> => {
     site(answers);
@@ -83,6 +99,7 @@ test('only a finished game that is not ours can be sent for review', () => {
     { variant: 'standard', moves: ['e2e4', 'e7e5', 'g1f3'], result: '0-1', playerColor: 'black', whiteRating: 1450 });
   assert.equal(outsideReviewRequest(parsePgn(pgn('*'))), null);
   assert.equal(outsideReviewRequest({ ...finished, gameId: 'ours' }), null);
+  assert.equal(outsideReviewRequest(parsePgn('[Result "1-0"]\n\n1-0')), null, 'no moves, no review');
   // The board itself says how it ended.
   assert.equal(outsideReviewRequest(parsePgn('1. f3 e5 2. g4 Qh4#'))?.result, '0-1');
   const placed = parsePgn('[FEN "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"]\n[Result "1-0"]\n\n1. e4 1-0');

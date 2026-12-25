@@ -52,7 +52,7 @@ export function outsideGamesForm(doc: Document, ar: boolean, open: (game: Outsid
       const added = page.games.map(row);
       rows.append(...added);
       older = page.older;
-      status.textContent = rows.childElementCount ? '' : t('No finished games there yet.', 'لا توجد مباريات منتهية هناك بعد.');
+      status.textContent = rows.childElementCount ? '' : older ? t('No finished games in the last months. Older games may have some.', 'لا مباريات منتهية في الشهور الأخيرة. جرّب «مباريات أقدم».') : t('No finished games there yet.', 'لا توجد مباريات منتهية هناك بعد.');
       // The button that was pressed may be gone; the keyboard continues at the first new game.
       if (added.length && rows.childElementCount > added.length) added[0]!.focus();
     } catch (error) {

@@ -38,10 +38,13 @@ export interface MistakesRepository {
   due(userId: string, now: Date, limit: number): Promise<readonly MistakeCard[]>;
   totals(userId: string, now: Date): Promise<MistakeTotals>;
   find(userId: string, id: string): Promise<MistakeCard | null>;
-  /** Move a card on. False when it is no longer in `fromBox`, as after the same answer sent twice. */
-  schedule(userId: string, id: string, fromBox: number, box: number, dueAt: Date | null): Promise<boolean>;
+  /** Move on a card that is due at `asked`. False when it moved already, as after the same answer sent twice. */
+  schedule(userId: string, id: string, asked: Date, box: number, dueAt: Date | null): Promise<boolean>;
   remove(userId: string, id: string): Promise<boolean>;
 }
+
+/** The position alone: the same one is one card, whatever the move number was. */
+const keyOf = ({ userId, fen }: Pick<NewMistakeCard, 'userId' | 'fen'>): string => `${userId} ${fen.split(' ').slice(0, 4).join(' ')}`;
 
 export class InMemoryMistakesRepository implements MistakesRepository {
   private cards: readonly MistakeCard[] = [];
@@ -49,8 +52,8 @@ export class InMemoryMistakesRepository implements MistakesRepository {
 
   async add(cards: readonly NewMistakeCard[]): Promise<void> {
     for (const card of cards) {
-      if (this.dropped.has(`${card.userId} ${card.fen}`)) continue;
-      if (!this.cards.some((kept) => kept.userId === card.userId && kept.fen === card.fen)) this.cards = [...this.cards, { ...card, box: 0 }];
+      if (this.dropped.has(keyOf(card))) continue;
+      if (!this.cards.some((kept) => keyOf(kept) === keyOf(card))) this.cards = [...this.cards, { ...card, box: 0 }];
     }
   }
 
@@ -73,9 +76,9 @@ export class InMemoryMistakesRepository implements MistakesRepository {
     return this.cards.find((card) => card.userId === userId && card.id === id) ?? null;
   }
 
-  async schedule(userId: string, id: string, fromBox: number, box: number, dueAt: Date | null): Promise<boolean> {
+  async schedule(userId: string, id: string, asked: Date, box: number, dueAt: Date | null): Promise<boolean> {
     const card = await this.find(userId, id);
-    if (card?.box !== fromBox) return false;
+    if (card?.dueAt?.getTime() !== asked.getTime()) return false;
     this.cards = this.cards.map((kept) => (kept === card ? { ...card, box, dueAt } : kept));
     return true;
   }
@@ -83,7 +86,7 @@ export class InMemoryMistakesRepository implements MistakesRepository {
   async remove(userId: string, id: string): Promise<boolean> {
     const card = await this.find(userId, id);
     if (!card) return false;
-    this.dropped.add(`${userId} ${card.fen}`);
+    this.dropped.add(keyOf(card));
     this.cards = this.cards.filter((kept) => kept !== card);
     return true;
   }

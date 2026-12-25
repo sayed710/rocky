@@ -1,4 +1,5 @@
 import type { GameReviewMove } from '../api/models.js';
+import type { Variant } from '@chess-platform/core';
 import { el } from './dom.js';
 import type { Evaluation } from './eval-bar.js';
 import { reviewPreferences } from './review-preferences.js';
@@ -47,6 +48,7 @@ export function reviewActions(root: HTMLElement, ar: boolean, stage: ReviewStage
     return node;
   };
   let move: GameReviewMove | undefined;
+  let variant: Variant = 'standard';
   let asking = false;
   let mode: Mode | null = null;
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -68,7 +70,7 @@ export function reviewActions(root: HTMLElement, ar: boolean, stage: ReviewStage
   const say = (text: string): void => said.replaceChildren(el(doc, 'span', {}, text));
   const bestLine = (m: GameReviewMove) => {
     const { bestMove, bestLine: line } = m.assessment;
-    return bestMove ? lineSteps(m.fenBefore, line[0] === bestMove ? line : [bestMove]) : [];
+    return bestMove ? lineSteps(m.fenBefore, line[0] === bestMove ? line : [bestMove], undefined, variant) : [];
   };
   /** With best play the position keeps the value it had before the move. */
   const expected = (m: GameReviewMove): Evaluation => whiteEvaluation(m, false);
@@ -122,7 +124,8 @@ export function reviewActions(root: HTMLElement, ar: boolean, stage: ReviewStage
     const m = open('explain', t('Engine line', 'تفرّع المحرك'));
     if (!m) return;
     const steps = bestLine(m);
-    const motif = lineMotif(m.fenBefore, steps.map((step) => step.uci));
+    // The ideas are read by the rules of ordinary chess.
+    const motif = variant === 'standard' ? lineMotif(m.fenBefore, steps.map((step) => step.uci)) : null;
     const sentence = motif && motifSentence(motif, ar);
     // The line plays by itself; taking a step takes over.
     const step = (to: number): void => { clearInterval(timer); go(to); };
@@ -197,7 +200,7 @@ export function reviewActions(root: HTMLElement, ar: boolean, stage: ReviewStage
     const exit = button(t('Leave', 'خروج'), leave);
     controls.append(hint, exit);
     const play = (uci: string): void => {
-      const tried = lineSteps(m.fenBefore, [uci], 1)[0];
+      const tried = lineSteps(m.fenBefore, [uci], 1, variant)[0];
       if (!tried || (uci !== answer.uci && !tried.san.endsWith('#'))) {
         stage.show(m.fenBefore);
         point();
@@ -226,8 +229,11 @@ export function reviewActions(root: HTMLElement, ar: boolean, stage: ReviewStage
     /** Retry withholds the answer everywhere until it is found. */
     get asking() { return asking; },
     /** Offer what makes sense for a move, or for none: a good move is explained, never replaced. */
-    offer(next: GameReviewMove | undefined, variant: string): void {
-      move = next && variant === 'standard' && bestLine(next).length ? next : undefined;
+    offer(next: GameReviewMove | undefined, played: Variant): void {
+      variant = played;
+      // A piece dropped from the hand has no square to come from, so the board cannot show it.
+      const line = next ? bestLine(next) : [];
+      move = line.length && !line.some((step) => step.uci.includes('@')) ? next : undefined;
       const better = move !== undefined && move.assessment.bestMove !== move.move;
       openers.explain.hidden = !move;
       openers.best.hidden = !better;

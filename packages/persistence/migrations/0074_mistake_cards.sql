@@ -17,8 +17,10 @@ CREATE TABLE mistake_cards (
   grade text NOT NULL,
   box smallint NOT NULL DEFAULT 0 CHECK (box >= 0),
   due_at timestamptz,
-  dropped boolean NOT NULL DEFAULT false,
-  UNIQUE (user_id, fen)
+  dropped boolean NOT NULL DEFAULT false
 );
+
+-- The same position is one card, whatever its move counters said.
+CREATE UNIQUE INDEX mistake_cards_position_idx ON mistake_cards (user_id, regexp_replace(fen, ' \d+ \d+$', ''));
 
 CREATE INDEX mistake_cards_due_idx ON mistake_cards (user_id, due_at, id);

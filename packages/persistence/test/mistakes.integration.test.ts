@@ -24,9 +24,10 @@ async function contract(repo: MistakesRepository, userId: string, otherId: strin
   });
   assert.deepEqual(await repo.totals(userId, NOW), { due: 0, learning: 0, memorised: 0, nextAt: null });
   await repo.add([]);
-  const first = card('one'), second = card('two', later(-5)), waiting = card('three', later(30));
+  const first = card('one w KQ - 0 9'), second = card('two w - - 0 1', later(-5)), waiting = card('three w - - 0 1', later(30));
   await repo.add([first, second, waiting]);
-  await repo.add([card('one'), { ...card('one'), userId: otherId }]);
+  // The same position later in a game, or in another one, is the same card.
+  await repo.add([card('one w KQ - 3 21'), { ...first, id: uuidv7(), userId: otherId }]);
 
   assert.deepEqual((await repo.due(userId, NOW, 10)).map((row) => row.id), [second.id, first.id]);
   assert.equal((await repo.due(userId, NOW, 1)).length, 1);
@@ -34,18 +35,18 @@ async function contract(repo: MistakesRepository, userId: string, otherId: strin
   assert.deepEqual(await repo.find(userId, first.id), { ...first, box: 0 });
   assert.equal(await repo.find(otherId, first.id), null);
 
-  assert.equal(await repo.schedule(otherId, first.id, 0, 1, later(60)), false);
-  assert.equal(await repo.schedule(userId, first.id, 0, 1, later(60)), true);
-  assert.equal(await repo.schedule(userId, first.id, 0, 1, later(60)), false, 'the same answer twice moves the card once');
-  assert.equal(await repo.schedule(userId, second.id, 0, 5, null), true);
+  assert.equal(await repo.schedule(otherId, first.id, NOW, 1, later(60)), false);
+  assert.equal(await repo.schedule(userId, first.id, NOW, 0, later(60)), true);
+  assert.equal(await repo.schedule(userId, first.id, NOW, 0, later(90)), false, 'the same answer twice moves the card once');
+  assert.equal(await repo.schedule(userId, second.id, later(-5), 5, null), true);
   assert.deepEqual(await repo.totals(userId, NOW), { due: 0, learning: 2, memorised: 1, nextAt: later(30) });
 
   assert.equal(await repo.remove(otherId, first.id), false);
   assert.equal(await repo.remove(userId, first.id), true);
   assert.equal(await repo.remove(userId, first.id), false);
   assert.equal(await repo.find(userId, first.id), null);
-  assert.equal(await repo.schedule(userId, first.id, 1, 2, later(60)), false);
-  await repo.add([card('one')]);
+  assert.equal(await repo.schedule(userId, first.id, later(60), 2, later(60)), false);
+  await repo.add([card('one w KQ - 5 40')]);
   assert.deepEqual(await repo.totals(userId, NOW), { due: 0, learning: 1, memorised: 1, nextAt: later(30) }, 'reviewing the game again does not bring it back');
   assert.equal((await repo.totals(otherId, NOW)).due, 1);
 }

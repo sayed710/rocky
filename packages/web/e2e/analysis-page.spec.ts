@@ -264,6 +264,9 @@ for (const width of [1280, 360]) {
     await expect(guide.locator('.rg-head')).toContainText('Blunder');
     await button(page, 'Retry').click();
     await expect(square(page, 'g8')).toBeVisible();
+    // A wrong try is answered, and the board still takes the next one.
+    await play(page, 'a7', 'a6');
+    await expect(guide.locator('.rg-lab')).toContainText('Not the best here');
     await play(page, 'g7', 'g6');
     await expect(guide.locator('.rg-lab')).toContainText('Correct');
     await button(page, 'Done').click();
@@ -277,6 +280,7 @@ for (const width of [1280, 360]) {
     await expect(guide).toBeHidden();
     await expect(current(page)).toHaveText('Nd4');
     await page.reload();
+    await expect(current(page)).toHaveText('Nd4');
     await button(page, 'Back to the review').click();
     await expect(guide.locator('.rs')).toBeVisible();
     expect(batches).toHaveLength(2);
@@ -287,5 +291,14 @@ for (const width of [1280, 360]) {
     await play(page, 'e7', 'e6');
     await expect(guide).toBeHidden();
     await expect(current(page)).toContainText('e6');
+    // The line survives a reload, and the review is still of the game that was played.
+    await page.reload();
+    await expect(current(page)).toContainText('e6');
+    await expect(button(page, 'Back to the review')).toBeVisible();
+    // Cutting the game itself leaves nothing of that review.
+    await page.locator('.lab-move', { hasText: 'e5' }).click();
+    await button(page, 'Delete this move and everything after it').click();
+    await expect(button(page, 'Back to the review')).toBeHidden();
+    await expect(button(page, 'Game review')).toBeVisible();
   });
 }
