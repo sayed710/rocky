@@ -7,7 +7,7 @@ import type { FinishedGameForReview, FinishedGameReviewMove } from './finished-g
 /** Longer than any game people finish; the engine works on every one of these moves. */
 export const MAX_OUTSIDE_PLIES = 600;
 
-/** A game played somewhere else, as the reader handed it over. Nothing of it is stored. */
+/** A game played somewhere else, as the reader handed it over. The game is not stored. */
 export interface OutsideGame {
   readonly variant: Variant;
   /** Where the game began, when that is not the usual start. */

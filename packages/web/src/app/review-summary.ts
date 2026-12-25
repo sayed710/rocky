@@ -381,6 +381,14 @@ export function reviewSummary(doc: Document, review: GameReviewResponse, ar: boo
   if (rated) table.append(ratingRows());
   if (phases.length || book) table.append(phaseRows());
   root.append(table);
+  // The server keeps these as cards to practise; it does so for ordinary chess only.
+  const slips = review.variant === 'standard' && review.playerColor
+    ? review.moves.filter((move) => moverOf(move) === review.playerColor && SLIPS.has(move.classification)).length : 0;
+  if (slips) {
+    const learn = el('a', `${t('Learn from your mistakes', 'تعلّم من أخطائك')} · ${isolate(String(slips))}`, 'button rs-learn');
+    learn.href = '/mistakes'; learn.dataset['route'] = 'mistakes';
+    root.append(learn);
+  }
   if (review.players) root.append(explanation());
   return root;
 }

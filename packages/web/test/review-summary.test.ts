@@ -48,6 +48,15 @@ const render = (value: GameReviewResponse, ar = false, names?: Parameters<typeof
 const row = (root: FakeElement, name: string) =>
   root.querySelector(`#rs-${name}`)?.closest('tr')?.children.map((cell) => cell.textContent);
 
+test('leads to practice when the player’s own side slipped in ordinary chess', () => {
+  const moves = [move(1, [0.9, 0.3], 'blunder'), move(2, [0.9, 0.3], 'blunder'), move(3, [0.9, 0.5], 'missed_win'), move(5, [0.6, 0.5], 'inaccuracy')];
+  const link = (patch: Patch) => render(review({ moves, players: { white: player(), black: player() }, ...patch })).querySelector('.rs-learn');
+  assert.match(link({})?.textContent ?? '', /^Learn from your mistakes · \u20662\u2069$/);
+  assert.equal(link({ playerColor: null }), null);
+  assert.equal(link({ variant: 'atomic' }), null);
+  assert.equal(link({ moves: [moves[3]!] }), null);
+});
+
 test('compares both sides and merges the two kinds of missed chance', () => {
   const root = render(review({ players: { white: player(), black: player({ accuracy: 60, summary: { ...NONE, blunder: 3 } }) } }));
 

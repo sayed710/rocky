@@ -1351,7 +1351,7 @@ export type GameReviewResponse = {
   | { readonly isPartial: true; readonly cutoffReason: 'move_limit' | 'historical_move' }
 );
 
-/** A finished game that was not played here. The server replays it by the rules and keeps nothing. */
+/** A finished game that was not played here. The server replays it by the rules and keeps only the player’s own mistakes in it, for practice. */
 export interface OutsideGameReviewRequest {
   readonly variant: string;
   readonly fen?: string;
@@ -1364,6 +1364,31 @@ export interface OutsideGameReviewRequest {
 
 /** Part of a review is done; `next` asks for the rest. */
 export interface GameReviewProgress { readonly next: string; readonly analyzed: number; readonly total: number }
+
+/** A position the player went wrong in, kept for practice. Moves are UCI. */
+export interface MistakeCard {
+  readonly id: string;
+  readonly fen: string;
+  readonly played: string;
+  /** The moves that solve it, the best one first. */
+  readonly accepted: readonly string[];
+  /** How the best move goes on. */
+  readonly line: readonly string[];
+  readonly grade: GameReviewClassification;
+  readonly ply: number;
+  readonly box: number;
+  /** Null when the game was played on another site. */
+  readonly gameId: string | null;
+}
+export interface MistakeSet {
+  readonly cards: readonly MistakeCard[];
+  readonly due: number;
+  readonly learning: number;
+  readonly memorised: number;
+  readonly nextAt: string | null;
+}
+/** `dueAt` is null once the card is memorised. */
+export interface MistakeSchedule { readonly box: number; readonly dueAt: string | null }
 
 // --- Study Partner v1 -------------------------------------------------------
 

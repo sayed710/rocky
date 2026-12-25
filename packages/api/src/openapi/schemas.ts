@@ -2435,6 +2435,49 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
     additionalProperties: false,
   },
 
+  MistakeCard: {
+    type: 'object',
+    required: ['id', 'fen', 'played', 'accepted', 'line', 'grade', 'ply', 'box', 'gameId'],
+    properties: {
+      id: { type: 'string', format: 'uuid' },
+      fen: { type: 'string' },
+      played: { type: 'string', description: 'What the player chose in the game, in UCI.' },
+      accepted: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'The moves that solve it, the best one first.' },
+      line: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'How the best move goes on.' },
+      grade: { type: 'string', enum: [...GAME_REVIEW_CLASSIFICATIONS] },
+      ply: { type: 'integer', minimum: 1 },
+      box: { type: 'integer', minimum: 0, description: 'How many times in a row it was solved.' },
+      gameId: nullable({ type: 'string', format: 'uuid', description: 'The game it comes from, or null when that was played on another site.' }),
+    },
+    additionalProperties: false,
+  },
+  MistakeSet: {
+    type: 'object',
+    required: ['cards', 'due', 'learning', 'memorised', 'nextAt'],
+    properties: {
+      cards: { type: 'array', items: { $ref: '#/components/schemas/MistakeCard' }, description: 'The cards to ask now, the longest waiting first.' },
+      due: { type: 'integer', minimum: 0 },
+      learning: { type: 'integer', minimum: 0 },
+      memorised: { type: 'integer', minimum: 0 },
+      nextAt: nullable({ type: 'string', format: 'date-time', description: 'When the next card that is not due yet will be.' }),
+    },
+    additionalProperties: false,
+  },
+  MistakeAnswer: {
+    type: 'object',
+    required: ['right'],
+    properties: { right: { type: 'boolean', description: 'Solved at the first try, without help.' } },
+    additionalProperties: false,
+  },
+  MistakeSchedule: {
+    type: 'object',
+    required: ['box', 'dueAt'],
+    properties: {
+      box: { type: 'integer', minimum: 0 },
+      dueAt: nullable({ type: 'string', format: 'date-time', description: 'When it is asked next, or null once it is memorised.' }),
+    },
+    additionalProperties: false,
+  },
   GameReviewProgress: {
     type: 'object',
     required: ['next', 'analyzed', 'total'],

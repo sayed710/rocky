@@ -20,6 +20,7 @@ import type {
   WebAuthnCredentialsRepository,
   WebAuthnLoginChallengesRepository,
   StudyPartnerRepository,
+  MistakesRepository,
   PlayerReportsRepository,
   EventStore,
 } from '@chess-platform/persistence';
@@ -67,6 +68,7 @@ export interface Repositories {
   readonly botReports: BotBehaviorReportRepository;
   readonly studyPartner: StudyPartnerRepository;
   readonly playerReports: PlayerReportsRepository;
+  readonly mistakes: MistakesRepository;
 }
 
 /** Everything `createApiServer` needs to construct the service. */

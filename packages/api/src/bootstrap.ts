@@ -39,6 +39,7 @@ import {
   PgStudiesRepository,
   PgLearningRepository,
   PgStudyPartnerRepository,
+  PgMistakesRepository,
   PgPlayerReportsRepository,
   missingMigrations,
 } from '@chess-platform/persistence/pg';
@@ -216,6 +217,7 @@ export function createPgRepositories(
     botReports: new PgBotBehaviorReportRepository(pool),
     studyPartner: new PgStudyPartnerRepository(pool),
     playerReports: new PgPlayerReportsRepository(pool),
+    mistakes: new PgMistakesRepository(pool),
   };
 }
 
