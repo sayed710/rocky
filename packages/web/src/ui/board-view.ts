@@ -20,6 +20,7 @@ import {
 } from '../core/board.js';
 import { gradeMark } from './grade-mark.js';
 import {boardMarks} from './board-marks.js';
+import {boardArrow} from './board-arrow.js';
 import { parsePlacement, type Piece } from '../core/position.js';
 import type { BoardInteraction, GestureResult, PromotionRole } from '../core/interaction.js';
 import type { Premove } from '../core/premove.js';
@@ -119,8 +120,9 @@ export class BoardView {
   private readonly onResult: (result: ResolvedMove) => void;
   private readonly onFeedback: (feedback: MoveFeedback) => void;
   private orientation: Color;
-  private suggestion: string | null = null;
-  private verdict: {move:string;grade:string;color:string;score:number}|null=null;
+  /** The arrow of the shown position: the better move, or the reply a brilliant move survives. */
+  private suggestion: {uci:string;cls:string} | null = null;
+  private verdict: {move:string;grade:string;color:string}|null=null;
   private pieces = new Map<Square, Piece>();
 
   private dragFrom: Square | null = null;
@@ -150,6 +152,7 @@ export class BoardView {
   private readonly onAwaitedRelease = (e: PointerEvent): void => this.handleAwaitedRelease(e, true);
   private readonly onAwaitedCancel = (e: PointerEvent): void => this.handleAwaitedRelease(e, false);
   private readonly onClick = (e: MouseEvent): void => this.handleClick(e);
+  private readonly onContextMenu = (e: MouseEvent): void => this.handleContextMenu(e);
   private readonly onPointerDown = (e: PointerEvent): void => this.handlePointerDown(e);
   private readonly onKeyDown = (e: KeyboardEvent): void => this.handleKeyDown(e);
   /** Keep promotion dismissal available while focus is anywhere in the owning document. */
@@ -175,9 +178,10 @@ export class BoardView {
     this.root.setAttribute('aria-label', this.i18n.t('game.board.aria'));
     this.root.setAttribute('aria-rowcount', '8');
     this.root.setAttribute('aria-colcount', '8');
-    const tools=root.id==='board'?root.ownerDocument?.getElementById?.('board-mark-tools'):null;
+    const tools=root.id?root.ownerDocument?.getElementById?.(root.id+'-mark-tools'):null;
     if(tools)this.marks=boardMarks(root,tools,this.i18n);
     this.root.addEventListener('click', this.onClick);
+    this.root.addEventListener('contextmenu', this.onContextMenu);
     this.root.addEventListener('pointerdown', this.onPointerDown);
     this.root.addEventListener('keydown', this.onKeyDown);
     this.render();
@@ -198,6 +202,7 @@ export class BoardView {
     for (const pointerId of [...this.awaitingRelease]) this.stopAwaiting(pointerId);
     this.closeOverlay();
     this.root.removeEventListener('click', this.onClick);
+    this.root.removeEventListener('contextmenu', this.onContextMenu);
     this.root.removeEventListener('pointerdown', this.onPointerDown);
     this.root.removeEventListener('keydown', this.onKeyDown);
   }
@@ -223,17 +228,19 @@ export class BoardView {
   }
 
   /** The review suggestion belongs to this position and follows board flips. */
-  setReviewSuggestion(uci:string|null):void {
+  setReviewSuggestion(uci:string|null,reply=false):void {
     this.root.querySelector('.review-suggestion')?.remove();
-    this.suggestion=uci && /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(uci)?uci:null;
+    this.suggestion=uci&&/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(uci)
+      ?{uci,cls:reply?'review-suggestion review-reply':'review-suggestion'}:null;
     this.drawSuggestion();
   }
 
   /** Mark a played move. An empty grade tints its squares without a badge. */
-  showVerdict(move:string,grade:string,color:string,castle:boolean,score:number):void {
-    this.verdict={move,grade,color,score};
+  /** `arriving` slides the piece in; without it a grade that came later is only added. */
+  showVerdict(move:string,grade:string,color:string,castle:boolean,arriving=true):void {
+    this.verdict={move,grade,color};
     this.drawVerdict(CELEBRATED.has(grade));
-    if(this.root.ownerDocument.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+    if(!arriving||this.root.ownerDocument.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
     const slide=(from:string,to:string)=>{
       const find=(sq:string)=>this.root.querySelector<HTMLElement>('[data-square="'+sq+'"]');
       const a=find(from)?.getBoundingClientRect(),cell=find(to),b=cell?.getBoundingClientRect();
@@ -249,12 +256,6 @@ export class BoardView {
   private drawVerdict(celebrate=false):void {
     if(!this.verdict)return;
     const {move,grade,color}=this.verdict;
-    const meter=this.root.ownerDocument.createElement('span');
-    meter.className='review-edge';
-    meter.setAttribute('aria-hidden','true');
-    meter.style.setProperty('--share',String(50+50*this.verdict.score)+'%');
-    if(this.orientation==='black')meter.style.transform='rotate(180deg)';
-    this.root.append(meter);
     for(const offset of [0,2]){
       const cell=this.root.querySelector<HTMLElement>('[data-square="'+move.slice(offset,offset+2)+'"]');
       if(!cell)continue;
@@ -271,21 +272,21 @@ export class BoardView {
 
   private drawSuggestion():void {
     if(!this.suggestion)return;
-    const uci=this.suggestion;
+    const {uci,cls}=this.suggestion;
     const flipped=this.orientation==='black';
     const center=(v:number)=>50+100*(flipped?7-v:v);
     const x=center(uci.charCodeAt(0)-97),y=center(8-Number(uci[1]));
     const dx=center(uci.charCodeAt(2)-97)-x,dy=center(8-Number(uci[3]))-y;
-    const length=Math.hypot(dx,dy);
-    if(length<1)return;
+    if(!dx&&!dy)return;
     const ns='http://www.w3.org/2000/svg';
     const svg=this.root.ownerDocument.createElementNS(ns,'svg');
     svg.setAttribute('viewBox','0 0 800 800');
     svg.setAttribute('aria-hidden','true');
-    svg.setAttribute('class','review-suggestion');
+    svg.setAttribute('class',cls);
     const arrow=this.root.ownerDocument.createElementNS(ns,'path');
-    arrow.setAttribute('transform',`translate(${x} ${y}) rotate(${Math.atan2(dy,dx)*180/Math.PI})`);
-    arrow.setAttribute('d',`M18 -9 H${length-43} V-24 L${length-6} 0 L${length-43} 24 V9 H18 Z`);
+    const {transform,d}=boardArrow(x,y,dx,dy);
+    arrow.setAttribute('transform',transform);
+    arrow.setAttribute('d',d);
     svg.appendChild(arrow);
     this.root.appendChild(svg);
   }
@@ -296,6 +297,21 @@ export class BoardView {
     // A surviving selection's destinations change with the turn; show and describe them now.
     // Without a selection nothing visible changed, so the DOM is left alone.
     if (this.interaction.highlights().selected !== null) this.render();
+    // The caller is still applying the opponent's move; answer it once that is finished.
+    if (myTurn && this.interaction.hasPremove) queueMicrotask(() => this.playPremove());
+  }
+
+  /** Play the queued premove, or drop it when the opponent's move made it illegal. */
+  private playPremove(): void {
+    if (this.interaction.hasPremove) this.dispatch(this.interaction.applyPremove());
+  }
+
+  /** A right-click takes the queued premove back. */
+  private handleContextMenu(event: MouseEvent): void {
+    if (!this.interaction.hasPremove) return;
+    event.preventDefault();
+    this.interaction.clearPremoves();
+    this.dispatch({ kind: 'none' });
   }
 
   /** Accept or ignore move input; disabling also dismisses an open promotion chooser. */

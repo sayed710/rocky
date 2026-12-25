@@ -1,8 +1,11 @@
 import test from 'node:test';
 import { ReviewBatches } from '../src/game-review/batches.js';
 import assert from 'node:assert/strict';
+import { Position } from '@chess-platform/core';
 import { BundledOpeningDatabase } from '@chess-platform/ai-features';
-import type { AnalysisPort } from '../src/analysis/service.js';
+import { JobPriority } from '@chess-platform/engine';
+import type { AnalysisPort, AnalyzeInput } from '../src/analysis/service.js';
+import { createMistakePrediction } from '../src/analysis/composition.js';
 import type { MistakePredictionInput, MistakePredictionOutcome } from '../src/analysis/mistake-prediction-service.js';
 import type { FinishedGameForReview } from '../src/game-review/finished-game-review.js';
 import { createGameReview, RATINGS_DEADLINE_MS } from '../src/game-review/composition.js';
@@ -210,6 +213,61 @@ test('both sides includes every ply in archive order and charges once', async ()
   assert.deepEqual(assessed.map(a => a.move), ['e2e4', 'e7e5', 'g1f3']);
   assert.deepEqual(result.moves.map(m => m.ply), [1, 2, 3]);
   assert.equal(result.isPartial, false);
+});
+
+/** A game whose positions are written the way the archive writes them. */
+const playedGame = (): FinishedGameForReview => {
+  let position = Position.initial();
+  return game({
+    moves: game().moves.map((move) => {
+      const fenBefore = position.fen();
+      position = position.play(move.uci);
+      return { ...move, fenBefore };
+    }),
+  });
+};
+
+/** An analysis that records each search and how many ran together. */
+function countingAnalysis() {
+  const searches: AnalyzeInput[] = [];
+  let running = 0;
+  const seen = { searches, most: 0 };
+  const analysis: AnalysisPort = {
+    ...reviewAnalysis,
+    analyze: async (input) => {
+      searches.push(input);
+      seen.most = Math.max(seen.most, ++running);
+      await new Promise((resolve) => { setTimeout(resolve, 2); });
+      running -= 1;
+      return reviewAnalysis.analyze(input);
+    },
+  };
+  return { analysis, seen };
+}
+
+test('a review searches each position once, the last one included, with two lines and half a second', async () => {
+  const { analysis, seen } = countingAnalysis();
+  const { service } = build(playedGame(), { analysis, createMoveAssessment: createMistakePrediction });
+  const result = await service.review({
+    gameId: game().gameId, userId: 'white-player', both: true, signal: new AbortController().signal,
+  }, async () => undefined);
+  assert.equal(result.moves.length, 3);
+  assert.equal(seen.searches.length, 4);
+  assert.ok(seen.searches.every((search) => search.multiPv === 2 && search.movetimeMs === 500));
+  // Someone watching a live evaluation is served before a review.
+  assert.ok(seen.searches.every((search) => search.priority === JobPriority.Batch));
+});
+
+test('reviews use every worker, never more between them, and keep the moves in order', async () => {
+  const { analysis, seen } = countingAnalysis();
+  const { service } = build(playedGame(), { analysis, createMoveAssessment: createMistakePrediction, concurrency: 2 });
+  const run = () => service.review({
+    gameId: game().gameId, userId: 'white-player', both: true, signal: new AbortController().signal,
+  }, async () => undefined);
+  const results = await Promise.all([run(), run(), run()]);
+  assert.equal(seen.most, 2);
+  assert.equal(seen.searches.length, 12);
+  for (const result of results) assert.deepEqual(result.moves.map((move) => move.ply), [1, 2, 3]);
 });
 
 test('review continuation binds both sides and the owner, with one charge and no repeated moves', async () => {

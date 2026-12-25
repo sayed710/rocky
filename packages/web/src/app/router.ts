@@ -9,6 +9,7 @@
  * Supported routes:
  * - `/` → lobby
  * - `/game/{id}` → game view
+ * - `/analysis` → free analysis board (optional ?game=&ply=&flip= or ?fen=)
  * - `/profile` → profile (future)
  * - `/profile/{handle}` → profile for a specific user (future)
  * - `/leaderboard` → variant leaderboard
@@ -34,6 +35,7 @@ function isPublicDocumentId(segment: string): segment is PublicDocumentId {
 export type Route =
   | { readonly name: 'lobby' }
   | { readonly name: 'puzzles' }
+  | { readonly name: 'analysis' }
   | { readonly name: 'game'; readonly gameId: string }
   | { readonly name: 'profile'; readonly handle: string | null }
   | { readonly name: 'leaderboard' }
@@ -63,6 +65,7 @@ export function parseRoute(pathname: string): Route {
   const [pathOnly] = pathname.split('?');
   const segments = (pathOnly ?? '').split('/').filter(Boolean);
   if (segments.length === 1 && segments[0] === 'puzzles') return { name: 'puzzles' };
+  if (segments.length === 1 && segments[0] === 'analysis') return { name: 'analysis' };
   if (segments.length === 0) return { name: 'lobby' };
   if (segments[0] === 'game') {
     return segments.length === 2
@@ -156,6 +159,7 @@ function decodeSegment(segment: string): string {
 export function routeToPath(route: Route): string {
   switch (route.name) {
     case 'puzzles': return '/puzzles';
+    case 'analysis': return '/analysis';
     case 'lobby':
       return '/';
     case 'game':
@@ -205,6 +209,18 @@ export function routeToPath(route: Route): string {
     case 'not-found':
       return '/not-found';
   }
+}
+
+/** The analysis board at one position: a move of a finished game, or any FEN. */
+export function analysisPath(start: { game?: string; ply?: number; fen?: string; variant?: string; flipped?: boolean }): string {
+  const query = new URLSearchParams();
+  if (start.game) query.set('game', start.game);
+  if (start.ply) query.set('ply', String(start.ply));
+  if (start.fen) query.set('fen', start.fen);
+  if (start.fen && start.variant && start.variant !== 'standard') query.set('variant', start.variant);
+  if (start.flipped) query.set('flip', '1');
+  const text = query.toString();
+  return text ? `/analysis?${text}` : '/analysis';
 }
 
 /** Injectable history-like seam (for tests). */

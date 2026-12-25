@@ -10,6 +10,9 @@ export interface FinishedGameReviewMove {
   readonly san: string;
   readonly by: Color;
   readonly fenBefore: string;
+  /** Thinking time, and what the mover's clock showed after the move. */
+  readonly moveTimeMs?: number;
+  readonly clockMs?: number;
   /** Set on the stored pre-#127 atomic move, which today's rules (and so the engine) reject (#127). */
   readonly historical?: true;
 }
@@ -52,6 +55,8 @@ export class DurableFinishedGameReviewArchive implements FinishedGameReviewArchi
         san: event.san,
         by: event.by,
         fenBefore: before.fen(),
+        moveTimeMs: event.moveTimeMs,
+        clockMs: event.remaining[event.by],
         ...(historical ? { historical } : {}),
       });
     });

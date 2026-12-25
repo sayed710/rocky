@@ -346,6 +346,37 @@ test('onLastMove callback fires with from/to after a move broadcast', () => {
   sync.stop();
 });
 
+test('onMoves tells a move played on screen from the moves a page opens with', () => {
+  const { factory, sync, controller } = setup();
+  controller.stop();
+  const seen: Array<[number, boolean]> = [];
+  const watching = new GameController({
+    gameSync: sync,
+    i18n: createI18nManager(),
+    callbacks: {
+      onPosition: () => {}, onTurn: () => {}, onClock: () => {}, onStatus: () => {},
+      onMoves: (moves, played) => seen.push([moves.length, played]),
+    },
+  });
+  const opening = stateView(1, 'b', 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1');
+  const ledger = [{ ply: 1, uci: 'e2e4', san: 'e4', by: 'w' }];
+  const joined = { t: 'joined', gameId: 'g1', role: 'white', state: { ...opening, moves: ledger } };
+  watching.start();
+  sync.start();
+  factory.last.open();
+  factory.last.emit(joined as never);
+  assert.deepEqual(seen, [[1, false]]);
+  factory.last.emit({
+    t: 'move', gameId: 'g1', ply: 2, uci: 'e7e5', san: 'e5', by: 'b',
+    fenHash: 'h2', clock: { w: 59_000, b: 59_000 }, serverTs: 2, legalMoves: {},
+  });
+  assert.deepEqual(seen.at(-1), [2, true]);
+  factory.last.emit(joined as never);
+  assert.deepEqual(seen.at(-1), [1, false], 'a ledger that shrinks played nothing');
+  watching.stop();
+  sync.stop();
+});
+
 test('onLastMove is optional — controller works without it', () => {
   const { factory, sync, controller, positions } = setup();
   controller.start();

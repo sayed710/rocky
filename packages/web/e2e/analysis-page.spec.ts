@@ -1,0 +1,165 @@
+/** The free analysis board: moves, engine, positions and links, served entirely by mocks. */
+import { expect, test, type Page } from '@playwright/test';
+import { Position } from '@chess-platform/core';
+import { openReview, square } from './review-page.js';
+
+const SESSION = {
+  user: { id: 'lab-user', handle: 'analyst', country: null, createdAt: '2026-01-01T00:00:00Z', roles: ['user'] },
+  tokens: { accessToken: 'lab-token', tokenType: 'Bearer', expiresIn: 900, refreshExpiresAt: '2030-01-01T00:00:00Z' },
+};
+
+/** An engine that always likes the first legal moves. */
+function engineAnswer(fen: string, multiPv: number) {
+  const position = Position.fromFen(fen);
+  const lines = position.legalMoves().slice(0, multiPv).map((move, i) => {
+    const uci = position.toUci(move);
+    return { multipv: i + 1, evaluation: { type: 'cp', value: 40 - 20 * i }, moves: [uci], depth: 16, nodes: 1000, timeMs: 10 };
+  });
+  return { fen, variant: 'standard', applied: { depth: 16, movetimeMs: 1000, multiPv }, lines };
+}
+
+async function openLab(page: Page, path = '/analysis', signedIn = true, studies: readonly Record<string, unknown>[] = []): Promise<string[]> {
+  const asked: string[] = [];
+  await page.route('**/v1/**', async (route) => {
+    const { pathname } = new URL(route.request().url());
+    let body: unknown = {};
+    if (pathname === '/v1/auth/refresh') {
+      if (!signedIn) { await route.fulfill({ status: 401, json: {} }); return; }
+      body = SESSION;
+    } else if (pathname === '/v1/analysis') {
+      const { fen, multiPv } = route.request().postDataJSON() as { fen: string; multiPv?: number };
+      asked.push(fen);
+      body = engineAnswer(fen, multiPv ?? 3);
+    } else if (pathname === '/v1/openings/explore') body = { moves: [], found: false, eco: null, name: null, matchedMoves: 0, outOfBook: true, continuations: [] };
+    else if (pathname === '/v1/studies') body = { total: studies.length, items: studies };
+    else if (pathname.endsWith('/export.pgn')) {
+      await route.fulfill({ contentType: 'application/x-chess-pgn', body: '[Event "Kept"]\n[Result "*"]\n\n1. e4 e5 *' });
+      return;
+    }
+    await route.fulfill({ json: body });
+  });
+  await page.addInitScript((known) => {
+    localStorage.setItem('rookzen_locale_v1', 'en');
+    if (known) localStorage.setItem('gambit-session', JSON.stringify({ userId: 'lab-user', handle: 'analyst' }));
+  }, signedIn);
+  await page.goto(path);
+  await expect(page.locator('#lab-board')).toBeVisible();
+  return asked;
+}
+
+const play = async (page: Page, from: string, to: string) => {
+  await page.locator(`#lab-board [data-square=${from}]`).click();
+  await page.locator(`#lab-board [data-square=${to}]`).click();
+};
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const current = (page: Page) => page.locator('.lab-move[aria-current]');
+
+test('moves, side lines, the engine and the keys all follow the board', async ({ page }) => {
+  const asked = await openLab(page);
+  await expect(page.locator('.lab-lines li')).toHaveCount(3);
+  await play(page, 'e2', 'e4');
+  await expect(current(page)).toContainText('e4');
+  await expect(square(page, 'e4')).toHaveCount(1);
+  await expect.poll(() => asked.some((fen) => fen.startsWith('rnbqkbnr/pppppppp/8/8/4P3/'))).toBe(true);
+  await expect(page.locator('.lab-main .eval-bar')).toBeVisible();
+
+  await play(page, 'e7', 'e5');
+  // The board was only clicked, so the arrow takes the move back instead of changing square.
+  await page.keyboard.press('ArrowLeft');
+  await play(page, 'c7', 'c5');
+  await expect(page.locator('.lab-variation')).toContainText('c5');
+  await button(page, 'Make this the main line').click();
+  await expect(page.locator('.lab-variation')).toContainText('e5');
+  await button(page, 'Delete this move and everything after it').click();
+  await expect(page.locator('.lab-moves')).not.toContainText('c5');
+
+  await button(page, 'Flip board').click();
+  await expect(page.locator('#lab-board')).toHaveAttribute('data-orientation', 'black');
+  await expect(page).toHaveURL(/flip=1/);
+  await page.getByRole('switch', { name: 'Engine' }).click();
+  await expect(page.locator('.lab-lines li')).toHaveCount(0);
+  await expect(page.locator('.lab-main .eval-bar')).toBeHidden();
+});
+
+test('a pasted game, a pasted position and a set-up position open, and nonsense is refused', async ({ page }) => {
+  await openLab(page);
+  const dialog = page.locator('dialog.review-dialog');
+  const paste = async (text: string) => {
+    if (!await dialog.isVisible()) await button(page, 'New analysis').click();
+    await dialog.locator('textarea').fill(text);
+    await dialog.getByRole('button', { name: 'Load' }).click();
+  };
+  await paste('not a game');
+  await expect(dialog).toContainText('not a PGN');
+  await paste('1. e4 (1. d4 d5) e5 2. Nf3 *');
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('.lab-moves')).toContainText('Nf3');
+  await expect(page.locator('.lab-variation')).toContainText('d5');
+
+  await paste('8/8/8/4k3/8/8/4P3/4K3 w - - 0 1');
+  await expect(square(page, 'e5')).toHaveCount(1);
+  await expect(page).toHaveURL(/fen=/);
+  await page.reload();
+  await expect(square(page, 'e5')).toHaveCount(1);
+
+  await button(page, 'Set up a position').click();
+  await dialog.getByRole('button', { name: 'Clear' }).click();
+  await dialog.getByRole('button', { name: 'Analyse this position' }).click();
+  await expect(dialog).toContainText('cannot be played');
+});
+
+test('in practice the computer answers a move the opened game already had, and stepping back stays back', async ({ page }) => {
+  await openLab(page);
+  await button(page, 'New analysis').click();
+  await page.locator('dialog.review-dialog textarea').fill('1. e4 e5 2. Nf3 Nc6 *');
+  await page.locator('dialog.review-dialog').getByRole('button', { name: 'Load' }).click();
+  await button(page, 'Play this position against the computer').click();
+  await button(page, 'Hard').click();
+  await play(page, 'e2', 'e4');
+  await expect(page.locator('#lab-board [data-square=e4] .cb-piece')).toHaveCount(1);
+  await expect(page.locator('.lab-variation')).toHaveCount(1);
+  await button(page, 'Previous move').click();
+  await expect(current(page)).toContainText('e4');
+  await page.waitForTimeout(300);
+  await expect(current(page)).toContainText('e4');
+});
+
+test('saved analyses open with the names of their game, and studies written by hand are left alone', async ({ page }) => {
+  const study = { ownerId: 'lab-user', visibility: 'private', variant: 'standard', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' };
+  await openLab(page, '/analysis', true, [
+    { ...study, id: 's1', name: 'My analysis board', description: 'Ten chapters' },
+    { ...study, id: 's2', name: 'Kept game', description: 'Analysis board\n{"White":"Morphy","Black":"Duke","Result":"1-0"}' },
+  ]);
+  await expect(page.locator('.lab-lines li')).toHaveCount(3);
+  await button(page, 'New analysis').click();
+  const dialog = page.locator('dialog.review-dialog');
+  await dialog.getByText('Saved analyses').click();
+  await expect(dialog.getByRole('button', { name: 'Delete' })).toHaveCount(1);
+  await expect(dialog).not.toContainText('My analysis board');
+  await dialog.getByRole('button', { name: 'Kept game' }).click();
+  await expect(page.locator('.lab-said')).toContainText('Morphy – Duke');
+});
+
+test('the board works signed out, and says how to get the engine', async ({ page }) => {
+  const asked = await openLab(page, '/analysis', false);
+  await play(page, 'd2', 'd4');
+  await expect(current(page)).toContainText('d4');
+  await expect(page.getByRole('link', { name: 'Sign in to use the engine' })).toBeVisible();
+  expect(asked).toEqual([]);
+});
+
+for (const [locale, width, opener] of [['en', 1500, '.rg-analyse'], ['ar', 375, '.rg-analyse'], ['en', 1500, '#game-analyse']] as const) {
+  test(`the review hands its game over at the same move, ${locale} at ${width}px from ${opener}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await openReview(page, locale);
+    await page.locator('.rg-start').click();
+    await page.locator('#game-review-moves button').nth(5).click();
+    await page.locator(opener).click();
+    await expect(page).toHaveURL(/\/analysis\?game=review-walk-game&ply=6/);
+    await expect(current(page)).toContainText('Nf6');
+    await expect(page.locator('.lab-moves [data-grade=blunder]')).toHaveCount(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    await page.goBack();
+    await expect(page.locator('#board')).toBeVisible();
+  });
+}

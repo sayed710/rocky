@@ -100,6 +100,7 @@ import {
   createAnalysisFromEnv,
   createMistakePrediction,
   createPuzzleGeneration,
+  workersPerEngine,
 } from './analysis/composition';
 import { createAnalysisCacheComposition } from './analysis/durable-cache';
 import { createOpeningExploration } from './openings/composition';
@@ -420,7 +421,8 @@ export function createPgDependencies(options: PgBootstrapOptions = {}): {
     players: new RepositoryPlayerHandles(repos.users),
   });
   const gameReview = analysisComposition
-    ? createGameReview(analysisComposition.service, new DurableFinishedGameReviewArchive(eventStore), repos.ratings, logger)
+    ? createGameReview(analysisComposition.service, new DurableFinishedGameReviewArchive(eventStore), repos.ratings, logger,
+      workersPerEngine())
     : undefined;
 
   const searchEnabled = process.env['SEARCH_ENABLED'] !== '0';

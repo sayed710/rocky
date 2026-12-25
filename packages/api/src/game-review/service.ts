@@ -1,6 +1,7 @@
 import type { MoveUci, OpeningDatabase } from '@chess-platform/ai-features';
-import type { EngineResult } from '@chess-platform/engine';
-import type { AnalysisPort } from '../analysis/service.js';
+import { JobPriority, type EngineResult } from '@chess-platform/engine';
+import type { AnalysisOutcome, AnalysisPort, AnalyzeInput } from '../analysis/service.js';
+import { LimitedAnalysis } from '../analysis/limited-analysis.js';
 import type { RequestedAnalysisLimits } from '../analysis/limits.js';
 import type {
   MistakePredictionInput,
@@ -23,6 +24,23 @@ export const DEFAULT_GAME_REVIEW_DEADLINE_MS = 120_000;
 
 /** Exact evidence policy required to compare the played move with one alternative. */
 export const GAME_REVIEW_ANALYSIS_LIMITS = { multiPv: 2 } as const satisfies RequestedAnalysisLimits;
+
+/** A game holds many positions, so each gets half the time a single analysed position does. */
+const REVIEW_MOVETIME_MS = 500;
+
+/** Moves reviewed by one request, so a slow engine still reports progress. */
+const REVIEW_BATCH_SIZE = 16;
+
+/**
+ * Every search of one review, under the review's own policy. The position after a move is the
+ * position before the next one, so asking both questions the same way answers both with one search.
+ * A review is long work, so its searches let anyone watching a live evaluation go first.
+ */
+class ReviewAnalysis extends RequestScopedAnalysis {
+  override analyze(input: AnalyzeInput): Promise<AnalysisOutcome> {
+    return super.analyze({ ...input, ...GAME_REVIEW_ANALYSIS_LIMITS, movetimeMs: REVIEW_MOVETIME_MS, priority: JobPriority.Batch });
+  }
+}
 
 /** Pluggable adapter that predicts whether a move was a mistake given engine evidence. */
 export interface MoveAssessmentService {
@@ -75,6 +93,8 @@ export interface GameReviewServiceOptions {
   readonly playerRatings?: (game: FinishedGameForReview) => Promise<GameReviewRatings>;
   /** Injectable only for deterministic tests; production owns the default ceiling. */
   readonly deadlineMs?: number;
+  /** Positions searched at once, over all the reviews in progress. One when omitted. */
+  readonly concurrency?: number;
 }
 
 /**
@@ -91,11 +111,13 @@ export class GameReviewService {
   private readonly openingDatabase: OpeningDatabase | undefined;
   private readonly playerRatings: GameReviewServiceOptions['playerRatings'];
   private readonly deadlineMs: number;
+  private readonly concurrency: number;
 
   /** Configure the authoritative archive, exact engine policy, and bounded execution deadline. */
   constructor(options: GameReviewServiceOptions) {
     this.archive = options.archive;
-    this.analysis = options.analysis;
+    this.concurrency = Math.max(1, options.concurrency ?? 1);
+    this.analysis = new LimitedAnalysis(options.analysis, this.concurrency);
     this.createMoveAssessment = options.createMoveAssessment;
     this.openingDatabase = options.openingDatabase;
     this.playerRatings = options.playerRatings;
@@ -152,7 +174,7 @@ export class GameReviewService {
 
     try {
       const reviewSignal = AbortSignal.any([input.signal, deadline.signal]);
-      const scoped = new RequestScopedAnalysis(this.analysis, reviewSignal);
+      const scoped = new ReviewAnalysis(this.analysis, reviewSignal);
       const assessor = this.createMoveAssessment(scoped);
       const previous = input.batch?.previous;
       if (previous && (previous.totalPlayerMoves !== totalPlayerMoves || previous.playerColor !== playerColor ||
@@ -163,21 +185,23 @@ export class GameReviewService {
       const reviewed: AssessedMove[] = previous ? [...previous.moves] : [];
       const start = reviewed.length;
       const startedAt = Date.now();
-      for (const move of analyzedMoves.slice(start)) {
+      const queue = analyzedMoves.slice(start, input.batch ? start + REVIEW_BATCH_SIZE : undefined);
+      for (const [index, move] of queue.entries()) {
         // Legacy clients cannot submit a cursor. Return the partial result while
         // there is still budget to serialize it instead of losing all the moves.
         if (!input.batch && reviewed.length && Date.now() - startedAt >= this.deadlineMs * 0.75) break;
         // Bound each round trip and keep progress even on a slow engine.
         if (input.batch && reviewed.length > start &&
-            (reviewed.length - start >= 16 || Date.now() - startedAt >= this.deadlineMs / 2)) break;
+            Date.now() - startedAt >= this.deadlineMs / 2) break;
         throwIfReviewCancelled(input.signal, deadline.signal);
-        // The review owns this fixed two-line pre-move search. Passing the same evidence into the
-        // predictor preserves the normal mistake verdict while avoiding a duplicate first search.
-        const before = await scoped.analyze({
-          fen: move.fenBefore,
-          variant: game.variant,
-          multiPv: GAME_REVIEW_ANALYSIS_LIMITS.multiPv,
-        });
+        // Ask for this position, then keep every worker busy on the ones this loop reaches next. A
+        // failure is reported when it does reach them.
+        for (const next of queue.slice(index, index + 1 + this.concurrency)) {
+          scoped.analyze({ fen: next.fenBefore, variant: game.variant }).catch(() => {});
+        }
+        // Passing this evidence into the predictor preserves the normal mistake verdict while
+        // avoiding a duplicate first search.
+        const before = await scoped.analyze({ fen: move.fenBefore, variant: game.variant });
         const assessment = await assessor.predict({
           fen: move.fenBefore,
           variant: game.variant,
@@ -225,6 +249,8 @@ export class GameReviewService {
       throw error;
     } finally {
       clearTimeout(timer);
+      // Searches begun ahead of a review that stopped early have no reader left.
+      deadline.abort();
     }
   }
 

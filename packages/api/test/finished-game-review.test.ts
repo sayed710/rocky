@@ -32,6 +32,9 @@ test('finished-game review captures each pre-move position during one forward re
   assert.equal(reviewed.speed, 'bullet');
   assert.deepEqual(reviewed.moves.map((move) => move.fenBefore), expectedFens);
   assert.deepEqual(reviewed.moves.map((move) => move.uci), ['e2e4', 'e7e5', 'g1f3']);
+  const [first, second, third] = reviewed.moves;
+  assert.deepEqual([first, second, third].map((move) => move!.moveTimeMs), [1_000, 1_000, 1_000]);
+  assert.equal(third!.clockMs, first!.clockMs! - 1_000, "White's clock lost the second White spent");
 });
 
 test('finished-game review returns no archive record while the authoritative game is live', async () => {

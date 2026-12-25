@@ -1325,6 +1325,37 @@ export class StudiesApi {
     });
   }
 
+  /** Keep an analysis as a private study with one chapter. A study that stayed empty is taken away again. */
+  async saveAnalysis(name: string, variant: string, pgn: string, description: string): Promise<StudyView> {
+    const study = await this.execute<StudyView>({
+      method: 'POST', path: '/v1/studies', auth: true, permanentStatuses: STUDIES_PERMANENT_STATUSES,
+      body: { name, description, visibility: 'private', variant },
+    });
+    try {
+      await this.execute<ChapterList>({
+        method: 'POST', path: `/v1/studies/${encodeURIComponent(study.id)}/import`, auth: true,
+        permanentStatuses: STUDIES_PERMANENT_STATUSES, body: { pgn },
+      });
+    } catch (error) {
+      await this.remove(study.id).catch(() => {});
+      throw error;
+    }
+    return study;
+  }
+
+  remove(id: string): Promise<StudyView> {
+    return this.execute<StudyView>({
+      method: 'DELETE', path: `/v1/studies/${encodeURIComponent(id)}`, auth: true, permanentStatuses: STUDIES_PERMANENT_STATUSES,
+    });
+  }
+
+  exportPgn(id: string): Promise<string> {
+    return this.execute<string>({
+      method: 'GET', path: `/v1/studies/${encodeURIComponent(id)}/export.pgn`, auth: 'optional',
+      permanentStatuses: STUDIES_PERMANENT_STATUSES, text: { mediaType: PGN_MEDIA_TYPE },
+    });
+  }
+
   study(id: string): Promise<StudyView> {
     return this.execute<StudyView>({
       method: 'GET',

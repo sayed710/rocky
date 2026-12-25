@@ -289,6 +289,95 @@ test('route: off-turn, the white player cannot select or premove Black (the side
   }
 });
 
+/** White, off turn after 1. e4, with the server's reply e7-e5 ready to arrive. */
+function whiteWaiting() {
+  const move1 = { ply: 1, uci: 'e2e4', san: 'e4', by: 'w' as const };
+  const move2 = { ply: 2, uci: 'e7e5', san: 'e5', by: 'b' as const };
+  const r = setup();
+  r.join('white', { ...makeState(AFTER_E4, 1, 'b', [move1]), legalMoves: { e7: ['e6', 'e5'] } });
+  return {
+    ...r,
+    reply: async () => {
+      r.sync({ ...makeState(AFTER_E5, 2, 'w', [move1, move2]), legalMoves: { d2: ['d3', 'd4'], g1: ['f3'] } });
+      await Promise.resolve();
+    },
+  };
+}
+
+test('route: a queued premove is played when the turn arrives, and its squares go', async () => {
+  const r = whiteWaiting();
+  try {
+    r.click('d2');
+    r.click('d4');
+    await r.reply();
+    assert.deepEqual(r.submitted, ['d2d4']);
+    assert.deepEqual(r.premoves(), []);
+  } finally {
+    r.dispose();
+  }
+});
+
+test('route: a premove the reply made illegal is dropped, and its squares go', async () => {
+  const r = whiteWaiting();
+  try {
+    r.click('d2');
+    r.click('d5');
+    assert.deepEqual(r.premoves().sort(), ['d2', 'd5']);
+    await r.reply();
+    assert.deepEqual(r.submitted, []);
+    assert.deepEqual(r.premoves(), []);
+  } finally {
+    r.dispose();
+  }
+});
+
+test('route: a press or a right-click on the board takes a premove back', async () => {
+  const r = whiteWaiting();
+  try {
+    const queue = (): void => {
+      r.click('d2');
+      r.click('d4');
+      assert.deepEqual(r.premoves().sort(), ['d2', 'd4']);
+    };
+    queue();
+    r.click('e6');
+    assert.deepEqual(r.premoves(), [], 'a press on an empty square');
+    queue();
+    for (const fn of r.elements.get('board')!.listeners['contextmenu'] ?? []) fn({ preventDefault() {} } as Event);
+    assert.deepEqual(r.premoves(), [], 'a right-click');
+    await r.reply();
+    assert.deepEqual(r.submitted, []);
+  } finally {
+    r.dispose();
+  }
+});
+
+test('route: a live game can be looked back through, and a new move returns to it', async () => {
+  const r = whiteWaiting();
+  const placement = (): string => r.cellAttr('e4', 'aria-label') ?? '';
+  try {
+    const live = placement();
+    assert.equal(r.elements.get('move-nav')!.hidden, false);
+    r.elements.get('move-previous')!.click();
+    assert.notEqual(placement(), live, 'the board shows the position before 1. e4');
+    assert.equal(r.enabled.at(-1), false, 'a past position takes no moves');
+
+    r.click('h5');
+    assert.equal(placement(), live, 'pressing the board returns to the game');
+    r.click('d2');
+    assert.deepEqual(r.selected(), ['d2']);
+
+    r.elements.get('move-first')!.click();
+    await r.reply();
+    assert.equal(r.elements.get('move-next')!.getAttribute('aria-disabled'), 'true', 'a new move returns to the game');
+    r.click('d2');
+    r.click('d4');
+    assert.deepEqual(r.submitted, ['d2d4']);
+  } finally {
+    r.dispose();
+  }
+});
+
 test('route: off-turn, the black player cannot select or premove White (the side to move)', () => {
   const r = setup();
   try {

@@ -1,0 +1,4 @@
+chess-move.wav and chess-capture.wav are trimmed, quieter copies of data/sounds/move.wav and movex.wav
+from ChessX (https://github.com/Isarhamster/chessx, commit 901bf93863cb9f289760c837abcd919036e53e74).
+License: GNU General Public License, version 2 or (at your option) any later version
+(https://www.gnu.org/licenses/old-licenses/gpl-2.0.html).

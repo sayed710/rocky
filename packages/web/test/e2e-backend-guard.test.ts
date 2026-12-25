@@ -41,6 +41,7 @@ const STATIC_SPECS = new Set([
   'localization-state.spec.ts',
   'seek-creator-rating.spec.ts',
   'public-documents.spec.ts',
+  'analysis-page.spec.ts',
   'review-position.spec.ts',
   'game-link-share.spec.ts',
   'tournament-standings-links.spec.ts',

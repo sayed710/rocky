@@ -829,7 +829,7 @@ test('a finished game can be stepped through, and the engine follows the board',
   await tick();
   sockets.last.open();
   sockets.last.emit({ t: 'joined', gameId: 'g-test-1', role: 'spectator', state: makeState(MATED, 4, 'w', FOOLS_MATE) });
-  assert.equal(elements.get('move-nav')!.hidden, true, 'a live board is not stepped through');
+  assert.equal(elements.get('move-nav')!.hidden, false, 'a live game can be stepped through too');
   sockets.last.emit({ t: 'state', gameId: 'g-test-1', state: makeFinishedState(MATED, 4, 'w', FOOLS_MATE) });
   assert.equal(elements.get('move-nav')!.hidden, false);
 

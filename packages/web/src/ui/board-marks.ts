@@ -1,4 +1,5 @@
 import type {I18n} from '../i18n/manager.js';
+import {boardArrow} from './board-arrow.js';
 
 /** Local annotations are attached to algebraic squares, never the game move stream. */
 export function boardMarks(board:HTMLElement,tools:HTMLElement,i18n:I18n){
@@ -42,14 +43,13 @@ export function boardMarks(board:HTMLElement,tools:HTMLElement,i18n:I18n){
     for(const [key,color] of entries){
       const x=center(key.charCodeAt(0)-97),y=center(8-Number(key[1]));
       const dx=center(key.charCodeAt(2)-97)-x,dy=center(8-Number(key[3]))-y;
-      const length=Math.hypot(dx,dy);
+      const {transform,d}=boardArrow(x,y,dx,dy);
       const shape=doc.createElementNS(ns,'path');
       shape.setAttribute('data-mark',key);
-      shape.setAttribute('transform','translate('+x+' '+y+') rotate('+Math.atan2(dy,dx)*180/Math.PI+')');
+      shape.setAttribute('transform',transform);
       shape.setAttribute('fill',colors[color]!);
       shape.setAttribute('fill-rule','evenodd');
-      shape.setAttribute('d',length?
-        'M12 -8 H'+(length-38)+' V-21 L'+(length-5)+' 0 L'+(length-38)+' 21 V8 H12Z':
+      shape.setAttribute('d',dx||dy?d:
         'M-45 0a45 45 0 1 0 90 0a45 45 0 1 0 -90 0 M-36 0a36 36 0 1 0 72 0a36 36 0 1 0 -72 0');
       svg.append(shape);
     }

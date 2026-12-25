@@ -1,45 +1,90 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { scheduleMove } from '../src/app/move-sounds.js';
+import { moveAudio, scheduleMove, type MoveTaps } from '../src/app/move-sounds.js';
 
-/** Records when each source starts and stops; every node connects to the next. */
-function record(san: string, grade: string) {
-  const starts: number[] = [], stops: number[] = [], peaks: number[] = [];
-  const param = () => ({ value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {}, linearRampToValueAtTime(peak: number) { peaks.push(peak); } });
-  const node = () => ({
-    gain: param(), frequency: param(), Q: param(), type: '', buffer: null,
-    connect: (next: unknown) => next, start: (at: number) => starts.push(at), stop: (at: number) => stops.push(at),
-  });
-  const ctx = {
-    sampleRate: 1000, destination: {}, createGain: node, createOscillator: node, createBiquadFilter: node, createBufferSource: node,
-    createBuffer: (_: number, length: number) => ({ getChannelData: () => new Float32Array(length) }),
+/** A context that notes each tap (recording, start and playback rate) and each bell note. */
+function fakeContext() {
+  const taps: { from: unknown; at: number; rate: number }[] = [], bells: number[] = [];
+  const param = () => ({ value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {}, linearRampToValueAtTime() {} });
+  const node = (start: (at: number, self: { buffer: unknown; playbackRate: { value: number } }) => void) => {
+    const self = { gain: param(), frequency: param(), playbackRate: param(), buffer: null as unknown,
+      connect: (next: unknown) => next, start: (at: number) => start(at, self), stop() {} };
+    return self;
   };
-  scheduleMove(ctx as unknown as BaseAudioContext, 5, san, grade);
-  return { hits: new Set(starts).size, first: Math.min(...starts), length: Math.max(...stops) - 5, peaks };
+  return {
+    taps, bells, destination: {}, currentTime: 5, state: 'running', close: async () => {},
+    decodeAudioData: async () => ({}),
+    createGain: () => node(() => {}),
+    createBufferSource: () => node((at, self) => taps.push({ from: self.buffer, at, rate: self.playbackRate.value })),
+    createOscillator: () => node((at) => bells.push(at)),
+  };
+}
+function record(san: string, grade: string) {
+  const ctx = fakeContext();
+  scheduleMove(ctx as unknown as BaseAudioContext, { move: 'move', capture: 'capture' } as unknown as MoveTaps, 5, san, grade);
+  return ctx;
 }
 
-test('an ordinary move is one short knock, whatever its grade', () => {
+test('an ordinary move is one tap at once, whatever its grade', () => {
   for (const grade of ['book', 'best', 'great', 'blunder']) {
-    const sound = record('Nf3', grade);
-    assert.equal(sound.hits, 1);
-    assert.equal(sound.first, 5);
-    assert.ok(sound.length < 0.15);
+    const { taps, bells } = record('Nf3', grade);
+    assert.deepEqual(taps, [{ from: 'move', at: 5, rate: 1 }]);
+    assert.equal(bells.length, 0);
   }
 });
 
-test('captures and castling land twice', () => {
-  assert.equal(record('Nxd5', 'best').hits, 2);
-  assert.equal(record('O-O', 'best').hits, 2);
+test('a capture has its own recording and castling lands twice', () => {
+  assert.deepEqual(record('Nxd5', 'best').taps, [{ from: 'capture', at: 5, rate: 1 }]);
+  assert.equal(record('O-O', 'best').taps.length, 2);
 });
 
-test('only a brilliant move adds the chime, after its knock', () => {
-  const brilliant = record('Re7', 'brilliant');
-  assert.equal(brilliant.hits, 5);
-  assert.ok(brilliant.length > 0.6 && brilliant.length < 1);
-  assert.equal(record('Re7', 'great').hits, 1);
+test('check is one heavier tap with no notes; mate adds a heavy second tap and an echo', () => {
+  const check = record('Rxe8+', 'best'), mate = record('Re8#', 'best');
+  assert.equal(check.taps.length, 1);
+  assert.equal(check.taps[0]!.from, 'capture');
+  assert.ok(check.taps[0]!.rate < 1);
+  assert.equal(check.bells.length, 0);
+  assert.equal(mate.taps.length, 2);
+  assert.deepEqual(mate.taps[0], { from: 'move', at: 5, rate: 1 });
+  assert.ok(mate.taps[1]!.at > 5 && mate.taps[1]!.rate < 1);
+  assert.ok(mate.bells.length > 0 && Math.min(...mate.bells) > 5);
 });
 
-test('check rings once more and mate rings longer', () => {
-  assert.equal(record('Re8+', 'best').hits, 2);
-  assert.ok(record('Re8#', 'best').length > record('Re8+', 'best').length);
+test('only a brilliant move adds the chime, after its tap', () => {
+  const { taps, bells } = record('Re7', 'brilliant');
+  assert.equal(taps.length, 1);
+  assert.ok(bells.length > 0 && Math.min(...bells) > 5);
+});
+
+test('moves passed while the recordings load stay silent, and a failed load is tried again', async (t) => {
+  const ctx = fakeContext();
+  const saved = { fetch: globalThis.fetch, AudioContext: (globalThis as Record<string, unknown>).AudioContext };
+  t.after(() => Object.assign(globalThis, saved));
+  let loads = 0;
+  Object.assign(globalThis, {
+    AudioContext: function () { return ctx; },
+    fetch: async () => { if (++loads <= 2) throw new Error('offline'); return { arrayBuffer: async () => new ArrayBuffer(0) }; },
+  });
+  const sounds = moveAudio();
+  await sounds.play('e4', 'best');
+  assert.equal(ctx.taps.length, 0);
+  await Promise.all([sounds.play('e4', 'best'), sounds.play('e5', 'best'), sounds.play('Nf3', 'best')]);
+  assert.equal(ctx.taps.length, 1);
+  assert.equal(loads, 4);
+  const late = sounds.play('Nc6', 'best');
+  sounds.close();
+  await late;
+  assert.equal(ctx.taps.length, 1);
+});
+
+test('sound is on until it is turned off, and the choice is kept', () => {
+  const saved = new Map<string, string>();
+  const win = { localStorage: { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => { saved.set(key, value); } } } as unknown as Window;
+  let changes = 0;
+  const sounds = moveAudio(win, () => { changes++; });
+  assert.equal(sounds.on, true);
+  sounds.toggle();
+  assert.deepEqual([sounds.on, changes, moveAudio(win).on], [false, 1, false]);
+  sounds.toggle();
+  assert.equal(moveAudio(win).on, true);
 });

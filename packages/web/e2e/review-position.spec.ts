@@ -2,11 +2,17 @@ import { openSettings } from './open-settings.js';
 import { openReview, square } from './review-page.js';
 /** Browser-only review targeting contract; API/socket fixtures isolate keyboard and locale behavior. */
 import { expect, test, type Page } from '@playwright/test';
+import { Position } from '@chess-platform/core';
 import type { GameReviewMove, GameReviewResponse } from '../src/api/models.js';
 import { makeFinishedState, sampleAnalysisResponse } from '../test/support/analysis-fixtures.js';
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
-const FINAL = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+const after = (fen: string, uci: string): string => {
+  const position = Position.fromFen(fen);
+  return position.play(position.legalMoves().find((move) => position.toUci(move) === uci)!).fen();
+};
+const AFTER_E4 = after(START, 'e2e4');
+const FINAL = after(AFTER_E4, 'a7a6');
 const GAME_ID = 'review-position-game';
 const SESSION = {
   user: { id: 'review-user', handle: 'reviewer', country: null, createdAt: '2026-01-01T00:00:00Z', roles: ['user'] },
@@ -24,8 +30,8 @@ function reviewMove(ply: number, fenBefore: string): GameReviewMove {
 
 const REVIEW: GameReviewResponse = {
   gameId: GAME_ID, variant: 'standard', playerColor: 'white', result: '1-0', termination: 'checkmate',
-  moves: [reviewMove(1, START), {...reviewMove(2, FINAL),san:'a6',move:'a7a6',classification:'mistake',
-    assessment:{...reviewMove(2,FINAL).assessment,move:'a7a6',bestMove:'e7e5',centipawnLoss:150,
+  moves: [reviewMove(1, START), {...reviewMove(2, AFTER_E4),san:'a6',move:'a7a6',classification:'mistake',
+    assessment:{...reviewMove(2,AFTER_E4).assessment,move:'a7a6',bestMove:'e7e5',centipawnLoss:150,
       after:{kind:'evaluation',evalKind:'cp',evalValue:-130,evalLabel:'-1.30'}}}], isPartial: false,
   totalPlayerMoves:2,analyzedPlayerMoves:2,
   summary: { brilliant: 0, great: 0, best: 1, excellent: 0, good: 0, book: 0,
@@ -47,7 +53,6 @@ for (const locale of ['en', 'ar'] as const) {
       Object.defineProperty(window,'SpeechSynthesisUtterance',{value:class {constructor(public text:string){}}});
       window.addEventListener('voiceschanged',()=>{phase++;synth.dispatchEvent(new Event('voiceschanged'));});
     });
-    const puzzleFens: string[] = [];
     const moveCommands: unknown[] = [];
     const interceptedHttpRequests: string[] = [];
     const outboundWsMessages: unknown[] = [];
@@ -58,8 +63,8 @@ for (const locale of ['en', 'ar'] as const) {
       let body: unknown = {};
       if (path === '/v1/auth/refresh') body = SESSION;
       else if (path === '/v1/capabilities') body = {
-        capabilities: { gameReview: true, analysis: true, puzzleGeneration: true },
-        gameReviewVariants: ['standard'], analysisVariants: ['standard'], puzzleVariants: ['standard'],
+        capabilities: { gameReview: true, analysis: true },
+        gameReviewVariants: ['standard'], analysisVariants: ['standard'],
       };
       else if (path.endsWith('/review')) body = REVIEW;
       else if (path === `/v1/games/${GAME_ID}`) body = { endedAt: '2026-01-01T00:00:00.000Z' };
@@ -67,12 +72,6 @@ for (const locale of ['en', 'ar'] as const) {
         const fen = route.request().postDataJSON().fen as string;
         analysisFens.push(fen);
         body = { ...sampleAnalysisResponse(), fen };
-      } else if (path === '/v1/analysis/puzzle') {
-        const fen = route.request().postDataJSON().fen as string;
-        puzzleFens.push(fen);
-        body = { kind: 'no_tactic', fen, variant: 'standard',
-          evidence: { kind: 'centipawn_gap', gapCp: 80 }, bestMove: 'e2e4', comparisonMove: 'd2d4',
-          bestEvaluation: { type: 'cp', value: 120 }, comparisonEvaluation: { type: 'cp', value: 40 }, depth: 16 };
       } else if (path === '/v1/seeks') body = [];
       await route.fulfill({ json: body });
     });
@@ -101,7 +100,6 @@ for (const locale of ['en', 'ar'] as const) {
     await expect(status).toHaveText(expectedFinalStatus);
     const returnFinal = page.locator('#game-review-return-final');
     await expect(returnFinal).toBeHidden();
-    const returnFinalLabel = locale === 'ar' ? 'العودة إلى الوضع النهائي' : 'Return to final position';
     // This game is from the archive: no rematch to offer, and its review is one press away.
     await expect(page.locator('#game-rematch')).toBeHidden();
     await expect(page.locator('#game-review-run')).toBeInViewport({ ratio: 1 });
@@ -115,226 +113,153 @@ for (const locale of ['en', 'ar'] as const) {
     await expect(guide.locator('.rs-table')).toBeVisible();
     await expect(guide.locator('.rs-accuracy')).toHaveCount(0);
     await expect(page.locator('#game-review-summary')).toBeHidden();
-    const start=guide.getByRole('button',{name:locale==='ar'?'ابدأ المراجعة':'Start review'});
+    const ar = locale === 'ar';
+    const button = (en: string, arabic: string) => guide.getByRole('button', { name: ar ? arabic : en, exact: true });
+    const start = button('Start review', 'ابدأ المراجعة');
+    const first = button('First move', 'أول نقلة');
+    const last = button('Last move', 'آخر نقلة');
     await start.click();
-    await guide.locator('.rg-nav button').first().click();
+    await first.click();
     await expect(page.locator('[data-square=e4] .review-badge [data-grade=best]')).toBeVisible();
     await expect(page.locator('[data-square=e4] .cb-piece')).toHaveCount(1);
-    const soundToggle=guide.locator('.rg-tools button').last();
-    await expect(soundToggle).toHaveAttribute('aria-pressed','false');
+    const soundToggle = button('Move sounds', 'صوت النقلات');
+    await expect(soundToggle).toHaveAttribute('aria-pressed', 'true');
     await soundToggle.click();
-    await expect(soundToggle).toHaveAttribute('aria-pressed','true');
-    await guide.locator('.rg-nav button').last().click();
+    await expect(soundToggle).toHaveAttribute('aria-pressed', 'false');
+
+    // After Black's mistake: its badge, the better move as an arrow, and the evaluation beside the board.
+    await last.click();
     await expect(page.locator('[data-square=a6] .review-badge [data-grade=mistake]')).toBeVisible();
-    const tip=guide.locator('.mentor-tip');
-    await expect(tip).toContainText('e5');
-    for(const mentor of ['omar','off','nour','lyra']){
-      await page.click('#open-settings');
-      if(!await page.locator('#mentor-options').isVisible())await page.click('#mentor-settings summary');
-      await page.click('#mentor-options button[value='+mentor+']');
-      await page.keyboard.press('Escape');
-      if(mentor==='off')await expect(tip).toBeHidden();
-      else await expect(tip.locator('img')).toHaveAttribute('src','/morphy/'+mentor+'.svg');
-      if(mentor==='nour'){
-        // An open quiz keeps its answer off the arrow, the status line and the explanation.
-        await guide.locator('.rg-tools button').first().click();
-        await expect(page.locator('.review-suggestion')).toHaveCount(0);
-        await expect(status).not.toContainText('e7e5');
-        await expect(guide.locator('.rg-coach summary')).toBeHidden();
-        await expect(guide.locator('.rg-coach')).not.toContainText('e5',{useInnerText:true});
-        await tip.getByText('a6',{exact:true}).click();
-        await expect(page.locator('.review-suggestion')).toHaveCount(0);
-        await expect(tip).toContainText(locale==='ar'?'جرّب':'Try again');
-        await tip.getByText('e5',{exact:true}).click();
-        await expect(tip).toContainText('✓');
-        await expect(page.locator('.review-suggestion')).toHaveCount(1);
-        await expect(status).toContainText('e7e5');
-        await expect(guide.locator('.rg-coach summary')).toBeVisible();
-        await guide.locator('.rg-tools button').first().click();
-      }
-    }
-    const meter=(await page.locator('.review-edge').boundingBox())!;
-    const corner=(await page.locator('[data-square=h1]').boundingBox())!;
-    expect(meter.x).toBeGreaterThanOrEqual(corner.x+corner.width);
-    // A clipped meter keeps its box, so ask the browser how much of it is really shown.
-    await expect(page.locator('.review-edge')).toBeInViewport({ratio:.95});
-    await expect(page.locator('[data-square=h1]')).toHaveCSS('border-bottom-right-radius','6px');
-    await expect(page.locator('.review-suggestion')).toHaveCount(0);
+    await expect(guide.locator('.rg-chip')).toHaveText('+1.30');
+    await expect(guide.locator('.rg-coach p')).toContainText('1.50');
+    const arrow = page.locator('#board .review-suggestion path');
+    await expect(arrow).toHaveAttribute('transform', 'translate(450 150) rotate(90)');
+    const bar = page.locator('.eval-bar');
+    await expect(bar).toBeInViewport({ ratio: .95 });
+    await expect(bar).toHaveAttribute('data-ahead', 'white');
+    const barBox = (await bar.boundingBox())!, board = (await page.locator('#board').boundingBox())!;
+    expect(barBox.x + barBox.width <= board.x || barBox.x >= board.x + board.width).toBe(true);
     await page.locator('#flip').click();
+    await expect(arrow).toHaveAttribute('transform', 'translate(350 650) rotate(-90)');
     await expect(page.locator('[data-square=a6] .review-badge')).toBeVisible();
     await page.locator('#flip').click();
-    await guide.locator('.rg-tools button').first().click();
-    await expect(page.locator('[data-square=a7] .cb-piece')).toHaveCount(1);
-    await returnFinal.click();
-    await expect(page.locator('.review-badge')).toHaveCount(0);
-    // White is better after the last move, so its dot sits in the upper half of the 80-unit plot.
-    expect(Number((await guide.locator('.rg-dot').last().getAttribute('d'))!.match(/ ([\d.]+)h/)![1])).toBeLessThan(40);
-    await start.click();
-    await guide.locator('.rg-tools button').first().click();
-    await expect(guide.locator('.rg-coach')).toContainText('e5');
-    await expect(guide.locator('.rg-chip')).toHaveText('-0.20');
-    const arrow=page.locator('#board .review-suggestion path');
-    await expect(arrow).toHaveAttribute('transform','translate(450 150) rotate(90)');
-    await page.locator('#flip').click();
-    await expect(arrow).toHaveAttribute('transform','translate(350 650) rotate(-90)');
-    await page.locator('#flip').click();
-    await expect(guide.locator('.rg-coach p')).toContainText('1.50');
-    const audio=guide.locator('.rg-coach button');
-    await audio.click();
-    await expect(guide.locator('.rg-coach')).toContainText(locale==='ar'?'صوت عربي':'local English');
-    await expect(page.locator('body')).not.toHaveAttribute('data-spoken');
-    await page.evaluate(()=>window.dispatchEvent(new Event('voiceschanged')));
-    await audio.click();
-    await expect(audio).toHaveText(locale==='ar'?'إلغاء':'Cancel');
-    await audio.press('ArrowLeft');
-    await audio.press('ArrowRight');
-    await expect(page.locator('body')).not.toHaveAttribute('data-spoken');
-    await audio.click();
-    await page.evaluate(()=>window.dispatchEvent(new Event('voiceschanged')));
-    await expect(page.locator('body')).toHaveAttribute('data-spoken',new RegExp('^'+locale+'.*1\\.50.*e5'));
-    // Another coach never leaves the previous one talking.
-    await page.click('#open-settings');
-    await page.click('#mentor-options button[value=omar]');
-    await expect(page.locator('body')).not.toHaveAttribute('data-spoken');
+
+    // An open question keeps its answer off the arrow and the status line.
+    await button('Retry', 'جرّب تاني').click();
+    await expect(page.locator('.review-suggestion')).toHaveCount(0);
+    await expect(status).not.toContainText('e7e5');
+    await button('Leave', 'خروج').click();
+    await expect(status).toContainText('e7e5');
+
+    // Each switch changes the board at once and is remembered.
+    await button('Review settings', 'إعدادات المراجعة').click();
+    const dialog = page.locator('dialog.review-dialog');
+    const toggle = (en: string, arabic: string) => dialog.getByRole('switch', { name: ar ? arabic : en });
+    for (const [node, name] of [
+      [page.locator('.review-suggestion'), toggle('Arrows on the board', 'الأسهم على الرقعة')],
+      [page.locator('.review-badge'), toggle('Move grades on the board', 'نوع النقلة على الرقعة')],
+      [bar, toggle('Evaluation bar', 'شريط التقييم')],
+    ] as const) {
+      await name.click();
+      await expect(node).toBeHidden();
+      await name.click();
+      await expect(node).toBeVisible();
+    }
     await page.keyboard.press('Escape');
-    await audio.click();
-    await expect(page.locator('body')).toHaveAttribute('data-spoken');
-    await audio.press('ArrowLeft');
+    await expect(dialog).toHaveCount(0);
+
+    // Reading aloud uses only a voice on this device, and never outlives its move.
+    const listen = button('Listen to explanation', 'اسمع الشرح');
+    const voiceStatus = guide.locator('.rg-voice-status');
+    await listen.click();
+    await expect(voiceStatus).toContainText(ar ? 'صوت عربي' : 'local English');
     await expect(page.locator('body')).not.toHaveAttribute('data-spoken');
-    await expect(rows.first()).toHaveAttribute('aria-current','step');
-    await audio.press('ArrowRight');
-    await expect(guide.locator('.rg-coach')).toContainText('e5');
-    await audio.click();
-    await audio.click();
+    await page.evaluate(() => window.dispatchEvent(new Event('voiceschanged')));
+    await listen.click();
+    await expect(button('Cancel', 'إلغاء')).toBeVisible();
+    await page.keyboard.press('ArrowLeft');
+    await expect(rows.first()).toHaveAttribute('aria-current', 'step');
+    await page.keyboard.press('ArrowRight');
+    await expect(rows.last()).toHaveAttribute('aria-current', 'step');
     await expect(page.locator('body')).not.toHaveAttribute('data-spoken');
-    await expect(rows.last()).toHaveAttribute('aria-current','step');
-    await guide.locator('input').press('Home');
-    await expect(rows.first()).toHaveAttribute('aria-current','step');
-    await guide.getByRole('button',{name:locale==='ar'?'تشغيل النقلات':'Play moves'}).click();
+    await listen.click();
+    await page.evaluate(() => window.dispatchEvent(new Event('voiceschanged')));
+    await expect(page.locator('body')).toHaveAttribute('data-spoken', new RegExp('^' + locale + '.*1\\.50'));
+    await page.keyboard.press('ArrowLeft');
+    await expect(page.locator('body')).not.toHaveAttribute('data-spoken');
+
+    await button('Play moves', 'تشغيل النقلات').click();
+    await expect(button('Pause', 'إيقاف مؤقت')).toBeVisible();
     await rows.first().click();
-    await expect(guide.getByRole('button',{name:locale==='ar'?'إيقاف مؤقت':'Pause'})).toHaveCount(0);
-    await guide.getByRole('button',{name:locale==='ar'?'تشغيل النقلات':'Play moves'}).click();
-    await expect(rows.last()).toHaveAttribute('aria-current','step');
-    await returnFinal.click();
+    await expect(button('Pause', 'إيقاف مؤقت')).toHaveCount(0);
+    await button('Play moves', 'تشغيل النقلات').click();
+    await expect(rows.last()).toHaveAttribute('aria-current', 'step');
+    // Back to the story of the game: the finished position again, unmarked.
+    const back = guide.locator('.rg-top .rg-icon').first();
+    await back.click();
+    await expect(page.locator('.review-badge')).toHaveCount(0);
     await expect(arrow).toHaveCount(0);
-    await expect(returnFinal).toBeHidden();
+    await expect(status).toHaveText(expectedFinalStatus);
+    await expect(start).toBeFocused();
+
+    // From the keyboard: a selected row puts its own position on the board.
+    const whitesPawnOnly = async () => {
+      await expect(page.locator('[data-square="a7"] .cb-piece')).toHaveCount(1);
+      await expect(page.locator('[data-square="a6"] .cb-piece')).toHaveCount(0);
+    };
+    const bothPawns = async () => {
+      await expect(page.locator('[data-square="a7"] .cb-piece')).toHaveCount(0);
+      await expect(page.locator('[data-square="a6"] .cb-piece')).toHaveCount(1);
+    };
+    await page.keyboard.press('Enter');
     await rows.first().focus();
     await page.keyboard.press('Enter');
     await expect(rows.first()).toBeFocused();
-    await expect(returnFinal).toBeVisible();
-    await expect(returnFinal).toHaveText(returnFinalLabel);
     await expect(status).not.toHaveText(expectedFinalStatus);
-    await expect(page.locator('[data-square="e2"] .cb-piece')).toHaveCount(1);
-    await expect(page.locator('[data-square="e4"] .cb-piece')).toHaveCount(0);
-    await page.locator('#analysis-run').click();
-    await expect(page.locator('#analysis-results .panel-row')).toHaveCount(3);
-    await page.locator('#puzzle-run').click();
-    await expect(page.locator('#puzzle-result')).toBeVisible();
-    expect(analysisFens).toEqual([START]);
-    expect(puzzleFens).toEqual([START]);
+    await whitesPawnOnly();
     await rows.nth(1).focus();
     await page.keyboard.press('Space');
     await expect(rows.nth(1)).toBeFocused();
-    await expect(returnFinal).toBeVisible();
-    await expect(returnFinal).toHaveText(returnFinalLabel);
-    await expect(page.locator('[data-square="e4"] .cb-piece')).toHaveCount(1);
-    await expect(page.locator('#analysis-results .panel-row')).toHaveCount(0);
-    await expect(page.locator('#puzzle-result')).toBeHidden();
-    await page.locator('#analysis-run').click();
-    await expect(page.locator('#analysis-results .panel-row')).toHaveCount(3);
-    expect(analysisFens).toEqual([START, FINAL]);
+    await bothPawns();
 
-    if (locale === 'ar') {
+    if (ar) {
       await page.setViewportSize({ width: 390, height: 844 });
-      const hasHorizontalOverflow = await page.evaluate(
-        () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
-      );
-      expect(hasHorizontalOverflow).toBe(false);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false);
     }
 
-    const httpCountBefore1 = interceptedHttpRequests.length;
-    const wsCountBefore1 = outboundWsMessages.length;
-
-    await returnFinal.focus();
-    await expect(returnFinal).toBeFocused();
+    // Leaving and re-entering the walk is the page's own business: nothing is asked of the server.
+    const httpBefore = interceptedHttpRequests.length, wsBefore = outboundWsMessages.length;
+    await rows.first().click();
+    await back.focus();
     await page.keyboard.press('Enter');
-
-    await expect(returnFinal).toBeHidden();
-    await expect(status).toBeFocused();
     await expect(status).toHaveText(expectedFinalStatus);
-    await expect(page.locator('[data-square="e2"] .cb-piece')).toHaveCount(0);
-    await expect(page.locator('[data-square="e4"] .cb-piece')).toHaveCount(1);
-    await expect(page.locator('#analysis-results .panel-row')).toHaveCount(0);
-    await expect(page.locator('#puzzle-result')).toBeHidden();
-    await expect(rows).toHaveCount(2);
+    await bothPawns();
     await expect(guide.locator('.rs-table')).toBeVisible();
+    expect(interceptedHttpRequests.length).toBe(httpBefore);
+    expect(outboundWsMessages.length).toBe(wsBefore);
 
-    expect(interceptedHttpRequests.length).toBe(httpCountBefore1);
-    expect(outboundWsMessages.length).toBe(wsCountBefore1);
-
-    await page.locator('#analysis-run').click();
-    await expect(page.locator('#analysis-results .panel-row')).toHaveCount(3);
-    await page.locator('#puzzle-run').click();
-    await expect(page.locator('#puzzle-result')).toBeVisible();
-    expect(analysisFens).toEqual([START, FINAL, FINAL]);
-    expect(puzzleFens).toEqual([START, FINAL]);
-
-    await rows.first().focus();
-    await page.keyboard.press('Enter');
-    await expect(rows.first()).toBeFocused();
-    await expect(returnFinal).toBeVisible();
-    await expect(page.locator('[data-square="e2"] .cb-piece')).toHaveCount(1);
-    await expect(page.locator('[data-square="e4"] .cb-piece')).toHaveCount(0);
-    await expect(page.locator('#analysis-results .panel-row')).toHaveCount(0);
-    await expect(page.locator('#puzzle-result')).toBeHidden();
-
+    await start.click();
+    await rows.first().click();
     if (locale === 'en') {
+      // Another language keeps the move under review.
       await expect(status).toHaveText('Reviewing e4. Best move: e2e4.');
       await openSettings(page);
-      await page.locator('#locale-select').focus();
       await page.locator('#locale-select').selectOption('ar');
       await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
-      await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
-      await expect(returnFinal).toBeVisible();
-      await expect(returnFinal).toHaveText('العودة إلى الوضع النهائي');
       await expect(status).toHaveText('جارٍ مراجعة e4. أفضل نقلة: e2e4.');
-      await expect(page.locator('[data-square="e2"] .cb-piece')).toHaveCount(1);
-      await expect(page.locator('#locale-select')).toBeFocused();
-      await returnFinal.focus();
-      await expect(page.locator('#site-settings')).toBeHidden();
-      await expect(returnFinal).toBeFocused();
-      await page.keyboard.press('Space');
-
-      await expect(returnFinal).toBeHidden();
-      await expect(status).toBeFocused();
-      await expect(status).toHaveText('كش مات — فوز الأبيض (1-0)');
-      await expect(page.locator('[data-square="e2"] .cb-piece')).toHaveCount(0);
-      await expect(page.locator('[data-square="e4"] .cb-piece')).toHaveCount(1);
-
-      await openSettings(page);
-      await page.locator('#locale-select').focus();
+      await whitesPawnOnly();
+      await expect(rows.first()).toHaveAttribute('aria-current', 'step');
       await page.locator('#locale-select').selectOption('en');
       await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
-      await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-      await expect(status).toHaveText('Checkmate — White wins (1-0)');
-      await expect(returnFinal).toBeHidden();
-      await expect(page.locator('#locale-select')).toBeFocused();
-    } else {
-      await returnFinal.focus();
-      await expect(returnFinal).toBeFocused();
-      await page.keyboard.press('Space');
-      await expect(returnFinal).toBeHidden();
-      await expect(status).toBeFocused();
-      await expect(status).toHaveText(expectedFinalStatus);
-      await expect(page.locator('[data-square="e2"] .cb-piece')).toHaveCount(0);
-      await expect(page.locator('[data-square="e4"] .cb-piece')).toHaveCount(1);
+      await expect(status).toHaveText('Reviewing e4. Best move: e2e4.');
+      await page.keyboard.press('Escape');
     }
 
     await rows.first().focus();
     await expect(page.locator('#site-settings')).toBeHidden();
     await page.keyboard.press('Enter');
     // A real SPA route change disposes the private selection before another game mounts.
-    await audio.click();
+    await listen.click();
     await expect(page.locator('body')).toHaveAttribute('data-spoken');
     await page.locator('a[href="/"]').first().click();
     await expect(page).toHaveURL('/');
@@ -349,14 +274,14 @@ for (const locale of ['en', 'ar'] as const) {
     await expect(page.locator('#analysis-run')).toBeEnabled();
     await page.locator('#analysis-run').click();
     await expect(page.locator('#analysis-results .panel-row')).toHaveCount(3);
-    expect(analysisFens).toEqual([START, FINAL, FINAL, FINAL]);
+    expect(analysisFens).toEqual([FINAL]);
     expect(moveCommands).toEqual([]);
   });
 }
 
 /** On a phone the board stays on top; the summary's first line must sit under it, not behind it. */
 const verdictUnderBoard = (page: Page) => expect.poll(() => page.evaluate(() => {
-  const verdict = document.querySelector('.rs-coach')!.getBoundingClientRect();
+  const verdict = document.querySelector('.rg-coach')!.getBoundingClientRect();
   return verdict.top >= document.querySelector('#board')!.getBoundingClientRect().bottom - 1 && verdict.bottom <= innerHeight;
 })).toBe(true);
 
@@ -365,6 +290,27 @@ test('a phone opens the review at its first line', async ({ page }) => {
   await openReview(page, 'ar');
   await verdictUnderBoard(page);
 });
+
+for (const width of [1500, 1000, 390]) {
+  test(`the step buttons stay under the pointer at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await openReview(page, 'ar');
+    await page.locator('.rg-start').click();
+    const [first, , , next] = await page.locator('.rg-nav button').all();
+    await first!.click();
+    await page.locator('.sidebar').evaluate((panel) => { panel.scrollTop = innerWidth === 1000 ? 1e5 : 120; });
+    const tops = new Set<number>(), heights = new Set<number>();
+    for (;;) {
+      tops.add(Math.round((await next!.boundingBox())!.y));
+      heights.add(Math.round((await page.locator('.rg-coach p').boundingBox())!.height));
+      if (await next!.isDisabled()) break;
+      await next!.click();
+    }
+    // The explanation really grew and shrank on the way; the button did not follow it.
+    expect(heights.size).toBeGreaterThan(1);
+    expect([...tops]).toHaveLength(1);
+  });
+}
 
 for (const locale of ['en', 'ar'] as const) {
   test(`the guided walk explains, shows and retries the key moments in ${locale}`, async ({ page }) => {
@@ -383,10 +329,9 @@ for (const locale of ['en', 'ar'] as const) {
     const next = button('Next key moment', 'التالي، النقلة المهمة الجاية');
     await expect(next).toBeFocused();
     await expect(guide.locator('.rg-coach')).toContainText('Bishop’s Opening (C23)');
-    await expect(guide.locator('.rg-walk')).toContainText('1 / 5');
+    await expect(guide.locator('.rg-title')).toContainText('1 / 5');
     // The review steps the board itself, so the plain move list and its buttons are out of the way.
     await expect(page.locator('#game-moves')).toBeHidden();
-    await expect(guide.locator('.rg-actions').first()).toBeHidden();
     await next.click();
     await expect(guide.locator('.rg-head')).toContainText('Nf6');
     await expect(guide.locator('.rg-coach p').first()).toHaveText(ar ? 'الحصان دخل اللعب. الخصم عنده مات إجباري بعد النقلة.' : 'Brings the knight into the game. The opponent now has forced mate.');
@@ -413,7 +358,7 @@ for (const locale of ['en', 'ar'] as const) {
     await best.click();
     await expect(best).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('[data-square=g6] .review-badge [data-grade=best]')).toBeVisible();
-    await expect(guide.locator('.rg-chip')).toHaveText('+0.10');
+    await expect(guide.locator('.rg-lab')).toContainText('+0.10');
     await best.click();
     await expect(page.locator('[data-square=f6] .review-badge [data-grade=blunder]')).toBeVisible();
 
@@ -454,7 +399,7 @@ for (const locale of ['en', 'ar'] as const) {
 
     await next.click();
     await next.click();
-    await button('Summary', 'الملخص').click();
+    await button('Summary', 'الملخص').last().click();
     await expect(guide.locator('.rs-table')).toBeVisible();
     await verdictUnderBoard(page);
     await expect(page.locator('.review-badge')).toHaveCount(0);
@@ -462,6 +407,46 @@ for (const locale of ['en', 'ar'] as const) {
     expect(sent.slice(before)).toEqual([]);
   });
 }
+
+test('a short window scrolls the whole summary as one, under its title and over its start button', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 680 });
+  await openReview(page, 'ar');
+  const panel = page.locator('.sidebar');
+  const title = page.locator('.rg-title');
+  const start = page.locator('.rg-start');
+  expect(await panel.evaluate((root) => [...root.querySelectorAll('*')].filter((node) =>
+    node.scrollHeight > node.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(node).overflowY)).length)).toBe(0);
+  const place = async () => [(await title.boundingBox())!.y, (await start.boundingBox())!.y].map(Math.round);
+  const before = await place();
+  await panel.evaluate((root) => { root.scrollTop = 200; });
+  expect(await place()).toEqual(before);
+  // A number deep in the summary opens its move at the top of the walk.
+  await page.locator('.rs-count').last().click();
+  await expect(title).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.rg-coach')).toBeInViewport({ ratio: 1 });
+});
+
+test('a narrow panel keeps its title, its buttons and its moves whole', async ({ page }) => {
+  await openReview(page, 'ar');
+  await page.locator('.rg-start').click();
+  await page.locator('#game-review-moves button').last().click();
+  for (const [width, height] of [[980, 840], [760, 700], [390, 844], [320, 640]] as const) {
+    await page.setViewportSize({ width, height });
+    const cut = await page.locator('.rg-top, .rg-title, .rg-actions .button, #game-review-moves, #game-review-moves button')
+      .evaluateAll((nodes) => nodes.filter((node) => node.scrollWidth > node.clientWidth + 1).map((node) => node.className || node.id));
+    expect(cut, `${width}px`).toEqual([]);
+    expect((await page.locator('.rg-top').boundingBox())!.height, `${width}px`).toBeLessThan(48);
+    await expect(page.locator('.rg-nav')).toBeInViewport({ ratio: 1 });
+  }
+});
+
+test('a clock that ran out to zero is shown as zero at its move', async ({ page }) => {
+  await openReview(page, 'en');
+  await page.locator('.rg-start').click();
+  await page.locator('#game-review-moves button').nth(7).click();
+  await expect(page.locator('#clock-black .clock-time')).toHaveText('0:00');
+  await expect(page.locator('#clock-white .clock-time')).toHaveText('4:54');
+});
 
 test('every move is marked, a great one celebrates, and the open list is the site’s own', async ({ page }) => {
   await openReview(page, 'en');

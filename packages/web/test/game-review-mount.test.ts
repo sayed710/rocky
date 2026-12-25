@@ -301,17 +301,19 @@ for (const outcome of ['pending', 'rate-limited', 'unavailable', 'settled-while-
 
 for (const tool of POSITION_TOOLS) {
   test(`${tool.name} targets the displayed review FEN and clears completed results on selection`, async () => {
-    const g = setup({ fen: AFTER_E4_FEN });
+    const final = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2';
+    const g = setup({ fen: final });
     try {
       await loadSelectableReview(g);
       const finalBoard = g.elements.get('board')!.innerHTML;
       g.elements.get('game-review-moves')!.children[0]!.click();
       assert.notEqual(g.elements.get('board')!.innerHTML, finalBoard);
-      assert.equal(g.mounted.controller.fen, AFTER_E4_FEN, 'live controller keeps the final position');
+      assert.equal(g.mounted.controller.fen, final, 'live controller keeps the final position');
       g.elements.get(tool.button)!.click();
       await waitUntil(() => g[tool.pending].length === 1);
-      assert.equal(JSON.parse(g[tool.pending][0]!.request.body!).fen, FEN);
-      g[tool.pending][0]!.resolve(json(200, tool.response(FEN)));
+      const { fen } = JSON.parse(g[tool.pending][0]!.request.body!);
+      assert.equal(fen.split(' ')[0], AFTER_E4_FEN.split(' ')[0], 'the position after the selected move');
+      g[tool.pending][0]!.resolve(json(200, tool.response(fen)));
       await waitUntil(() => g.elements.get(tool.result)!.childElementCount > 0);
       g.elements.get('game-review-moves')!.children[1]!.click();
       assert.equal(g.elements.get(tool.result)!.childElementCount, 0);
@@ -1711,7 +1713,12 @@ test('one press reviews both players, and a finished review stops asking', async
     assert.equal(new URL(g.pendingReviews[0]!.request.url).searchParams.get('scope'), 'both');
     assert.equal(run.hidden, true, 'the progress stands in for the button');
 
-    g.pendingReviews[0]!.resolve(json(200, COMPLETED_REVIEW_WITH_MOVE));
+    // Both players' moves are counted, so a share is shown instead of a number the move list seems to contradict.
+    g.pendingReviews[0]!.resolve(json(202, { next: 'second', analyzed: 16, total: 29 }));
+    await waitUntil(() => g.pendingReviews.length === 2);
+    assert.equal(g.elements.get('game-review-note')!.textContent, 'Reviewing the game… \u206655%\u2069');
+
+    g.pendingReviews[1]!.resolve(json(200, COMPLETED_REVIEW_WITH_MOVE));
     await waitUntil(() => g.elements.get('game-review-moves')!.childElementCount === 1);
     await settle();
     assert.equal(run.hidden, true);
@@ -1780,7 +1787,7 @@ test('a complete review displays standard navigation note', async () => {
     await waitUntil(() => mountedGame.elements.get('game-review-moves')!.childElementCount === 1);
 
     const note = mountedGame.elements.get('game-review-note')!;
-    assert.equal(note.textContent, 'Select a move to see the position before it was played.');
+    assert.equal(note.textContent, 'Select a move to see its position.');
   } finally {
     dispose(mountedGame);
   }
@@ -1798,7 +1805,7 @@ test('a partial review truthfully displays bounded analysis notice with move cou
     const note = mountedGame.elements.get('game-review-note')!;
     assert.equal(
       note.textContent,
-      'Partial review: first 40 of 55 player moves analyzed due to move limit. Select a move to see the position before it was played.',
+      'Partial review: first 40 of 55 player moves analyzed due to move limit. Select a move to see its position.',
     );
     const summary = mountedGame.elements.get('game-review-summary')!;
     assert.equal(summary.hidden, false);
@@ -1834,7 +1841,7 @@ test('a review cut short by a stored pre-#127 atomic move says so instead of bla
     const note = mountedGame.elements.get('game-review-note')!.textContent;
     assert.equal(
       note,
-      'Partial review: 1 of 2 player moves analyzed. Your final move was recorded under earlier Atomic rules that no longer allow it, so it cannot be analyzed. Select a move to see the position before it was played.',
+      'Partial review: 1 of 2 player moves analyzed. Your final move was recorded under earlier Atomic rules that no longer allow it, so it cannot be analyzed. Select a move to see its position.',
     );
     assert.doesNotMatch(note, /move limit/);
   } finally {

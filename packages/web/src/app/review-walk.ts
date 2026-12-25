@@ -28,6 +28,9 @@ export function whiteEvaluation(move:GameReviewMove,played:boolean):{score:numbe
     {score:Math.tanh(mine/400),text:(mine>0?'+':'')+(mine/100).toFixed(2)};
 }
 
+/** `3.2s`, or `1:05` from a minute on. */
+export const thinkingTime=(ms:number)=>ms<60_000?(ms/1000).toFixed(1)+'s':Math.floor(ms/60_000)+':'+String(Math.floor(ms/1000)%60).padStart(2,'0');
+
 const standing=(win:number)=>win>=.8?4:win>=.6?3:win>.4?2:win>.2?1:0;
 const standings=[['losing','خسران'],['worse','أضعف'],['equal','متعادل'],['better','أحسن'],['winning','كسبان']] as const;
 

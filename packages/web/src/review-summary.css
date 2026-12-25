@@ -1,6 +1,5 @@
 /* Finished-game summary: one table to compare both sides. Numbers sit in the outer columns, names between. */
 .rs{display:grid;gap:12px;min-width:0;font-size:.875rem;font-variant-numeric:tabular-nums}
-.rs-coach{margin:0;font-size:1rem;font-weight:600;line-height:1.5;overflow-wrap:anywhere}
 .rs-table{width:100%;table-layout:fixed;border-collapse:collapse}
 .rs-table :is(th,td){padding:5px 0;font-weight:400;text-align:center;vertical-align:middle;overflow-wrap:anywhere}
 .rs-outer{width:26%}
@@ -43,3 +42,5 @@
 .rs summary:focus-visible{outline:3px solid var(--sel);border-radius:6px}
 .rs details p{margin:4px 0 8px;color:var(--muted);line-height:1.6}
 @media(pointer:coarse){.rs summary{padding-block:12px}}
+.rs-count{min-width:44px;min-height:30px;padding:2px 8px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;cursor:pointer}
+.rs-count:hover{background:var(--panel-strong)}

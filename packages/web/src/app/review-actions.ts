@@ -1,8 +1,10 @@
 import type { GameReviewMove } from '../api/models.js';
 import { el } from './dom.js';
+import type { Evaluation } from './eval-bar.js';
+import { reviewPreferences } from './review-preferences.js';
 import { GRADE_COLORS } from '../ui/grade-mark.js';
 import { lineMotif, lineSteps, motifSentence } from './review-tactics.js';
-import { whiteEvaluation, whiteToMove } from './review-walk.js';
+import { reviewErrors, whiteEvaluation, whiteToMove } from './review-walk.js';
 
 /** A move drawn on the borrowed board. An empty grade draws no badge. */
 export interface ShownMove {
@@ -10,7 +12,7 @@ export interface ShownMove {
   readonly grade: string;
   readonly color: string;
   readonly castle: boolean;
-  readonly score: number;
+  readonly evaluation: Evaluation;
 }
 
 /** The finished game's board, lent to a review action. Nothing here reaches the real game. */
@@ -19,7 +21,7 @@ export interface ReviewStage {
   /** Take moves for the side to move, or stop taking them. */
   listen(play: ((uci: string) => void) | null): void;
   /** Point at one square, or draw an arrow for a whole move. */
-  hint(target: string, score: number): void;
+  hint(target: string): void;
   release(): void;
 }
 
@@ -35,7 +37,6 @@ const san = (text: string): string => '\u2066' + text + '\u2069';
 export function reviewActions(root: HTMLElement, ar: boolean, stage: ReviewStage, hooks: {
   /** An action is about to take the board. */ readonly enter: () => void;
   /** Show the reviewed move again. */ readonly back: () => void;
-  /** The player found the answer. */ readonly solve: () => void;
   /** Focus was inside controls that just went away. */ readonly refocus: () => void;
 }) {
   const doc = root.ownerDocument;
@@ -46,9 +47,9 @@ export function reviewActions(root: HTMLElement, ar: boolean, stage: ReviewStage
     return node;
   };
   let move: GameReviewMove | undefined;
-  let quizzing = false;
   let asking = false;
   let mode: Mode | null = null;
+  let timer: ReturnType<typeof setInterval> | undefined;
 
   const openers = {
     explain: button(t('Explain', 'اشرح'), () => explain()),
@@ -69,9 +70,10 @@ export function reviewActions(root: HTMLElement, ar: boolean, stage: ReviewStage
     const { bestMove, bestLine: line } = m.assessment;
     return bestMove ? lineSteps(m.fenBefore, line[0] === bestMove ? line : [bestMove]) : [];
   };
-  const score = (m: GameReviewMove): number => whiteEvaluation(m, false).score;
+  /** With best play the position keeps the value it had before the move. */
+  const expected = (m: GameReviewMove): Evaluation => whiteEvaluation(m, false);
   const starred = (m: GameReviewMove, uci: string, text: string): ShownMove =>
-    ({ uci, grade: 'best', color: GRADE_COLORS['best']!, castle: text.startsWith('O-O'), score: score(m) });
+    ({ uci, grade: 'best', color: GRADE_COLORS['best']!, castle: text.startsWith('O-O'), evaluation: expected(m) });
 
   const escape = (event: KeyboardEvent): void => {
     if (event.key !== 'Escape' || event.defaultPrevented || doc.querySelector(':popover-open,dialog[open]')) return;
@@ -99,6 +101,7 @@ export function reviewActions(root: HTMLElement, ar: boolean, stage: ReviewStage
     const lostFocus = panel.contains(doc.activeElement);
     mode = null;
     asking = false;
+    clearInterval(timer);
     panel.hidden = true;
     root.classList.remove('rg-busy');
     openers.best.setAttribute('aria-pressed', 'false');
@@ -121,11 +124,17 @@ export function reviewActions(root: HTMLElement, ar: boolean, stage: ReviewStage
     const steps = bestLine(m);
     const motif = lineMotif(m.fenBefore, steps.map((step) => step.uci));
     const sentence = motif && motifSentence(motif, ar);
-    const names = steps.map((step) => el(doc, 'span', {}, step.san));
-    const previous = button(t('Previous', 'السابقة'), () => go(at - 1), t('Previous step', 'الخطوة السابقة'));
-    const next = button(t('Next', 'التالية'), () => go(at + 1), t('Next step', 'الخطوة التالية'));
+    // The line plays by itself; taking a step takes over.
+    const step = (to: number): void => { clearInterval(timer); go(to); };
+    const names = steps.map(({ san: text }, i) => {
+      const name = el(doc, 'button', { type: 'button' }, text);
+      name.addEventListener('click', () => step(i));
+      return name;
+    });
+    const previous = button('‹', () => step(at - 1), t('Previous step', 'الخطوة السابقة'));
+    const next = button('›', () => step(at + 1), t('Next step', 'الخطوة التالية'));
     const done = button(t('Done', 'تمام'), leave);
-    next.classList.add('primary');
+    done.classList.add('primary');
     body.append(el(doc, 'div', { class: 'rg-line', dir: 'ltr' }, ...names));
     if (sentence) body.append(el(doc, 'p', {}, sentence));
     controls.append(previous, next, done);
@@ -134,9 +143,10 @@ export function reviewActions(root: HTMLElement, ar: boolean, stage: ReviewStage
       const step = steps[index];
       if (!step) return;
       at = index;
+      if (at === steps.length - 1) clearInterval(timer);
       stage.show(step.fen, at === 0 ? starred(m, step.uci, step.san) : {
         uci: step.uci, grade: '', color: step.byMover ? GRADE_COLORS['best']! : REPLY,
-        castle: step.san.startsWith('O-O'), score: score(m),
+        castle: step.san.startsWith('O-O'), evaluation: expected(m),
       });
       names.forEach((name, i) => {
         if (i === at) name.setAttribute('aria-current', 'step');
@@ -150,8 +160,9 @@ export function reviewActions(root: HTMLElement, ar: boolean, stage: ReviewStage
       if (previous.disabled && focused === previous) next.focus({ preventScroll: true });
     };
     go(0);
+    if (steps.length > 1) timer = setInterval(() => go(at + 1), reviewPreferences(doc).delay * 1000);
     panel.scrollIntoView?.({ block: 'nearest' });
-    (next.disabled ? done : next).focus({ preventScroll: true });
+    done.focus({ preventScroll: true });
   }
 
   function best(): void {
@@ -171,7 +182,7 @@ export function reviewActions(root: HTMLElement, ar: boolean, stage: ReviewStage
     let hints = 0;
     const from = answer.uci.slice(0, 2);
     const point = (): void => {
-      if (hints) stage.hint(hints === 1 ? from : answer.uci, score(m));
+      if (hints) stage.hint(hints === 1 ? from : answer.uci);
     };
     const hint = button(t('Hint', 'تلميح'), () => {
       hints++;
@@ -183,8 +194,6 @@ export function reviewActions(root: HTMLElement, ar: boolean, stage: ReviewStage
       exit.focus({ preventScroll: true });
       hint.hidden = true;
     });
-    // An open quiz asks the same question, so it gives no hints either.
-    hint.hidden = quizzing;
     const exit = button(t('Leave', 'خروج'), leave);
     controls.append(hint, exit);
     const play = (uci: string): void => {
@@ -196,7 +205,6 @@ export function reviewActions(root: HTMLElement, ar: boolean, stage: ReviewStage
         return;
       }
       asking = false;
-      hooks.solve();
       stage.show(tried.fen, starred(m, uci, tried.san));
       stage.listen(null);
       hint.hidden = true;
@@ -209,7 +217,7 @@ export function reviewActions(root: HTMLElement, ar: boolean, stage: ReviewStage
     say(whiteToMove(m) ? t('Find a better move for White on the board.', 'دوّر على نقلة أحسن للأبيض على الرقعة.') :
       t('Find a better move for Black on the board.', 'دوّر على نقلة أحسن للأسود على الرقعة.'));
     panel.scrollIntoView?.({ block: 'nearest' });
-    (hint.hidden ? exit : hint).focus({ preventScroll: true });
+    hint.focus({ preventScroll: true });
   }
 
   return {
@@ -217,12 +225,13 @@ export function reviewActions(root: HTMLElement, ar: boolean, stage: ReviewStage
     get busy() { return mode !== null; },
     /** Retry withholds the answer everywhere until it is found. */
     get asking() { return asking; },
-    /** Offer the actions for a move, or for none. While a quiz is open only Retry stays. */
-    offer(next: GameReviewMove | undefined, quiz: boolean): void {
-      move = next && next.assessment.bestMove !== next.move && bestLine(next).length ? next : undefined;
-      quizzing = quiz;
-      row.hidden = !move;
-      openers.explain.hidden = openers.best.hidden = quiz;
+    /** Offer what makes sense for a move, or for none: a good move is explained, never replaced. */
+    offer(next: GameReviewMove | undefined, variant: string): void {
+      move = next && variant === 'standard' && bestLine(next).length ? next : undefined;
+      const better = move !== undefined && move.assessment.bestMove !== move.move;
+      openers.explain.hidden = !move;
+      openers.best.hidden = !better;
+      openers.retry.hidden = !better || !reviewErrors.has(move!.classification);
     },
   };
 }

@@ -159,9 +159,11 @@ test('ownership: re-asserting the same owner keeps the selection and premove', (
   const bi = make(START_BLACK, 'white', false);
   bi.tap('e2');
   bi.tap('e4');
-  bi.tap('g1');
   bi.setPlayerColor('white');
   assert.equal(bi.hasPremove, true);
+  bi.tap('g1');
+  assert.equal(bi.hasPremove, false, 'choosing another piece takes the premove back');
+  bi.setPlayerColor('white');
   assert.equal(bi.highlights().selected, 'g1');
 });
 

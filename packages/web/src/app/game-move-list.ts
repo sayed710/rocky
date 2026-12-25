@@ -1,7 +1,6 @@
 /**
- * The game's moves in SAN, exactly as the server's ledger records them. Read-only while the game is
- * live. Once it is over and every position is known, the moves and the buttons under them step
- * through it.
+ * The game's moves in SAN, exactly as the server's ledger records them. While every position is
+ * known, the moves and the buttons under them step through the game, live or finished.
  */
 import type { MoveView } from '../net/ws-protocol.js';
 

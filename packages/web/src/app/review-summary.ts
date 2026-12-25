@@ -187,14 +187,13 @@ function columnsOf(review: GameReviewResponse): Column[] {
 }
 
 export function reviewSummary(doc: Document, review: GameReviewResponse, ar: boolean, label: (value: string) => string,
-  names: { readonly white?: string; readonly black?: string } = {}): HTMLElement {
+  names: { readonly white?: string; readonly black?: string } = {}, jump?: (index: number) => void): HTMLElement {
   const t = (en: string, arabic: string) => (ar ? arabic : en);
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', cls = '') => {
     const node = doc.createElement(tag); node.className = cls; node.textContent = text; return node;
   };
   const root = el('section', '', 'rs');
   root.setAttribute('aria-label', t('Game summary', 'ملخص المباراة'));
-  root.append(el('p', coachSummary(review, ar), 'rs-coach'));
   const columns = columnsOf(review);
   if (!columns.length) return root;
 
@@ -266,9 +265,17 @@ export function reviewSummary(doc: Document, review: GameReviewResponse, ar: boo
     const quietRows: HTMLElement[] = [];
     for (const { id, quiet } of CLASSES) {
       const grade = gameReviewAnnotation(id);
-      const row = dataRow(id, [gradeMark(doc, id), el('span', label(grade.label))], ({ counts }) => {
+      const row = dataRow(id, [gradeMark(doc, id), el('span', label(grade.label))], ({ side, counts }) => {
         const count = (counts[id] ?? 0) + (id === 'miss' ? counts.missed_win ?? 0 : 0);
-        return el('td', String(count), count ? '' : 'rs-zero');
+        const first = review.moves.findIndex((move) => moverOf(move) === side
+          && (move.classification === id || (id === 'miss' && move.classification === 'missed_win')));
+        if (!jump || !count || first < 0) return el('td', String(count), count ? '' : 'rs-zero');
+        const cell = el('td'), go = el('button', String(count), 'rs-count');
+        go.type = 'button';
+        go.title = t('Show the first one', 'اعرض أول واحدة');
+        go.onclick = () => jump(first);
+        cell.append(go);
+        return cell;
       });
       if (quiet) quietRows.push(row);
       body.append(row);

@@ -60,7 +60,7 @@ body{font-family:Manrope,MorphyArabic,sans-serif}
 .practice-board{position:relative}
 /* A touch cell must fit one eighth of the board even below 352px. */
 #training-panel .practice-board .practice-cell{min-height:0}
-.board-marks{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:.86;stroke:#fff9;stroke-width:1.5;z-index:2}
+.board-marks{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:.8;z-index:5}
 .mark-tools{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem}
 .mark-tools:empty{display:none}
 .mark-tools small{flex-basis:100%}
@@ -357,19 +357,13 @@ select :is(option,optgroup){background-color:var(--bg);color:var(--fg)}
 #analysis-results .panel-row{background:var(--bg);padding:10px;border-radius:8px}
 #analysis-results .analysis-eval{font-weight:800;color:var(--brand)}
 #analysis-results .analysis-moves{white-space:normal;overflow-wrap:anywhere;line-height:1.7}
-#game-review:has(#review-guide:not([hidden])){display:flex;flex-direction:column;gap:8px}
-#game-review:has(#review-guide:not([hidden])) :is(#game-review-run,#game-review-note){order:5}
 #game-review #review-total{margin:0}
-#review-guide .rg-graph{height:96px;box-shadow:0 0 0 1px var(--line)}
 .rg-white{fill:#f4ecdc}
 .rg-level{stroke:#8f8b80;opacity:.6}
 .rg-dot{stroke-width:9px}
 .rg-marker{stroke-width:2px;opacity:.85}
 .rg-halo{stroke-width:15px}
 .rg-here{stroke-width:11px}
-#review-guide .rg-coach{border-color:var(--brand);background:var(--bg);padding:12px;line-height:1.5}
-#review-guide .rg-nav .button{border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:8px}
-#review-guide .rg-nav .button:disabled{opacity:.5}
 #game-review-summary .game-review-stat{background:var(--bg);padding:9px 12px}
 .player-card{display:grid;grid-template-columns:minmax(80px,160px) minmax(0,1fr);gap:24px;align-items:start;padding:20px;background:var(--panel);border-radius:16px;margin-block:16px}
 .card-photo{border-radius:14px;aspect-ratio:1;display:grid;place-items:center;background:var(--panel-strong);font-size:3rem;overflow:hidden}
@@ -384,32 +378,24 @@ select :is(option,optgroup){background-color:var(--bg);color:var(--fg)}
 .player-card textarea{min-height:8rem;resize:vertical}
 @media(max-width:560px){.player-card{grid-template-columns:1fr;gap:12px}.card-photo{width:112px}}
 #game-review-moves .game-review-move{border-radius:8px}
-#board .review-square::before{content:'';position:absolute;inset:0;pointer-events:none;background:var(--verdict);opacity:.55}
-/* The meter stands beside the board, never over the h-file, so the board cannot clip; its corner squares round themselves instead. */
-#board:has(.review-edge){overflow:visible}
-#board:has(.review-edge) .cb-row:first-child .cb-sq:first-child{border-top-left-radius:6px}
-#board:has(.review-edge) .cb-row:first-child .cb-sq:last-child{border-top-right-radius:6px}
-#board:has(.review-edge) .cb-row:nth-child(8) .cb-sq:first-child{border-bottom-left-radius:6px}
-#board:has(.review-edge) .cb-row:nth-child(8) .cb-sq:last-child{border-bottom-right-radius:6px}
-#board:has(.review-edge) .cb-sq::before{border-radius:inherit}
-#board .review-edge{position:absolute;inset:0 -11px 0 auto;width:8px;border-radius:2px;pointer-events:none;background:linear-gradient(to top,#fff var(--share),#222 var(--share));box-shadow:0 0 2px #0006}
-#board .review-square .cb-piece{z-index:4}
+.cb-board .review-square::before{content:'';position:absolute;inset:0;pointer-events:none;background:var(--verdict);opacity:.55}
+.cb-board .review-square .cb-piece{z-index:4}
 /* The badge sits on the square's top corner, clear of the piece; on the board's edge it tucks back in. */
-#board .review-badge{
+.cb-board .review-badge{
   --pop:-125%,125%;
   position:absolute;right:-20%;top:-20%;width:40%;aspect-ratio:1;pointer-events:none;z-index:6;
   filter:drop-shadow(0 1px 1.5px #0007)
 }
-#board .cb-sq:last-child .review-badge{--pop:-75%,125%;right:0}
-#board .cb-row:first-child .review-badge{--pop:-125%,75%;top:0}
-#board .cb-row:first-child .cb-sq:last-child .review-badge{--pop:-75%,75%}
+.cb-board .cb-sq:last-child .review-badge{--pop:-75%,125%;right:0}
+.cb-board .cb-row:first-child .review-badge{--pop:-125%,75%;top:0}
+.cb-board .cb-row:first-child .cb-sq:last-child .review-badge{--pop:-75%,75%}
 .grade-mark{display:block;flex:none;width:24px;height:24px}
 .grade-mark g{filter:drop-shadow(0 .8px 0 #0004)}
 .review-badge .grade-mark{width:100%;height:100%}
 .rs-classes .grade-mark{display:inline-block}
 @media(prefers-reduced-motion:no-preference){
   .review-celebrate .review-badge{animation:review-celebrate 1.45s cubic-bezier(.3,0,.2,1) backwards}
-  #board .review-celebrate::before{animation:review-flash 1.45s ease-out}
+  .cb-board .review-celebrate::before{animation:review-flash 1.45s ease-out}
   @keyframes review-celebrate{
     from{transform:translate(var(--pop)) scale(.8);opacity:0}
     17%{transform:translate(var(--pop)) scale(2.05);opacity:1}
@@ -417,41 +403,12 @@ select :is(option,optgroup){background-color:var(--bg);color:var(--fg)}
   }
   @keyframes review-flash{from{opacity:.55}20%,70%{opacity:.95}}
 }
-#game-review .rg-tools:not([hidden]){display:flex;gap:8px}
-.rg-tools button:first-child{flex:1}
-.rg-head{display:flex;align-items:center;gap:8px}
-.rg-head>strong:not(.rg-chip){flex:1;min-width:0}
-.rg-badge .grade-mark{width:32px;height:32px}
-.rg-chip{flex:none;padding:2px 8px;border-radius:6px;border:1px solid var(--line);background:var(--panel-strong)}
-#review-guide .rg-coach p,.rg-lab p{margin:0;line-height:1.5}
-.rg-coach>div{display:grid;gap:8px}
-.rg-actions:not([hidden]){display:flex;flex-wrap:wrap;gap:8px}
-.rg-actions .button{flex:1 1 auto;min-height:40px}
-.rg-actions .button[aria-pressed=true]{background:var(--fg);color:var(--bg)}
-.rg-walk:not([hidden]){display:flex;align-items:center;gap:12px}
-/* The comparison is long; its one next step stays in reach. */
-.rg-start{position:sticky;bottom:8px;z-index:3;min-height:54px;font-size:1.12rem;border-radius:10px;box-shadow:inset 0 -3px 0 #0003,0 4px 14px #0004}
-.rg-walk .button{flex:1;min-height:44px}
-.rg-lab:not([hidden]){display:grid;gap:10px;padding:12px;border-radius:8px;border:1px solid var(--line);background:var(--bg)}
-.rg-lab-body{display:grid;gap:8px}
-.rg-lab-body:empty{display:none}
-.rg-lab [role=status]{font-weight:600}
-.rg-line{display:flex;flex-wrap:wrap;gap:4px;font-variant-numeric:tabular-nums}
-.rg-line span{padding:3px 8px;border-radius:6px}
-.rg-line [aria-current]{background:var(--fg);color:var(--bg);font-weight:700}
-/* Explain and Retry own the board: only the verdict line and their own controls stay beside it. */
-#review-guide.rg-busy>:is(.rg-actions,.mentor-tip,.rg-walk,.rg-nav,.rg-tools),
-#review-guide.rg-busy .rg-coach>:not(div),#review-guide.rg-busy .rg-coach p{display:none}
-@media(max-width:719px) and (orientation:portrait){
-  /* The board stays in view while the review scrolls. */
-  #game-main:has(#review-guide:not([hidden])) #board{position:sticky;top:0;z-index:7}
-  #review-guide,.rs-coach,.rg-lab{scroll-margin-top:calc(100vw + 4px)}
-  #review-guide.rg-busy .rg-graph{display:none}
-}
-#game-review:has(.rg-playing) #game-review-moves{max-height:clamp(155px,28vh,320px)}
-#game-review-moves .game-review-move{display:flex;justify-content:flex-start;gap:8px;align-items:center}
-#game-review-moves .game-review-move strong{color:color-mix(in srgb,var(--verdict,var(--fg)) 62%,var(--fg));font-weight:600;margin-inline-start:auto;white-space:normal;overflow-wrap:anywhere}
-#game-review-moves .game-review-move[aria-current]{box-shadow:inset 0 0 0 2px var(--verdict)}
+/* A score sheet: White's move, then Black's reply, on one line that reads left to right in every language. */
+#game-review-moves{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:2px 6px;direction:ltr}
+#game-review-moves .game-review-move{display:flex;justify-content:flex-start;gap:8px;align-items:center;margin:0;padding:6px 9px;border:0;background:none;font-weight:600;font-variant-numeric:tabular-nums}
+#game-review-moves .game-review-move[data-number]::before{content:attr(data-number);min-width:1.9rem;color:var(--muted);font-weight:400}
+#game-review-moves .game-review-move:hover{background:var(--panel-strong)}
+#game-review-moves .game-review-move[aria-current]{background:var(--panel-strong);box-shadow:inset 0 0 0 2px var(--verdict)}
 .home-seeks #seek-list{max-height:25rem;overflow:auto}
 .home-exercise:focus-visible{outline:3px solid var(--brand);outline-offset:3px}
 #analysis-results .row-main{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:baseline}
@@ -597,15 +554,6 @@ select :is(option,optgroup){background-color:var(--bg);color:var(--fg)}
 }
 :is(.settings-square,.practice-cell,.home-square):nth-child(7n+2){background-position:25% 45%}
 .cb-row:nth-child(even) .cb-sq:nth-child(odd){background-position:40% 60%}
-#mentor-settings summary{font-weight:700;padding:10px 6px;cursor:pointer}
-#mentor-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px}
-#mentor-options button{display:grid;justify-items:center;align-content:center;gap:5px;cursor:pointer;border:2px solid transparent;border-radius:14px;background:var(--panel-strong);font:inherit;color:var(--fg);padding:10px}
-#mentor-options button[aria-pressed=true]{border-color:var(--brand)}
-#mentor-options img{width:74px}
-.mentor-tip:not([hidden]){display:flex;gap:10px;align-items:center;line-height:1.5;font-size:.91rem}
-.mentor-tip img{width:58px}
-.mentor-tip strong,.mentor-tip span{display:block}
-.mentor-tip button{margin:5px 4px;padding:4px 10px}
 #account-vacation summary{padding:10px 6px}
 summary::marker{color:var(--brand)}
 summary{padding-inline-start:6px}

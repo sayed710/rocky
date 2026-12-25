@@ -1,6 +1,5 @@
 import { mountSeasons } from './seasons.js';
 import { mountPlayerTools } from './player-tools.js';
-import { mentorSettings } from './mentor.js';
 import { boardStudio } from './board-studio.js';
 import { mountTraining } from './training.js';
 /**
@@ -62,7 +61,8 @@ import type { AuthErrorInfo, AuthSession } from './auth-controller.js';
 import { mountPasswordRecovery } from './password-recovery-mount.js';
 import { mountEmailVerification } from './email-verification-mount.js';
 import type { WebAuthnAdapter } from '../ports/webauthn.js';
-import { parseRoute } from './router.js';
+import { analysisPath, parseRoute } from './router.js';
+import { mountAnalysisPage } from './analysis-page.js';
 import { mountPublicDocument, type MountedPublicDocument } from './public-document.js';
 import { readBuildSourceMetadata } from './source-metadata.js';
 import { applyRouteSurface } from './route-surface.js';
@@ -256,7 +256,6 @@ export function bootstrap(
   const offBoard = boardPreference('board', 'walnut');
   const offPieces = boardPreference('pieces', 'carved');
   const offStudio = boardStudio(doc);
-  const offMentor = mentorSettings(doc,()=>app.i18n.locale==='ar');
   const themeButtonEl = doc.getElementById('settings-theme') ?? doc.getElementById('theme-toggle');
   const theme = new ThemeToggle({
     callbacks: {
@@ -412,7 +411,6 @@ export function bootstrap(
       content?.removeEventListener('focusin',dismissSettings);
       settingsPanel?.removeEventListener('toggle',refreshBalance);
       offStudio();
-      offMentor();
       offBoard();
       offPieces();
       themeButtonEl?.removeEventListener('click', changeTheme);
@@ -590,11 +588,22 @@ export function bootstrap(
     });
   }
 
+  // --- Free analysis board ---
+  const analysisPageEl = doc.getElementById('analysis-page');
+  if (analysisPageEl && route.name === 'analysis') {
+    const analysis = mountAnalysisPage({
+      doc, root: analysisPageEl, client: app.api, i18n: app.i18n, restored: restorePromise,
+      session: () => auth.currentSession,
+    });
+    gameSessionHandler = analysis.onSessionChange;
+    return createBootstrapped(app, auth, theme, shellLocalization, { analysis });
+  }
+
   // --- Game view ---
   const boardEl = doc.getElementById('board');
   if (boardEl && gameId) {
     const mountedGame = mountGame({
-      rehearse: training.review,
+      analyse: (id, ply, flipped) => doc.defaultView?.location.assign(analysisPath({ game: id, ply, flipped })),
       doc,
       boardEl,
       gameId,

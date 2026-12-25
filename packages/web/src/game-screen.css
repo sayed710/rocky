@@ -126,12 +126,8 @@
 #game-review-note{margin:0}
 #game-review-note:not(:empty){margin-block-start:8px}
 #game-review-progress{width:100%;height:10px;margin-block-start:8px;accent-color:var(--brand)}
-/* An open review leads the panel, and lists the same moves with their verdicts. */
-#game-main:has(#review-guide:not([hidden])) :is(#game-moves,#game-metadata,.game-connection){display:none}
-#game-main:has(#review-guide:not([hidden])) #status{font-size:1rem}
-#game-main #review-guide:not([hidden]){margin:0}
-#review-guide .rg-start{box-shadow:0 0 0 10px var(--surface)}
-#game-review-moves .game-review-move{border-color:var(--line)}
+/* Left on, the browser scrolls the panel to follow the changing text and takes the buttons with it. */
+#game-main .sidebar{overflow-anchor:none}
 
 /* --- Engine and the rest --- */
 #analysis-note{margin:10px 0 0}
@@ -146,6 +142,7 @@ body.route-game .topbar{padding-block:8px}
 body.route-game .nav-search{display:none}
 body:has(#focus-game[aria-pressed=true]) .topbar{display:none}
 #focus-game[aria-pressed=true]{background:var(--fg);color:var(--bg)}
+#game-main .board-tools #sound-toggle{flex:none;min-width:52px}
 @media(max-width:719px){
   body.route-game .topbar :is(#auth-status,#auth-logout){display:none}
   body.route-game .topbar .brand{margin-inline-end:auto}

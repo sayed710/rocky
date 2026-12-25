@@ -1275,6 +1275,9 @@ export interface GameReviewMove {
   /** Mover's expected points, 0-1, in the position before the move and after it. */
   readonly winBefore?: number;
   readonly winAfter?: number;
+  /** Thinking time, and what the mover's clock showed after the move. */
+  readonly moveTimeMs?: number;
+  readonly clockMs?: number;
 }
 
 /** One side of a reviewed game. `null` means there was too little to measure honestly. */

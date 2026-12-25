@@ -34,6 +34,15 @@ test.describe('Game actions flow', () => {
       await page1.addInitScript(({ handle, uid }) => { localStorage.setItem('gambit-session', JSON.stringify({ handle, userId: uid })); }, { handle: handle1, uid: auth1.user.id });
       await page2.addInitScript(({ handle, uid }) => { localStorage.setItem('gambit-session', JSON.stringify({ handle, userId: uid })); }, { handle: handle2, uid: auth2.user.id });
 
+      // Each recording a page starts counts as one heard sound.
+      for (const page of [page1, page2]) await page.addInitScript(() => {
+        const start = AudioBufferSourceNode.prototype.start;
+        AudioBufferSourceNode.prototype.start = function (...args) {
+          document.documentElement.dataset['sounds'] = String(Number(document.documentElement.dataset['sounds'] ?? 0) + 1);
+          return start.apply(this, args);
+        };
+      });
+
       // Create game via e2e backdoor
       const gReq = await request.post('/e2e/games', {
         data: {
@@ -76,12 +85,36 @@ test.describe('Game actions flow', () => {
       await blindfold.click();
       await expect(page1.locator('#board .cb-piece:visible')).toHaveCount(0);
       await expect(page2.locator('#board .cb-piece:visible')).toHaveCount(32);
+      // The opponent has sound off; White hears the move land.
+      const quiet=page2.locator('#sound-toggle');
+      await expect(quiet).toHaveAttribute('aria-pressed','true');
+      await quiet.click();
+      await expect(quiet).toHaveAttribute('aria-pressed','false');
       await page1.locator('[data-square="e2"]').click();
       await expect.poll(()=>page1.locator('#board [data-square=e4]').evaluate(el=>getComputedStyle(el,'::after').display)).toBe('none');
       await expect(page1.locator('#board [data-mark=e2e4]')).toHaveCount(1);
+      // Black, waiting, takes one premove back and leaves one that White's move makes impossible.
+      const premoved = page2.locator('#board .cb-premove');
+      const queue = async (from: string, to: string): Promise<void> => {
+        await page2.locator(`#board [data-square=${from}]`).click();
+        await page2.locator(`#board [data-square=${to}]`).click();
+        await expect(premoved).toHaveCount(2);
+      };
+      await queue('e7', 'e5');
+      await page2.locator('#board [data-square=a4]').click();
+      await expect(premoved).toHaveCount(0);
+      await queue('d7', 'd3');
       await page1.locator('[data-square="e4"]').click();
       await expect(status2).toHaveText(/your move/i, { timeout: 10_000 });
+      await expect(premoved).toHaveCount(0);
       await expect(page1.locator('#board [data-mark]')).toHaveCount(0);
+
+      // Black looks back without leaving the game; one press on the board returns and picks up a pawn.
+      await page2.click('#move-previous');
+      await expect(page2.locator('#board [data-square=e2] .cb-piece')).toBeVisible();
+      await page2.locator('#board [data-square=e7]').click();
+      await expect(page2.locator('#board [data-square=e4] .cb-piece')).toBeVisible();
+      await expect(page2.locator('#board [data-square=e7]')).toHaveAttribute('aria-selected', 'true');
 
       // White leaves a live confirmation open while Black ends the game.
       await expect(page1.locator('#blindfold-move')).toContainText('e2e4');
@@ -90,6 +123,9 @@ test.describe('Game actions flow', () => {
       await page1.getByRole('button',{name:'Show pieces'}).click();
       await expect(page1.locator('#blindfold-move')).toBeHidden();
       await expect(page1.locator('#board [data-square=e4] .cb-piece')).toBeVisible();
+      await expect(page1.locator('html')).toHaveAttribute('data-sounds','1');
+      await expect(page2.locator('#board [data-square=e4] .cb-piece')).toBeVisible();
+      await expect(page2.locator('html')).not.toHaveAttribute('data-sounds');
       await blindfold.click();
       await page1.getByRole('button',{name:'Focus mode',exact:true}).click();
       await expect(page1.locator('#auth-status')).toBeHidden();

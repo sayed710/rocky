@@ -13,8 +13,12 @@ import {
   formatNags,
   type TreeBranchNode,
 } from './studies-helpers.js';
+import { isSavedAnalysis } from './saved-analysis.js';
 import { applyAutoDirection, applyLtrIsolation } from '../i18n/bidi.js';
 import type { I18nManager } from '../i18n/manager.js';
+
+/** A saved analysis keeps data for the analysis board where others keep their words. */
+const descriptionOf = ({ description }: StudyView): string => (isSavedAnalysis(description) ? '' : description);
 
 /**
  * Render the studies list inside `.panel-list`.
@@ -48,7 +52,7 @@ export function renderStudyList(
     link.textContent = study.name;
     main.appendChild(link);
 
-    if (study.description) {
+    if (descriptionOf(study)) {
       const desc = document.createElement('span');
       desc.className = 'count';
       applyAutoDirection(desc);
@@ -95,7 +99,7 @@ export function renderStudyDetail(
     applyAutoDirection(elements.nameEl);
   }
   if (elements.descEl) {
-    elements.descEl.textContent = study.description || i18n.t('learning.studies.noDescription');
+    elements.descEl.textContent = descriptionOf(study) || i18n.t('learning.studies.noDescription');
     applyAutoDirection(elements.descEl);
   }
   if (elements.visEl) {
