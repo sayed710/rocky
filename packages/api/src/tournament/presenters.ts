@@ -24,6 +24,7 @@ export function tournamentView(tournament: Tournament) {
     rounds: snap.config.format === 'swiss' ? snap.config.rounds : undefined,
     state: snap.state,
     participants: snap.participants,
+    withdrawn: snap.withdrawn ?? [],
     roundsGenerated: snap.rounds.length,
     tiebreakOrder: snap.config.tiebreakOrder,
   };
@@ -70,6 +71,7 @@ export function arenaTournamentView(tournament: import('@chess-platform/tourname
     durationMs: snap.config.durationMs,
     state: snap.state,
     participants: snap.participants,
+    withdrawn: snap.withdrawn ?? [],
     startedAtMs: snap.startedAtMs ?? undefined,
   };
 }

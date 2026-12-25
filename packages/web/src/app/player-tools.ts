@@ -5,15 +5,15 @@ const arFields:Record<string,string> = {
   after:'مؤشر الصفحة التالية',
   initialFen:'الوضع الابتدائي FEN',currentFen:'الوضع الحالي FEN',version:'الإصدار',turnCount:'عدد النقلات',turns:'النقلات',
   id:'المعرّف',playerId:'معرّف اللاعب',subjectId:'معرّف اللاعب المبلّغ عنه',userId:'معرّف المستخدم',name:'الاسم',title:'العنوان',description:'الوصف',
-  visibility:'الخصوصية',variant:'نوع الشطرنج',chapterId:'معرّف الفصل',chapterIds:'ترتيب معرّفات الفصول',lessonIds:'ترتيب معرّفات الدروس',
+  visibility:'الخصوصية',chapterId:'معرّف الفصل',chapterIds:'ترتيب معرّفات الفصول',lessonIds:'ترتيب معرّفات الدروس',
   stepIds:'ترتيب معرّفات الخطوات',role:'الدور',san:'النقلة بصيغة SAN',comment:'تعليق',parentId:'معرّف النقلة السابقة',nags:'رموز التقييم NAG',
   newOwnerId:'معرّف المالك الجديد',slug:'اسم الرابط بالإنجليزية',difficulty:'المستوى',kind:'نوع الخطوة',prose:'نص الشرح',hint:'تلميح',
   question:'السؤال',options:'الإجابات',correctIndex:'رقم الإجابة الصحيحة بدءًا من صفر',expectedSan:'النقلة الصحيحة SAN',startingFen:'الوضع الابتدائي FEN',
-  locked:'إغلاق النقاش',pinned:'تثبيت',body:'النص',reason:'السبب',detail:'التفاصيل',gameId:'معرّف المباراة',format:'النظام',minutes:'الدقائق',increment:'الزيادة بالثواني',
-  durationMinutes:'مدة البطولة بالدقائق',rounds:'الجولات',result:'النتيجة',threadId:'معرّف الموضوع',postId:'معرّف المنشور',nodeId:'معرّف النقلة',reqId:'معرّف الطلب',
+  locked:'إغلاق النقاش',pinned:'تثبيت',body:'النص',gameId:'معرّف المباراة',
+  result:'النتيجة',threadId:'معرّف الموضوع',postId:'معرّف المنشور',nodeId:'معرّف النقلة',reqId:'معرّف الطلب',
   action:'الإجراء',status:'الحالة',note:'ملاحظة',depth:'العمق',pairingIndex:'رقم المواجهة',roundIndex:'رقم الجولة',expectedVersion:'الإصدار الحالي',
   private:'خاص',public:'عام',unlisted:'غير مدرج',beginner:'مبتدئ',intermediate:'متوسط',advanced:'متقدم',text:'شرح',move:'نقلة',quiz:'سؤال',
-  viewer:'مشاهد',contributor:'مساهم',member:'عضو',admin:'مسؤول',true:'نعم',false:'لا',cheating:'غش',harassment:'مضايقة',spam:'رسائل مزعجة',other:'أخرى',
+  viewer:'مشاهد',contributor:'مساهم',member:'عضو',admin:'مسؤول',true:'نعم',false:'لا',
 };
 export function mountPlayerTools(doc:Document, api:GambitClient, locale:()=>string) {
   const open=doc.getElementById('player-tools');
@@ -65,24 +65,20 @@ export function mountPlayerTools(doc:Document, api:GambitClient, locale:()=>stri
         const optional=raw!.endsWith('?');
         const caption=key==='move'?t('النقلة بصيغة UCI','Move in UCI'):labels(key);
         const label=el('label',caption+(optional?t(' (اختياري)',' (optional)'):''));
-        const input=opts?el('select'):['description','body','comment','options','prose','pgn','detail','note'].includes(key)?el('textarea'):el('input');
+        const input=opts?el('select'):['description','body','comment','options','prose','pgn','note'].includes(key)?el('textarea'):el('input');
         if(input instanceof HTMLSelectElement){
           if(optional)option(input,'','—');
           opts!.split(',').forEach(v=>option(input,v,labels(v)));
         }else if(input instanceof HTMLInputElement){
-          if(['correctIndex','minutes','increment','rounds','durationMinutes','roundIndex','pairingIndex','depth','expectedVersion'].includes(key)){
+          if(['correctIndex','roundIndex','pairingIndex','depth','expectedVersion'].includes(key)){
             input.type='number';input.min='0';
           }
           if(key==='slug')input.placeholder='my-opening';
-          if(key==='variant')input.value='standard';
           if(key==='initialFen')input.value='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
           if(key==='move')input.placeholder='e2e4';
           if(key==='expectedVersion' && family==='study-partner')input.value=known.version??'';
           if(key==='id')input.value=known[family]??'';
-          if(key==='playerId' && family==='tournaments' && action.method==='DELETE')input.value=user;
           if(key==='chapterId')input.value=known.chapters??'';
-          if(key==='minutes')input.value='5';
-          if(key==='increment')input.value='0';
         }
         if(key.endsWith('Ids')||key==='options'||key==='nags')label.append(el('small',t('افصل القيم بفاصلة','Comma separated')));
         input.name=key;input.required=!optional;input.dir='auto';

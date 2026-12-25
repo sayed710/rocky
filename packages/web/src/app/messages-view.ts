@@ -6,7 +6,7 @@ import { el } from './dom.js';
 import { renderEmpty } from './render-helpers.js';
 import { shortId } from '../api/graphql.js';
 import { getOtherParticipantId, getMessageDisplayBody, truncatePreview } from './messages-helpers.js';
-import { applyAutoDirection } from '../i18n/bidi.js';
+import { applyAutoDirection, renderInterpolatedText } from '../i18n/bidi.js';
 import type { I18n } from '../i18n/manager.js';
 import type { ConversationSummary, MessageView, SocialPlayer } from '../api/models.js';
 
@@ -52,11 +52,8 @@ export function renderInbox(
       ? formatInboxTimestamp(item.lastMessage.sentAt, Date.now(), i18n.locale)
       : formatInboxTimestamp(item.conversation.lastMessageAt, Date.now(), i18n.locale);
 
-    const detailsText = previewText ? `${previewText} · ${timeStr}` : timeStr;
-    const infoSpan = el(doc, 'span', { class: 'count' }, detailsText);
-    if (previewText) {
-      applyAutoDirection(infoSpan);
-    }
+    const infoSpan = el(doc, 'span', { class: 'count' });
+    renderInterpolatedText(infoSpan, previewText ? '{preview} · {time}' : '{time}', { preview: previewText, time: timeStr });
 
     const rowChildren: (Node | string)[] = [nameLink, infoSpan];
 

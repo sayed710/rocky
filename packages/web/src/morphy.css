@@ -12,6 +12,7 @@
   --brand:#ae4021;
 }
 body{font-family:Manrope,MorphyArabic,sans-serif}
+a{color:var(--brand)}
 #training-hub{margin-top:2rem;padding-block:1rem;border-top:1px solid var(--line)}
 .practice-menu{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:.65rem}
 .practice-menu .button{display:flex;flex-direction:column;align-items:start;justify-content:center;gap:.4rem;padding:1rem;border-radius:12px;min-height:82px;text-align:start}
@@ -191,7 +192,7 @@ select :is(option,optgroup){background-color:var(--bg);color:var(--fg)}
   margin:0 0 8px;
 }
 #lobby .lobby-subtitle,.auth-context{font-size:1rem;line-height:1.65;color:var(--muted)}
-#lobby .cg-form{background:transparent;padding:0;gap:12px}
+#lobby .cg-form{background:transparent;padding:0;gap:18px}
 #lobby .cg-chip,#lobby .cg-seg{border:1px solid var(--line);border-radius:9px}
 #lobby .cg-chip:has(input:checked),#lobby .cg-seg:has(input:checked){
   border-color:var(--brand);color:var(--brand);
@@ -251,11 +252,11 @@ select :is(option,optgroup){background-color:var(--bg);color:var(--fg)}
 #account-vacation summary{cursor:pointer;font-weight:700}
 #account-vacation p{margin-block:.6rem;line-height:1.5}
 
-#league-season,#daily-host details{margin-block:1.5rem;padding:1rem;border:1px solid currentColor;border-radius:14px;overflow:auto}
-#daily-host summary{cursor:pointer;font-weight:bold}
-#daily-host form{display:flex;align-items:end;flex-wrap:wrap;gap:1rem;margin-block-start:1rem}
-#daily-host input,#daily-host select{display:block;max-width:100%;margin-block-start:.4rem;padding:.55rem;border-radius:8px}
+#league-season{margin-block:1.5rem;padding:1rem;border:1px solid var(--line);border-radius:14px;overflow:auto}
 #daily-entry,#league-season,#daily-host{overflow-wrap:anywhere}
+#daily-entry p{margin-block:.35rem;color:var(--muted)}
+.page-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;margin-block-end:16px}
+.page-head h2{margin:0}
 #daily-entry .button,#league-season .button{margin-inline-end:.45rem;margin-block:.35rem}
 #league-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 #league-table th,#league-table td{padding:.55rem .25rem;text-align:start;border-bottom:1px solid color-mix(in srgb,currentColor 18%,transparent)}
@@ -271,7 +272,7 @@ select :is(option,optgroup){background-color:var(--bg);color:var(--fg)}
 #lobby .morphy-intro{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);margin:0;padding:0 3% 22px;gap:6%}
 .morphy-players{max-height:clamp(245px,23vw,326px);object-fit:contain}
 #lobby .lobby-title{font-size:clamp(2.1rem,3.3vw,3.4rem);margin:0}
-#lobby .lobby-subtitle{margin:4px 0 16px}
+#lobby .lobby-subtitle{margin:10px 0 16px}
 #lobby #quick-play button{background:var(--panel-strong);padding:9px 0;border-color:transparent;cursor:pointer}
 #lobby #quick-play button:hover{border-color:var(--brand)}
 #lobby #quick-play small{margin:0}
@@ -295,7 +296,7 @@ select :is(option,optgroup){background-color:var(--bg);color:var(--fg)}
 .home-play span:last-child{font:1.3rem/1 sans-serif;color:var(--brand)}
 .home-exercise:first-child .home-play{background:var(--fg);color:var(--bg);border-radius:7px;padding:7px 12px}
 .home-exercise:first-child .home-play span:last-child{color:inherit}
-.home-tools h3{font-size:1rem;margin:0 0 6px;color:var(--brand)}
+.home-tools h3{font-size:1rem;margin:0 0 10px;color:var(--brand)}
 .home-tools .practice-menu{display:flex;flex-direction:column;gap:0}
 .home-tools .practice-menu .button{border:none;border-top:1px solid var(--line);border-radius:0;background:transparent;color:inherit;min-height:37px;flex-direction:row;align-items:center;justify-content:space-between;gap:5px;padding:7px 0;font-size:.85rem}
 .home-tools .practice-menu .button:hover{color:var(--brand)}
@@ -308,10 +309,10 @@ select :is(option,optgroup){background-color:var(--bg);color:var(--fg)}
 .home-seeks :is(.seek-filter-help,.seek-filter-status){width:auto}
 .home-seeks .seek-filter-help{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 .home-seeks .seek-filter:focus-within .seek-filter-help{position:static;clip-path:none;width:100%;height:auto;text-align:end}
-.home-seeks .seek-filter{margin-bottom:8px}
+.home-seeks .seek-filter{margin-bottom:12px}
 @media(min-width:860px){
   .home-seeks{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:24px;align-items:center}
-  .home-seeks h2{margin:0}
+  .home-seeks h2{margin:0 0 12px}
   .home-seeks #seek-list,.home-seeks #lobby-error{grid-column:1/-1}
   .home-seeks .seek-filter{display:flex;align-items:center;justify-content:end;gap:12px;flex-wrap:wrap}
 }
@@ -337,7 +338,7 @@ select :is(option,optgroup){background-color:var(--bg);color:var(--fg)}
 @media(max-width:800px){
   #lobby .morphy-intro{padding-inline:0;gap:4px}
   .morphy-players{max-height:162px}
-  #lobby .lobby-subtitle{font-size:.84rem;margin:0 0 12px}
+  #lobby .lobby-subtitle{font-size:.84rem;margin:8px 0 12px}
   .home-caption{align-items:start;flex-direction:column;min-height:52px}
   .home-tools .practice-menu{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
@@ -651,3 +652,9 @@ summary{padding-inline-start:6px}
 :root[data-pieces=regal] .cb-p-bq{background-image:url(/piece/regal/bQ.svg)}
 :root[data-pieces=regal] .cb-p-bk{background-image:url(/piece/regal/bK.svg)}
 :root[data-pieces=regal] .cb-p-bn{background-image:url(/piece/regal/bN.svg)}
+.rd-form > .button.primary{margin-block-start:8px}
+/* Playing the computer: every time box is one size, and Start stays in sight on a short window. */
+#lobby .pb-dialog .cg-presets{display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
+.pb-dialog .cg-chip{min-width:0;padding-inline:4px}
+.pb-dialog .cg-actions{position:sticky;inset-block-end:-16px;margin-block-end:-16px;padding-block:12px 16px;background:var(--bg)}
+@media(max-width:540px){#lobby .pb-dialog .cg-presets{grid-template-columns:repeat(4,minmax(0,1fr))}}

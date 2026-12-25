@@ -93,6 +93,7 @@ export class ArenaTournament {
 
   register(playerId: string): void {
     if (this.state === 'finished') return; // Cannot register after finished
+    this.withdrawn.delete(playerId); // Whoever left may come back, with the points they had.
     if (this.participants.has(playerId)) return;
     this.participants.add(playerId);
     this.playerStates.set(playerId, {
@@ -110,6 +111,14 @@ export class ArenaTournament {
 
   withdraw(playerId: string): void {
     if (!this.participants.has(playerId)) return;
+    if (this.state === 'registration') {
+      // Nothing played yet: forget them, as the other formats do.
+      this.participants.delete(playerId);
+      this.playerStates.delete(playerId);
+      this.playedAsWhite.delete(playerId);
+      this.playedAsBlack.delete(playerId);
+      return;
+    }
     this.withdrawn.add(playerId);
   }
 

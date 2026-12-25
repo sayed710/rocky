@@ -1,4 +1,5 @@
 import { mountSeasons } from './seasons.js';
+import { mountCreateButton } from './page-actions.js';
 import { mountPlayerTools } from './player-tools.js';
 import { boardStudio } from './board-studio.js';
 import { mountTraining } from './training.js';
@@ -305,6 +306,7 @@ export function bootstrap(
   const training = mountTraining(doc, app.api, app.i18n);
   const seasons=route.name==='tournament'||route.name==='tournaments'
     ?mountSeasons(doc,app.api,app.i18n,route.name==='tournament'?route.id:null):null;
+  const create = route.name === 'teams' || route.name === 'studies' ? mountCreateButton(doc, app.api, app.i18n, route.name) : null;
   const authStatusEl = doc.getElementById('auth-status');
   const authSectionEl = doc.getElementById('auth');
 
@@ -407,6 +409,7 @@ export function bootstrap(
       tools.dispose();
       training.dispose();
       seasons?.dispose();
+      create?.dispose();
       unsubThemeLocale();
       content?.removeEventListener('focusin',dismissSettings);
       settingsPanel?.removeEventListener('toggle',refreshBalance);
@@ -447,6 +450,7 @@ export function bootstrap(
         }
         currentAuthSession = session;
         void seasons?.session(session?.userId??null);
+        create?.session(session?.userId ?? null);
         tools.session(session?.userId);
         training.session(session);
         if (session !== null) {
@@ -550,6 +554,8 @@ export function bootstrap(
   // Restore any persisted session. Kept as a promise so downstream mounts can wait
   // for the access token asynchronously via httpOnly refresh cookie.
   const restorePromise = auth.restore();
+  // A signed-out visitor is told how to join, but only once the saved sign-in has been tried.
+  void restorePromise.then((session) => { if (session === null) void seasons?.session(null); });
 
   // --- Determine route & game params ---
   const gameId = deps?.gameId ?? (route.name === 'game' ? route.gameId : null);
@@ -843,7 +849,7 @@ export function bootstrap(
   const studiesEl = doc.getElementById('studies');
   if (studiesEl && route.name === 'studies') {
     return createBootstrapped(app, auth, theme, shellLocalization, {
-      studies: mountStudiesList({ doc, client: app.api, surface: studiesEl, i18n: app.i18n }),
+      studies: mountStudiesList({ doc, client: app.api, surface: studiesEl, i18n: app.i18n, restored: restorePromise }),
     });
   }
 
@@ -857,6 +863,7 @@ export function bootstrap(
         surface: studyEl,
         studyId: route.id,
         i18n: app.i18n,
+        restored: restorePromise,
       }),
     });
   }
@@ -871,6 +878,7 @@ export function bootstrap(
       studyId: route.id,
       chapterId: route.chapterId,
       i18n: app.i18n,
+      restored: restorePromise,
     });
     return createBootstrapped(app, auth, theme, shellLocalization, mountedChapter);
   }

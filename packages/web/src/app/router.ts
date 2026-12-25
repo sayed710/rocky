@@ -69,7 +69,7 @@ export function parseRoute(pathname: string): Route {
   if (segments.length === 0) return { name: 'lobby' };
   if (segments[0] === 'game') {
     return segments.length === 2
-      ? { name: 'game', gameId: segments[1]! }
+      ? { name: 'game', gameId: decodeSegment(segments[1]!) }
       : { name: 'not-found' };
   }
   if (segments[0] === 'profile') {

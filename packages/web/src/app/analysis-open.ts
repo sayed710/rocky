@@ -118,7 +118,7 @@ export function openSave(doc: Document, ar: boolean, client: GambitClient, sugge
     if (!name.value.trim()) { name.focus(); return; }
     save.disabled = true;
     status.textContent = t('Saving…', 'بيتحفظ…');
-    client.studies.saveAnalysis(name.value.trim(), variant, pgn, savedDescription(tags)).then(({ id }) => {
+    client.studies.create({ name: name.value.trim(), description: savedDescription(tags), visibility: 'private', variant }, pgn).then(({ id }) => {
       const link = el(doc, 'a', { href: `/studies/${id}` }, t('Open it in Studies', 'افتحه في الدراسات'));
       status.replaceChildren(t('Saved. Only you can see it. ', 'اتحفظ، ومحدش غيرك يشوفه. '), link);
       save.hidden = true;

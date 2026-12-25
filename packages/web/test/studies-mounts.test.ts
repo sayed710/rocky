@@ -7,7 +7,7 @@ import { FakeElement, createFakeDoc } from './support/localization-dom.js';
 import { json } from './support/fake-transport.js';
 import type { StudyView } from '../src/api/models.js';
 import { createI18nManager } from '../src/i18n/index.js';
-import { mountStudiesList, mountStudyChapter } from '../src/app/studies-mounts.js';
+import { mountStudiesList, mountStudyChapter, mountStudyDetail } from '../src/app/studies-mounts.js';
 import { httpErrorFrom } from '../src/net/errors.js';
 
 const defaultI18n = createI18nManager();
@@ -432,4 +432,35 @@ test('retained callbacks and double cleanup do not corrupt remounted study state
       second?.studies.dispose();
     }
   });
+});
+
+test('a study is asked for only once the saved sign-in has been tried, so a private one is found', async () => {
+  let finishRestore!: () => void;
+  const restored = new Promise<void>((resolve) => { finishRestore = resolve; });
+  const asked: string[] = [];
+  const link = { onclick: null as ((event: Event) => void) | null };
+  const doc = { getElementById: (id: string) => (id === 'study-export-link' ? link : null) } as unknown as Document;
+  const client = {
+    studies: {
+      study: async (id: string) => { asked.push(id); return STUDY; },
+      chapters: async () => ({ items: [] }),
+      collaborators: async () => ({ items: [] }),
+      exportPgnUrl: () => '',
+      exportPgn: async (id: string) => { asked.push(`${id}.pgn`); throw new Error('offline'); },
+    },
+  } as unknown as GambitClient;
+
+  const mounted = mountStudyDetail({ doc, client, surface: {} as HTMLElement, studyId: 'study-1', i18n: defaultI18n, restored });
+  await settleRequests();
+  assert.deepEqual(asked, []);
+  finishRestore();
+  await settleRequests();
+  assert.deepEqual(asked, ['study-1']);
+
+  let prevented = false;
+  link.onclick?.({ preventDefault: () => { prevented = true; } } as unknown as Event);
+  await settleRequests();
+  assert.equal(prevented, true, 'the plain link would arrive without a sign-in');
+  assert.deepEqual(asked, ['study-1', 'study-1.pgn']);
+  mounted.dispose();
 });

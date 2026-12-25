@@ -450,6 +450,16 @@ export interface TournamentSummary {
   readonly participantCount: number;
 }
 
+/** What a director sends to open a tournament. */
+export interface NewTournament {
+  readonly name: string;
+  readonly format: TournamentFormat;
+  readonly variant: Variant;
+  readonly timeControl: TimeControl;
+  readonly rounds?: number;
+  readonly durationMs?: number;
+}
+
 export interface ArenaTournamentDetail {
   readonly id: string;
   readonly name: string;
@@ -459,6 +469,8 @@ export interface ArenaTournamentDetail {
   readonly durationMs: number;
   readonly state: TournamentState;
   readonly participants: readonly string[];
+  /** Participants who left. An arena takes them back while it runs. */
+  readonly withdrawn?: readonly string[];
   readonly startedAtMs?: number;
 }
 
@@ -472,6 +484,7 @@ export interface SwissOrRoundRobinTournamentDetail {
   readonly rounds?: number;
   readonly state: TournamentState;
   readonly participants: readonly string[];
+  readonly withdrawn?: readonly string[];
   readonly roundsGenerated: number;
   readonly tiebreakOrder: readonly string[];
 }
@@ -869,6 +882,8 @@ export interface CollaboratorView {
   readonly studyId: string;
   readonly playerId: string;
   readonly role: StudyRole;
+  /** Looked up by the page, not sent with the study. */
+  readonly handle?: string | undefined;
 }
 
 export interface CollaboratorList {

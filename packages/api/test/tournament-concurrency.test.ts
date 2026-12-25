@@ -54,6 +54,31 @@ test('tournament start routes return 503 when player-lock coordination is exhaus
   }
 });
 
+test('a player joins, leaves and comes back to a running arena by themselves', async () => {
+  const h = await startHarness({}, { gameLauncher: new InMemoryGameLauncher(uuidv7Generator) });
+  try {
+    const director = await h.makeUser('arena-director', ['user', 'tournament_director']);
+    const player = await h.makeUser('arena-player');
+    const { body: { id } } = await h.json('POST', '/v1/tournaments', {
+      token: director.token,
+      body: { name: 'Open door', format: 'arena', variant: 'standard', timeControl: TC, durationMs: 3_600_000 },
+    });
+    const join = () => h.json('POST', `/v1/tournaments/${id}/participants`, { token: player.token, body: {} });
+    const leave = () => h.json('DELETE', `/v1/tournaments/${id}/participants/${player.userId}`, { token: player.token });
+    const lists = (body: { participants: string[]; withdrawn: string[] }) => [body.participants, body.withdrawn];
+
+    assert.deepEqual(lists((await join()).body), [[player.userId], []]);
+    assert.deepEqual(lists((await leave()).body), [[], []]);
+    await join();
+    assert.equal((await h.json('POST', `/v1/tournaments/${id}/start`, { token: director.token })).status, 200);
+    assert.deepEqual(lists((await leave()).body), [[player.userId], [player.userId]]);
+    assert.deepEqual(lists((await join()).body), [[player.userId], []]);
+    assert.deepEqual(lists((await h.json('GET', `/v1/tournaments/${id}`)).body), [[player.userId], []]);
+  } finally {
+    await h.close();
+  }
+});
+
 function makeArenaService(repo: InMemoryTournamentsRepository): ArenaService {
   return new ArenaService(repo, new InMemoryGameLauncher(uuidv7Generator), () => 1_000);
 }

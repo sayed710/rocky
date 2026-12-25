@@ -66,5 +66,5 @@ test('weekly league browses past seasons and returns to the current week',async(
   await expect(range).not.toHaveText(current);
   await page.click('#league-next');
   await expect(range).toHaveText(current);
-  await expect(page.locator('#daily-host summary')).toHaveCount(0);
+  await expect(page.locator('#daily-host button')).toHaveCount(0);
 });
