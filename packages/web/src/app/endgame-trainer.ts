@@ -47,7 +47,8 @@ export function mountEndgameTrainer({ doc, root: page, i18n, endgame }: EndgameT
   let wanted: (() => void) | null = null;
   let slow = false;
   let clean = true;
-  let message = '';
+  /** Put together when shown, so that it follows the language of the page. */
+  let message = (): string => '';
   /** Counts the turns, so that a reply that comes too late is dropped. */
   let turn = 0;
   let disposed = false;
@@ -87,7 +88,7 @@ export function mountEndgameTrainer({ doc, root: page, i18n, endgame }: EndgameT
     shown = 0;
     wanted = null;
     clean = true;
-    message = '';
+    message = () => '';
     void myTurn();
   }
 
@@ -138,7 +139,7 @@ export function mountEndgameTrainer({ doc, root: page, i18n, endgame }: EndgameT
       void slip(played);
       return;
     }
-    message = praise(before, played, best);
+    message = () => praise(before, played, best);
     const status = Position.fromFen(position()).status();
     if (status.over || (endgame.goal === 'draw' && myMoves() >= HELD)) finish();
     else void theirTurn();
@@ -157,7 +158,7 @@ export function mountEndgameTrainer({ doc, root: page, i18n, endgame }: EndgameT
     clean = false;
     state = 'slipped';
     const status = Position.fromFen(fen).status();
-    const lost = played.outcome === 'loss' ? t(`${ltr(played.san)} loses.`, `${ltr(played.san)} تخسر.`)
+    const lost = (): string => played.outcome === 'loss' ? t(`${ltr(played.san)} loses.`, `${ltr(played.san)} تخسر.`)
       : status.over ? status.reason === 'stalemate' ? t(`${ltr(played.san)} is stalemate, so only a draw.`, `${ltr(played.san)} خنق، فهي تعادل فقط.`)
         : t(`${ltr(played.san)} is a draw.`, `${ltr(played.san)} تعادل.`)
         : t(`${ltr(played.san)} lets the win slip: it is a draw now.`, `${ltr(played.san)} تضيّع الفوز، وأصبحت تعادلًا.`);
@@ -167,7 +168,7 @@ export function mountEndgameTrainer({ doc, root: page, i18n, endgame }: EndgameT
     try {
       const reply = (await askTablebase(fen)).moves[0];
       if (late(mine) || !reply) return;
-      message = `${lost} ${t(`The answer is ${ltr(reply.san)}.`, `الرد هو ${ltr(reply.san)}.`)}`;
+      message = () => `${lost()} ${t(`The answer is ${ltr(reply.san)}.`, `الرد هو ${ltr(reply.san)}.`)}`;
       draw();
     } catch { /* The verdict stands without the answer. */ }
   }
@@ -177,7 +178,7 @@ export function mountEndgameTrainer({ doc, root: page, i18n, endgame }: EndgameT
     line = line.slice(0, -1);
     shown = line.length;
     hinted = false;
-    message = '';
+    message = () => '';
     state = 'asking';
     draw();
   }
@@ -187,7 +188,7 @@ export function mountEndgameTrainer({ doc, root: page, i18n, endgame }: EndgameT
     if (state !== 'asking') return;
     hinted = true;
     clean = false;
-    message = '';
+    message = () => '';
     draw();
   }
   function reveal(): void {
@@ -275,9 +276,9 @@ export function mountEndgameTrainer({ doc, root: page, i18n, endgame }: EndgameT
       if (state === 'thinking' && slow) return t('Asking the endgame tablebase…', 'نسأل قاعدة بيانات النهايات…');
       switch (state) {
         case 'failed': return t('The endgame tablebase did not answer.', 'لم تُجب قاعدة بيانات النهايات.');
-        case 'slipped': return message;
-        case 'done': return `${message} ${clean ? t('Done without help.', 'أتممتها دون مساعدة.') : t('Done, with help or a move taken back. Play it again to do it alone.', 'أتممتها بمساعدة أو بعد التراجع. العبها مرة أخرى لتتمها وحدك.')}`.trim();
-        case 'asking': case 'thinking': return message || (line.length ? t('Your move.', 'دورك.') : {
+        case 'slipped': return message();
+        case 'done': return `${message()} ${clean ? t('Done without help.', 'أتممتها دون مساعدة.') : t('Done, with help or a move taken back. Play it again to do it alone.', 'أتممتها بمساعدة أو بعد التراجع. العبها مرة أخرى لتتمها وحدك.')}`.trim();
+        case 'asking': case 'thinking': return message() || (line.length ? t('Your move.', 'دورك.') : {
           mate: t('Give checkmate.', 'أنهِ المباراة بالمات.'),
           win: t('Play until the win is clear.', 'العب حتى يصبح الفوز واضحًا.'),
           draw: t(`Hold for ${HELD} moves.`, `اصمد ${HELD} نقلة.`),

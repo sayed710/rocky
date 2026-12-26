@@ -58,6 +58,12 @@ test('a move that gives the win away is explained and taken back', async ({ page
   await play(page, 'f7', 'f8');
   await page.locator('[data-promotion-role=q]').first().click();
   await expect(said(page)).toContainText('stalemate');
+  // What was already said follows the language too.
+  await page.locator('#open-settings').click();
+  await page.locator('#locale-select').selectOption('ar');
+  await expect(said(page)).toContainText('خنق');
+  await page.locator('#locale-select').selectOption('en');
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Take it back' }).click();
   await play(page, 'f7', 'f8');
   await page.locator('[data-promotion-role=r]').first().click();

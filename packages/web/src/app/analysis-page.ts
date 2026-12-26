@@ -52,6 +52,8 @@ interface KeptAnalysis {
 
 const LINE_MOVES = 12;
 const BOOK_MOVES = 6;
+/** A tablebase that did not answer is left alone for this long. */
+const TABLE_AGAIN_MS = 15_000;
 const GRADE_KEYS = {
   brilliant: 'game.review.classification.brilliant', great: 'game.review.classification.great', best: 'game.review.classification.best',
   excellent: 'game.review.classification.excellent', good: 'game.review.classification.good', book: 'game.review.classification.book',
@@ -160,7 +162,7 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
       askTablebase(fen).then((table) => {
         tables.set(fen, table);
         if (!disposed) draw();
-      }, () => { /* The engine's own verdict is on the page. */ });
+      }, () => { win.setTimeout(() => tables.delete(fen), TABLE_AGAIN_MS); });
     }
     return tables.get(fen)!;
   }
@@ -453,17 +455,18 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
         return step;
       }));
     }
-    type Result = Pick<TableAnswer, 'outcome' | 'mate'>;
+    type Result = Pick<TableAnswer, 'outcome' | 'mate' | 'unsure'>;
     const whiteWins = ({ outcome }: Result): boolean => (outcome === 'win') === (node.position.turn === 'w');
     const resultText = (result: Result): string => {
       if (result.outcome === 'draw') return t('draw', 'تعادل');
       const winner = whiteWins(result) ? t('White wins', 'الأبيض يفوز') : t('Black wins', 'الأسود يفوز');
+      if (result.unsure) return `${winner}${t(', unless the fifty-move rule comes first', '، ما لم تسبقه قاعدة الخمسين نقلة')}`;
       return result.mate ? `${winner}${t(', mate in ', '، مات في ')}${result.mate}` : winner;
     };
     /** Written like the engine's own verdicts, for White. */
     const resultMark = (result: Result): string => {
       if (result.outcome === 'draw') return '½';
-      return `${whiteWins(result) ? '' : '-'}${result.mate ? `M${result.mate}` : '1'}`;
+      return `${whiteWins(result) ? '' : '-'}${result.mate ? `M${result.mate}` : result.unsure ? '1?' : '1'}`;
     };
 
     draw = () => {

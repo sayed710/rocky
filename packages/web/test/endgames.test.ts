@@ -31,6 +31,8 @@ test('the tablebase is read from the side that plays, and a win the fifty-move r
   assert.deepEqual([answer.outcome, answer.mate], ['win', 3]);
   assert.deepEqual(answer.moves.map(({ outcome, mate }) => [outcome, mate]), [['win', 1], ['win', 3], ['draw', null], ['loss', 4]]);
   assert.throws(() => tableAnswer({ category: 'unknown' }));
+  assert.deepEqual(tableAnswer({ category: 'maybe-win', dtm: 40, moves: [{ uci: 'a1a7', san: 'Ra7', category: 'maybe-loss', dtm: -38 }] }),
+    { outcome: 'win', mate: null, unsure: true, moves: [{ uci: 'a1a7', san: 'Ra7', outcome: 'win', mate: null, unsure: true }] }, 'no promise the fifty-move rule may break');
   assert.equal(inTablebase('8/8/8/8/8/8/8/R3K2k w Q - 0 1'), false, 'castling');
   assert.equal(inTablebase('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w - - 0 1'), false);
 });

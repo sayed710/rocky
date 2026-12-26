@@ -7,11 +7,14 @@ export interface TableMove {
   readonly outcome: Outcome;
   /** Moves until mate with best play, counting this one. Null when nobody mates or the table does not say. */
   readonly mate: number | null;
+  /** The fifty-move rule may still make a draw of it; the table cannot tell. */
+  readonly unsure?: true;
 }
 export interface TableAnswer {
   /** For the side to move. */
   readonly outcome: Outcome;
   readonly mate: number | null;
+  readonly unsure?: true;
   /** Best first; for the losing side that is the longest defence. */
   readonly moves: readonly TableMove[];
 }
@@ -35,17 +38,22 @@ function outcomeOf(category: string | undefined): Outcome | null {
     default: return null;
   }
 }
+const UNSURE: ReadonlySet<string | undefined> = new Set(['maybe-win', 'maybe-loss']);
 const FLIPPED: Readonly<Record<Outcome, Outcome>> = { win: 'loss', draw: 'draw', loss: 'win' };
 
 export function tableAnswer(reply: Reply): TableAnswer {
   const outcome = outcomeOf(reply.category);
   if (!outcome) throw new Error('The tablebase does not know this position');
+  const unsure = UNSURE.has(reply.category);
   return {
     outcome,
-    mate: outcome !== 'draw' && reply.dtm ? Math.ceil(Math.abs(reply.dtm) / 2) : null,
+    mate: outcome !== 'draw' && !unsure && reply.dtm ? Math.ceil(Math.abs(reply.dtm) / 2) : null,
+    ...(unsure ? { unsure } : {}),
     moves: (reply.moves ?? []).flatMap(({ uci, san, category, dtm }) => {
-      const after = outcomeOf(category);
-      return after ? [{ uci, san, outcome: FLIPPED[after], mate: after !== 'draw' && typeof dtm === 'number' ? Math.ceil((Math.abs(dtm) + 1) / 2) : null }] : [];
+      const after = outcomeOf(category), maybe = UNSURE.has(category);
+      if (!after) return [];
+      const mate = after !== 'draw' && !maybe && typeof dtm === 'number' ? Math.ceil((Math.abs(dtm) + 1) / 2) : null;
+      return [{ uci, san, outcome: FLIPPED[after], mate, ...(maybe ? { unsure: maybe } : {}) }];
     }),
   };
 }
