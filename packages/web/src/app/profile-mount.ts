@@ -9,6 +9,7 @@ import type { Relationship, SelfSocial } from './social-controller.js';
 import { AchievementsController } from './achievements-controller.js';
 import { renderAchievements } from './achievements-view.js';
 import { summaryLabel } from './achievements-helpers.js';
+import { googleEnabled, loadCapabilities } from './capabilities-nav.js';
 import { openDeleteAccount } from './delete-account.js';
 import { PasskeysController } from './passkeys-controller.js';
 import { openReport } from './page-actions.js';
@@ -693,7 +694,10 @@ export function mountProfile(deps: ProfileMountDependencies): MountedProfile {
 
     const deleteEl = doc.getElementById('delete-account');
     if (deleteEl) {
-      const open = (): void => openDeleteAccount(doc, i18n.locale === 'ar', (password) => client.auth.deleteAccount(password));
+      const open = (): void => {
+        void loadCapabilities(client).then((flags) =>
+          openDeleteAccount(doc, i18n.locale === 'ar', (password) => client.auth.deleteAccount(password), googleEnabled(flags)));
+      };
       deleteEl.addEventListener('click', open);
       deleteUnbind = () => deleteEl.removeEventListener('click', open);
     }

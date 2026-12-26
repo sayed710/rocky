@@ -286,6 +286,8 @@ export interface SystemCapabilities {
   readonly analysis: boolean;
   /** Leela Chess Zero; a server without it, or older than it, reads as off. */
   readonly leela?: boolean;
+  /** Sign-in with Google (ADR-0189); a server without it, or older than it, reads as off. */
+  readonly google?: boolean;
   /**
    * Engine-grounded move explanation, and engine-grounded mistake prediction (ADR-0115, ADR-0118).
    *

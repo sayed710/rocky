@@ -971,6 +971,8 @@ export interface CapabilitiesFlags {
   readonly openingExplorer: boolean;
   /** Curated endgame training positions and attempt evaluation (ADR-0128). */
   readonly endgameTrainer: boolean;
+  /** `GET /v1/auth/google`: the site offers to continue with Google. */
+  readonly google: boolean;
   /**
    * Coaching that orchestrates the other feature flags above (ADR-0129).
    *
@@ -1051,6 +1053,7 @@ export function capabilitiesView(
     | 'puzzleGeneration'
     | 'openingExploration'
     | 'endgameTraining'
+    | 'google'
     | 'coach'
     | 'studyPartner'
     | 'tournamentCommentary'
@@ -1084,6 +1087,7 @@ export function capabilitiesView(
       puzzleGeneration: puzzleVariants.length > 0,
       openingExplorer: deps.openingExploration !== undefined,
       endgameTrainer: deps.endgameTraining !== undefined,
+      google: deps.google !== undefined,
       coach: deps.coach !== undefined,
       studyPartner: deps.studyPartner !== undefined,
       tournamentCommentary: deps.tournamentCommentary !== undefined,

@@ -17,8 +17,8 @@ export function deletionProblem(error: unknown, ar: boolean): string {
   return t('We could not confirm that your account was deleted. Check your connection and try again.', 'تعذّر التأكد من حذف حسابك. تحقق من اتصالك وحاول مرة أخرى.');
 }
 
-/** Says what goes and what stays, asks for the password, and deletes. */
-export function openDeleteAccount(doc: Document, ar: boolean, remove: (password: string) => Promise<void>): void {
+/** Says what goes and what stays, asks for the password, and deletes. `google` is whether an account may have none. */
+export function openDeleteAccount(doc: Document, ar: boolean, remove: (password: string) => Promise<void>, google = false): void {
   const t = (en: string, arabic: string): string => (ar ? arabic : en);
   const password = el(doc, 'input', { id: 'delete-password', type: 'password', autocomplete: 'current-password', required: '', maxlength: '1024', dir: 'ltr' });
   const problem = el(doc, 'p', { class: 'error', role: 'alert' });
@@ -30,7 +30,9 @@ export function openDeleteAccount(doc: Document, ar: boolean, remove: (password:
     el(doc, 'p', {}, t('Games you played, messages you sent and forum posts stay with the other players, without your name.',
       'تبقى المباريات التي لعبتها والرسائل التي أرسلتها ومشاركاتك في المنتديات لدى اللاعبين الآخرين، بدون اسمك.')),
     el(doc, 'p', {}, t('Nobody can use your name again, and neither can you.', 'لن يستطيع أحد استخدام اسمك مرة أخرى، ولا أنت.')),
-    el(doc, 'label', { for: 'delete-password' }, t('Your password', 'كلمة المرور')), password, problem,
+    el(doc, 'label', { for: 'delete-password' }, t('Your password', 'كلمة المرور')), password,
+    ...(google ? [el(doc, 'p', {}, t('You sign in with Google and have no password here? Type your player name instead.', 'تدخل بحساب Google وليست لديك كلمة مرور هنا؟ اكتب اسمك كلاعب بدلًا منها.'))] : []),
+    problem,
     el(doc, 'div', { class: 'rg-actions' }, cancel, submit));
   const dialog = openDialog(doc, t('Delete your account', 'حذف حسابك'), t('Close', 'إغلاق'), form);
   cancel.addEventListener('click', () => dialog.close());

@@ -41,6 +41,8 @@ export type AuthErrorMessageKey =
   | 'auth.error.emailRequired'
   | 'auth.error.handleTaken'
   | 'auth.error.guestFailed'
+  | 'auth.error.googleTaken'
+  | 'auth.error.googleFailed'
   | 'auth.error.handleOrEmailRequired'
   | 'auth.notice.verificationSent';
 
@@ -220,12 +222,13 @@ export class AuthController {
    * the httpOnly cookie. If the cookie is expired or absent, the session is
    * not restored.
    */
-  async restore(): Promise<AuthSession | null> {
+  async restore(signedInByRedirect = false): Promise<AuthSession | null> {
     if (this.disposed) return null;
     if (!this.storage) return null;
     const generation = this.sessionGeneration;
     try {
-      const raw = this.storage.getItem(this.storageKey);
+      // Back from Google the cookie is there, but this browser has no hint of it yet.
+      const raw = signedInByRedirect ? '{"handle":"","userId":""}' : this.storage.getItem(this.storageKey);
       if (!raw) return null;
       const parsed = JSON.parse(raw) as PersistedAuth;
       if (parsed && typeof parsed.handle === 'string' && typeof parsed.userId === 'string') {

@@ -178,6 +178,7 @@ export function createApiServer(deps: ApiDependencies, options: ApiServerOptions
     puzzleGeneration: deps.puzzleGeneration,
     openingExploration: deps.openingExploration,
     endgameTraining: deps.endgameTraining,
+    google: deps.google,
     coach: deps.coach,
     studyPartner: deps.studyPartner,
     tournamentCommentary: deps.tournamentCommentary,

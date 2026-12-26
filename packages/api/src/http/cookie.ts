@@ -25,6 +25,9 @@ export const REFRESH_COOKIE_NAME = 'gambit_refresh';
 /** Path scope for the refresh-token cookie — auth routes only (CSRF surface reduction). */
 export const REFRESH_COOKIE_PATH = '/v1/auth';
 
+export const GOOGLE_COOKIE_NAME = 'gambit_google';
+export const GOOGLE_COOKIE_PATH = '/v1/auth/google';
+
 /**
  * Parse a `Cookie` request header into a name→value map.
  *
@@ -72,6 +75,15 @@ export function buildRefreshCookie(
   ];
   if (opts.secure) parts.push('Secure');
   return parts.join('; ');
+}
+
+/**
+ * Build a `Set-Cookie` header value for the short-lived cookie of sign-in with Google (ADR-0189).
+ *
+ * `SameSite=Lax`, unlike the refresh cookie: the browser has to bring it back when Google sends it here.
+ */
+export function buildGoogleCookie(value: string, ttlSec: number, opts: RefreshCookieOptions): string {
+  return `${GOOGLE_COOKIE_NAME}=${value}; HttpOnly; SameSite=Lax; Path=${GOOGLE_COOKIE_PATH}; Max-Age=${ttlSec}${opts.secure ? '; Secure' : ''}`;
 }
 
 /**

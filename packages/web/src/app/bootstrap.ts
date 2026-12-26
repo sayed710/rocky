@@ -20,7 +20,8 @@ import { mountNotifications } from './notifications.js';
 import { resolveBrowserStorage } from '../i18n/storage.js';
 import { createApp } from './composition.js';
 import type { App, AppDependencies } from './composition.js';
-import { applyNavCapabilities, leelaEnabled, loadCapabilities } from './capabilities-nav.js';
+import { openChooseName, takeGoogleOutcome } from './google-sign-in.js';
+import { applyNavCapabilities, googleEnabled, leelaEnabled, loadCapabilities } from './capabilities-nav.js';
 import { resolveConfig } from './config.js';
 import { mountBoard } from './board.js';
 import type { MountedBoard } from './board.js';
@@ -581,7 +582,21 @@ export function bootstrap(
 
   // Restore any persisted session. Kept as a promise so downstream mounts can wait
   // for the access token asynchronously via httpOnly refresh cookie.
-  const restorePromise = auth.restore();
+  const googleOutcome = takeGoogleOutcome(doc);
+  const restorePromise = auth.restore(googleOutcome === 'in');
+  const authGoogleEl = doc.getElementById('auth-google');
+  if (authGoogleEl) void loadCapabilities(app.api).then((flags) => { authGoogleEl.hidden = !googleEnabled(flags); });
+  if (googleOutcome === 'name') {
+    void restorePromise.then(() => openChooseName(doc, app.i18n.locale === 'ar', (handle) => app.api.auth.registerWithGoogle(handle)));
+  } else if (googleOutcome) {
+    void restorePromise.then((session) => {
+      if (googleOutcome === 'in' && session) return;
+      // A guest has the card closed, and it is the card that says what went wrong.
+      guest.accountNeeded();
+      currentAuthError = { key: googleOutcome === 'taken' ? 'auth.error.googleTaken' : 'auth.error.googleFailed' };
+      if (authErrorEl) authErrorEl.textContent = app.i18n.t(currentAuthError.key);
+    });
+  }
   // A signed-out visitor is told how to join, but only once the saved sign-in has been tried.
   void restorePromise.then(() => { if (memberOf(currentAuthSession) === null) void seasons?.session(null); });
 
