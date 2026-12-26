@@ -51,6 +51,9 @@ export interface SeatNames {
   readonly black: string;
 }
 
+/** What both players were rated when the game began. */
+export interface SeatElos { readonly white: number; readonly black: number }
+
 /**
  * Read a finished game from its complete committed stream.
  *
@@ -152,7 +155,7 @@ function bareSan(san: string): string {
 }
 
 /** Write a finished game as one PGN game. Every tag value goes through the serializer's escaping. */
-export function finishedGamePgn(game: FinishedGameRecord, names: SeatNames): string {
+export function finishedGamePgn(game: FinishedGameRecord, names: SeatNames, elos?: SeatElos): string {
   const { created, moves, ended } = game;
   const tags: PgnTag[] = [
     { key: 'Event', value: UNKNOWN },
@@ -162,6 +165,7 @@ export function finishedGamePgn(game: FinishedGameRecord, names: SeatNames): str
     { key: 'White', value: names.white },
     { key: 'Black', value: names.black },
     { key: 'Result', value: ended.result },
+    ...(elos ? [{ key: 'WhiteElo', value: String(Math.round(elos.white)) }, { key: 'BlackElo', value: String(Math.round(elos.black)) }] : []),
   ];
   // The Rookzen variant id, as the study export already writes it.
   if (created.variant !== 'standard') tags.push({ key: 'Variant', value: created.variant });
@@ -245,9 +249,9 @@ export class FinishedGamePgnService {
    * @throws HttpError 404 for an unknown game, 409 for one that has not ended, 503 once cancelled.
    * @throws CorruptGameStreamError for a stream no authority could have written.
    */
-  async export(gameId: string, signal: AbortSignal): Promise<string> {
+  async export(gameId: string, signal: AbortSignal, elos?: SeatElos): Promise<string> {
     throwIfCancelled(signal);
-    const stream = await this.events.load(gameId);
+    const stream = await this.events.load(gameId, signal);
     if (stream.length === 0) throw HttpError.notFound('game not found');
     const game = readFinishedGame(gameId, stream);
     if (game === null) throw HttpError.conflict('game has not finished');
@@ -255,7 +259,7 @@ export class FinishedGamePgnService {
     throwIfCancelled(signal);
     const { white, black } = game.created.players;
     const handles = await this.players.handles([white, black]);
-    return finishedGamePgn(game, { white: seatName(white, handles), black: seatName(black, handles) });
+    return finishedGamePgn(game, { white: seatName(white, handles), black: seatName(black, handles) }, elos);
   }
 }
 

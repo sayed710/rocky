@@ -16,6 +16,7 @@
  * - `/tournaments` → tournaments list
  * - `/tournaments/{id}` → tournament detail
  * - `/watch` → the games being played now
+ * - `/insights` → what a player's own games say about them
  * - `/broadcasts`, `/broadcasts/{round}`, `/broadcasts/{round}/{game}` → real tournaments, a round, one of its games
  * - `/endgames`, `/endgames/{id}` → endgames to practise, and one of them
  * - `/openings`, `/openings/{id}` → openings to learn, and one of them
@@ -62,6 +63,7 @@ export type Route =
   | { readonly name: 'course'; readonly slug: string }
   | { readonly name: 'lesson'; readonly id: string }
   | { readonly name: 'watch' }
+  | { readonly name: 'insights' }
   | { readonly name: 'broadcasts' }
   | { readonly name: 'broadcast'; readonly roundId: string }
   | { readonly name: 'broadcast-game'; readonly roundId: string; readonly gameId: string }
@@ -133,6 +135,7 @@ export function parseRoute(pathname: string): Route {
       : { name: 'not-found' };
   }
   if (segments[0] === 'watch' && segments.length === 1) return { name: 'watch' };
+  if (segments[0] === 'insights') return { name: segments.length === 1 ? 'insights' : 'not-found' };
   if (segments[0] === 'broadcasts') {
     const [, roundId, gameId] = segments;
     if (roundId === undefined) return { name: 'broadcasts' };
@@ -229,6 +232,8 @@ export function routeToPath(route: Route): string {
       return `/lessons/${route.id}`;
     case 'watch':
       return '/watch';
+    case 'insights':
+      return '/insights';
     case 'broadcasts':
       return '/broadcasts';
     case 'broadcast':

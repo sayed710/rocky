@@ -64,8 +64,8 @@ function gameOf(pgn: unknown, playerColor: 'white' | 'black', opponent: string, 
   }];
 }
 
-async function lichess(name: string, until?: number): Promise<OutsidePage> {
-  const query = new URLSearchParams({ max: String(PAGE), pgnInJson: 'true', clocks: 'false', evals: 'false', ...(until ? { until: String(until) } : {}) });
+async function lichess(name: string, size: number, until?: number): Promise<OutsidePage> {
+  const query = new URLSearchParams({ max: String(size), pgnInJson: 'true', clocks: 'false', evals: 'false', ...(until ? { until: String(until) } : {}) });
   const text = await ask(`https://lichess.org/api/games/user/${encodeURIComponent(name)}?${query}`, 'application/x-ndjson');
   const found = text.split('\n').filter(Boolean).map((line) => JSON.parse(line) as LichessGame);
   const last = found.at(-1);
@@ -77,7 +77,7 @@ async function lichess(name: string, until?: number): Promise<OutsidePage> {
       const other = playerColor === 'white' ? black : white;
       return gameOf(game.pgn, playerColor, other?.user?.name ?? (other?.aiLevel ? `Stockfish ${other.aiLevel}` : '?'), other?.rating, game.lastMoveAt ?? game.createdAt);
     }),
-    older: last && found.length === PAGE ? () => lichess(name, last.createdAt - 1) : null,
+    older: last && found.length === size ? () => lichess(name, size, last.createdAt - 1) : null,
   };
 }
 
@@ -108,11 +108,11 @@ async function chesscom(name: string, months: readonly string[], skips = EMPTY_M
 
 /**
  * A player's finished games from another site, newest first. The browser asks that site directly: its lists are
- * public, need no password, and nothing passes through our server.
+ * public, need no password, and nothing passes through our server. `size` is how many a page of Lichess has.
  */
-export async function outsideGames(site: ImportSite, name: string): Promise<OutsidePage> {
+export async function outsideGames(site: ImportSite, name: string, size = PAGE): Promise<OutsidePage> {
   try {
-    if (site === 'lichess') return await lichess(name);
+    if (site === 'lichess') return await lichess(name, size);
     const player = encodeURIComponent(name.toLowerCase());
     const { archives = [] } = JSON.parse(await ask(`https://api.chess.com/pub/player/${player}/games/archives`, 'application/json')) as { archives?: unknown[] };
     const months = archives.flatMap((url) => /\/(\d{4}\/\d{2})$/.exec(String(url))?.[1] ?? []);

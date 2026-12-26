@@ -48,6 +48,7 @@ const STATIC_SPECS = new Set([
   'rating-stats.spec.ts',
   'watch.spec.ts',
   'broadcasts.spec.ts',
+  'insights.spec.ts',
   'mistakes.spec.ts',
   'puzzle-trainer.spec.ts',
   'review-position.spec.ts',

@@ -2416,6 +2416,16 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too many requests for moves",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "parameters": [
@@ -2455,6 +2465,15 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "pgn",
+            "in": "query",
+            "required": false,
+            "description": "Add the moves of finished games. A page then has at most 30.",
+            "schema": {
+              "type": "boolean"
             }
           }
         ]
@@ -16918,6 +16937,13 @@
               "string",
               "null"
             ]
+          },
+          "pgn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The finished game as PGN; only in a user's list asked for with `pgn=true`. Null while it is played or when its record cannot be read."
           },
           "whiteHandle": {
             "type": [

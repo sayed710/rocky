@@ -1,12 +1,39 @@
-import { defineConfig } from 'vite';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath, URL } from 'node:url';
+import { defineConfig, type Plugin } from 'vite';
 import { resolveBuildRevision } from './src/app/source-metadata.js';
+
+/**
+ * The names of openings, the table the server names them from, as a file of its own: it is big, and only
+ * the pages that name many games at once ask for it (ADR-0195).
+ */
+function openingNames(): Plugin {
+  const source = fileURLToPath(new URL('../ai-features/src/opening-lines.ts', import.meta.url));
+  const FILE = 'opening-names.txt';
+  const table = async (): Promise<string> => {
+    const rows = /`([^`]*)`;\s*$/.exec(await readFile(source, 'utf8'))?.[1];
+    if (!rows) throw new Error('opening-lines.ts no longer ends with its table');
+    return rows;
+  };
+  return {
+    name: 'opening-names',
+    async generateBundle() {
+      this.emitFile({ type: 'asset', fileName: FILE, source: await table() });
+    },
+    configureServer(server) {
+      server.middlewares.use(`/${FILE}`, (_request, response, next) => {
+        table().then((rows) => response.setHeader('content-type', 'text/plain; charset=utf-8').end(rows), next);
+      });
+    },
+  };
+}
 
 // Static SPA build. When running e2e tests with GAMBIT_E2E_BACKEND=1, the
 // vite preview server proxies /v1 (REST), /e2e (harness bridge), and /ws
 // (WebSocket) to the e2e harness backend. This lets the frontend talk to
 // real backends without CORS configuration.
 export default defineConfig({
+  plugins: [openingNames()],
   // Source disclosure build contract (ADR-0153). `VITE_GIT_SHA` is read here, once, from the build
   // environment — never from `.env` files and never at run time. Unset or empty embeds `null`, which
   // the /about page reports as an unavailable revision; anything other than a full commit SHA fails

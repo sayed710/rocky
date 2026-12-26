@@ -108,7 +108,12 @@ const plain = (san: string): string => san.replace(/[+#!?]+$/, '').replaceAll('0
 function playSan(node: MoveNode, token: string): MoveNode {
   const { position } = node;
   const wanted = plain(token);
-  const move = position.legalMoves().find((m) => plain(position.toSan(m)) === wanted || position.toUci(m) === token);
+  // Naming a move is slow, so only moves to the square the token ends on are named. Castling names no square.
+  const to = /([a-h][1-8])(?:=?[NBRQnbrq])?$/.exec(wanted)?.[1];
+  const move = position.legalMoves().find((m) => {
+    const uci = position.toUci(m);
+    return uci === token || ((!to || uci.slice(2, 4) === to) && plain(position.toSan(m)) === wanted);
+  });
   const next = move && playMove(node, position.toUci(move));
   if (!next) throw new Error(`Illegal move ${token}`);
   return next;

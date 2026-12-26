@@ -236,6 +236,8 @@ export interface LeaderboardEntry {
 }
 
 export interface GameSummary {
+  /** The moves of a finished game, when the list was asked for them. */
+  readonly pgn?: string | null;
   readonly opponentHandle?: string | null;
   /** Names and ratings of both seats; only `GET /v1/games/{id}` returns them. */
   readonly whiteHandle?: string | null;

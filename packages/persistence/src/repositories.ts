@@ -337,7 +337,11 @@ export interface RatingsRepository {
   leaderboard(variant: Variant, speed: Speed, limit: number): Promise<RatingRow[]>;
   /** The latest `limit` rated games of one pool, oldest first. */
   ratedGames(userId: string, variant: Variant, speed: Speed, limit: number): Promise<RatedGameRow[]>;
+  /** What both players were rated when these games began, by game ID. Games that were not rated are left out. */
+  ratingsBefore(gameIds: readonly string[]): Promise<ReadonlyMap<string, SeatRatings>>;
 }
+
+export interface SeatRatings { readonly white: number; readonly black: number }
 
 // --- Games projection ------------------------------------------------------
 

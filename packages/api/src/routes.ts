@@ -280,12 +280,16 @@ const DEFAULT_LEADERBOARD_LIMIT = 50;
 const MAX_LEADERBOARD_LIMIT = 200;
 const DEFAULT_LIST_LIMIT = 50;
 const MAX_LIST_LIMIT = 200;
+/** Each of these games is read from its event log. */
+const MAX_PGN_GAMES = 30;
 const DEFAULT_SEARCH_LIMIT = 20;
 const MAX_SEARCH_LIMIT = 100;
 
 /** Build the fully-wired router. */
 export function buildRouter(deps: RouteDeps): Router {
   const router = new Router();
+  // The event log is the source of every PGN of a finished game (ADR-0154).
+  const finishedGamePgn = new FinishedGamePgnService(deps.repos.events, new RepositoryPlayerHandles(deps.repos.users));
   const reviewBatches = new ReviewBatches(deps.repos.reviewCheckpoints);
   const { auth, repos, clock, ids, chess960Starts, info, rateLimiter, config } = deps;
   const assistanceGuard = new LiveGameAssistanceGuard(repos.events);
@@ -1483,13 +1487,16 @@ export function buildRouter(deps: RouteDeps): Router {
       summary: "Get a user's recent games",
       tags: ['users', 'games'],
       params: [pathParam('handle', 'User handle'), limitParam(),opponentParam,
-        {name:'before',in:'query',required:false,description:'Return older games after this game ID, exclusive.',schema:{type:'string',format:'uuid'}}],
-      responses: { 200: ['GameList', 'Recent games'], 404: ['Error', 'No such user'] },
+        {name:'before',in:'query',required:false,description:'Return older games after this game ID, exclusive.',schema:{type:'string',format:'uuid'}},
+        { name: 'pgn', in: 'query', required: false, description: `Add the moves of finished games. A page then has at most ${MAX_PGN_GAMES}.`, schema: { type: 'boolean' } }],
+      responses: { 200: ['GameList', 'Recent games'], 404: ['Error', 'No such user'], 429: ['Error', 'Too many requests for moves'] },
     }),
     PUBLIC,
     async (ctx) => {
       const user = await findUserByHandle(repos, ctx.params['handle']!);
-      const limit = parseLimit(ctx.query, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT);
+      const withMoves = ctx.query.get('pgn') === 'true';
+      if (withMoves) await admit([{ key: `game-moves:ip:${ctx.ip ?? 'unknown'}`, limit: config.rateLimit.gameMoves.perIp }]);
+      const limit = withMoves ? parseLimit(ctx.query, MAX_PGN_GAMES, MAX_PGN_GAMES) : parseLimit(ctx.query, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT);
       const before=ctx.query.get('before');
       if(before!==null&&!UUID_PATTERN.test(before))throw HttpError.badRequest('invalid game cursor');
       const opponent=ctx.query.get('opponent')?.trim();
@@ -1498,7 +1505,18 @@ export function buildRouter(deps: RouteDeps): Router {
       const ids=games.map(g=>g.whiteId===user.id?g.blackId:g.whiteId);
       const unique=[...new Set(ids.filter((id):id is string=>id!==null))];
       const names=new Map((unique.length?await repos.users.findByIds(unique):[]).map(u=>[u.id,u.handle]));
-      return json(200, games.map((game,i)=>({...gameSummaryView(game),opponentHandle:names.get(ids[i]??'')??null})));
+      const views = games.map((game, i) => ({ ...gameSummaryView(game), opponentHandle: names.get(ids[i] ?? '') ?? null }));
+      if (!withMoves) return json(200, views);
+      const pgns: (string | null)[] = [], elos = await repos.ratings.ratingsBefore(games.map(({ id }) => id));
+      // One after the other: a page of games must not take every database connection.
+      for (const { id, result } of games) {
+        pgns.push(result === null ? null : await finishedGamePgn.export(id, ctx.signal, elos.get(id)).catch((error: unknown) => {
+          if (ctx.signal.aborted) throw error;
+          ctx.logger.warn('a game was listed without its moves', { gameId: id, err: error instanceof Error ? error.message : String(error) });
+          return null;
+        }));
+      }
+      return json(200, views.map((view, i) => ({ ...view, pgn: pgns[i]! })));
     },
   );
 
@@ -2749,7 +2767,6 @@ export function buildRouter(deps: RouteDeps): Router {
 
   // Public like `GET /v1/games/:id` and the spectator join, which already serve every move of any
   // game to an anonymous caller (ADR-0004, ADR-0154). Built from the event log, never the projection.
-  const finishedGamePgn = new FinishedGamePgnService(repos.events, new RepositoryPlayerHandles(repos.users));
   router.get(
     '/v1/games/:id/export.pgn',
     doc({
