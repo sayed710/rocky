@@ -8,7 +8,7 @@ const ONE = (at: number) => JSON.stringify({
 });
 const ARENA = { id: 'arena001', rated: true, variant: { key: 'standard' }, clock: { limit: 300, increment: 0 }, nbPlayers: 90 };
 
-async function open(page: Page, lichess: { answer: number }, locale = 'en'): Promise<string[]> {
+async function open(page: Page, lichess: { answer: number }, locale = 'en', games = Array.from({ length: 7 }, (_, i) => ONE(i))): Promise<string[]> {
   const asked: string[] = [];
   await page.addInitScript((language) => { if (!localStorage.getItem('rookzen_locale_v1')) localStorage.setItem('rookzen_locale_v1', language); }, locale);
   await page.route('**/v1/**', (route) => route.fulfill({ status: 401, json: {} }));
@@ -17,7 +17,7 @@ async function open(page: Page, lichess: { answer: number }, locale = 'en'): Pro
     asked.push(pathname);
     if (lichess.answer !== 200) return route.fulfill({ status: lichess.answer, body: '' });
     if (pathname === '/api/tournament') return route.fulfill({ json: { created: [], started: [ARENA], finished: [] } });
-    return route.fulfill({ contentType: 'application/x-ndjson', body: `${Array.from({ length: 7 }, (_, i) => ONE(i)).join('\n')}\n` });
+    return route.fulfill({ contentType: 'application/x-ndjson', body: `${games.join('\n')}\n` });
   });
   await page.goto('/guess-the-rating');
   return asked;
@@ -55,6 +55,19 @@ test('a round of five games, from the first guess to the result', async ({ page 
   await expect(page.getByRole('slider')).toBeFocused();
   await expect(names).toHaveText(['Black', 'White']);
   expect(asked.every((path) => path.startsWith('/api/tournament'))).toBe(true);
+});
+
+test('guessed games do not come back, and one that cannot be read is passed over', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('morphy.ratingGuess', JSON.stringify({ seen: [0, 1, 2, 3, 4].map((at) => `game000${at}`), games: 5, off: 0, high: 0, best: 0 })));
+  const broken = ONE(5).replace('Nf3 Nf6', 'Nf6 Nf6');
+  await open(page, { answer: 200 }, 'en', [0, 1, 2, 3, 4, 6].map(ONE).concat(broken));
+  await guess(page, '1500');
+  await button(page, 'This is my guess').click();
+  await expect(page.locator('.watch-seat bdi').nth(1)).toContainText('Anna6');
+  await button(page, 'Next game').click();
+  await expect(page.locator('.learn-said')).toContainText('You have guessed every game there is right now');
+  await expect(button(page, 'Try again')).toBeVisible();
+  await expect(page.locator('.learn-counts dd').nth(0)).toContainText('2/5');
 });
 
 test('the moves can be walked through, played and analysed', async ({ page }) => {

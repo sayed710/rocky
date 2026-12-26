@@ -9,8 +9,8 @@ import { miniBoard } from './mini-board.js';
 import { OPENINGS } from './opening-catalog.js';
 import { solvedIn } from './practice-progress.js';
 import {
-  daysInARow, didExercise, doneOf, endgameOfTheDay, isDone, isFinished, localDay, MINUTES, nextStep, openingOfTheDay, planDay, planFor, readTraining,
-  slipsOfTheDay, stepPosition, TRAINED, type Minutes, type Step,
+  daysInARow, didExercise, doneOf, endgameOfTheDay, fitSteps, isDone, isFinished, localDay, MINUTES, nextStep, openingOfTheDay, planDay, planFor, readTraining,
+  slipId, slipsOfTheDay, stepPosition, TRAINED, type Minutes, type Step,
 } from './training-day.js';
 import { daysWord, stepMinutes, stepName, stepPath, stepReason } from './training-words.js';
 
@@ -65,20 +65,24 @@ export function mountTrainingPage({ doc, root, client, i18n, restored, session, 
     if (disposed || mine !== run) return;
     puzzles = player;
     mistakes = due;
-    known = true;
     slips = rememberedInsights(win)?.slips ?? [];
     if (solved) didExercise(win, 'daily', 'solved');
-    const { today, minutes } = readTraining(win);
-    if (!today.steps.length) make(minutes);
+    const { today, minutes } = readTraining(win), account = session()?.userId;
+    if (!today.steps.length || today.owner !== account) make(minutes);
+    else {
+      const steps = fitSteps(today, { slips: slips.filter((slip) => !today.did.slips?.includes(slipId(slip))).length, mistakes: due?.due });
+      if (steps.length !== today.steps.length || steps.some(({ count }, i) => count !== today.steps[i]!.count)) planDay(win, minutes, steps, account);
+    }
+    known = true;
     draw();
   }
 
   function make(minutes: Minutes): void {
-    const day = localDay();
+    const day = localDay(), { did } = readTraining(win).today;
     planDay(win, minutes, planFor(day, minutes, {
       slips: slips.length, due: mistakes?.due ?? 0,
-      opening: openingOfTheDay(day, solvedIn(win, 'openings'), rememberedInsights(win)?.fix), endgame: endgameOfTheDay(day, solvedIn(win, 'endgames')),
-    }));
+      opening: openingOfTheDay(day, solvedIn(win, 'openings'), rememberedInsights(win)?.fix, did), endgame: endgameOfTheDay(day, solvedIn(win, 'endgames'), did),
+    }), session()?.userId);
   }
 
   function draw(): void {
@@ -165,9 +169,12 @@ export function mountTrainingPage({ doc, root, client, i18n, restored, session, 
   }
 
   const again = (): void => { if (!disposed) { known = false; draw(); void load(); } };
+  /** A page left open over midnight has no plan any more, and needs the new day's. */
+  const refresh = (): void => { if (known && !readTraining(win).today.steps.length) again(); else draw(); };
   draw();
   void restored.then(() => { if (!disposed && !run) void load(); }, () => { if (!disposed && !run) void load(); });
-  win.addEventListener(TRAINED, draw);
+  win.addEventListener(TRAINED, refresh);
+  doc.addEventListener('visibilitychange', refresh);
   const offLocale = i18n.onLocaleChange(draw);
   let owner = session()?.userId;
   return {
@@ -178,7 +185,8 @@ export function mountTrainingPage({ doc, root, client, i18n, restored, session, 
     },
     dispose(): void {
       disposed = true;
-      win.removeEventListener(TRAINED, draw);
+      win.removeEventListener(TRAINED, refresh);
+      doc.removeEventListener('visibilitychange', refresh);
       offLocale();
       root.replaceChildren();
     },
