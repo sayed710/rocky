@@ -18,6 +18,7 @@
  * - `/watch` → the games being played now
  * - `/puzzles/streak`, `/puzzles/missed`, `/puzzles/themes/:theme` → puzzles without a rating
  * - `/solo`, `/solo/today`, `/solo/rush` → solo chess
+ * - `/guess-the-rating` → how strong are the players of a real game
  * - `/puzzles/themes` → every theme, and how the player does in it
  * - `/training` → today's training
  * - `/insights` → what a player's own games say about them
@@ -55,6 +56,7 @@ export type Route =
   | { readonly name: 'puzzle-themes' }
   | ({ readonly name: 'puzzle-run' } & PuzzleSet)
   | { readonly name: 'solo'; readonly mode: SoloMode }
+  | { readonly name: 'rating-guess' }
   | { readonly name: 'analysis' }
   | { readonly name: 'mistakes' }
   | { readonly name: 'game'; readonly gameId: string }
@@ -107,6 +109,7 @@ export function parseRoute(pathname: string): Route {
     const mode = SOLO_MODES.find((one) => soloPath(one) === `/${segments.join('/')}`);
     return mode ? { name: 'solo', mode } : { name: 'not-found' };
   }
+  if (segments.length === 1 && segments[0] === 'guess-the-rating') return { name: 'rating-guess' };
   if (segments.length === 1 && segments[0] === 'analysis') return { name: 'analysis' };
   if (segments.length === 1 && segments[0] === 'mistakes') return { name: 'mistakes' };
   if (segments.length === 0) return { name: 'lobby' };
@@ -220,6 +223,7 @@ export function routeToPath(route: Route): string {
     case 'puzzles': return '/puzzles';
     case 'puzzle-library': return '/puzzles/library';
     case 'solo': return soloPath(route.mode);
+    case 'rating-guess': return '/guess-the-rating';
     case 'puzzle-themes': return '/puzzles/themes';
     case 'puzzle-run': return route.of === 'theme' ? `/puzzles/themes/${route.theme}` : `/puzzles/${route.of}`;
     case 'analysis': return '/analysis';

@@ -1,0 +1,35 @@
+/* Guess the rating (ADR-0199). */
+#rating-guess .cast-seats{display:grid;gap:4px}
+#rating-guess .cast-seats .watch-seat{min-height:34px;font-size:1rem}
+#rating-guess .cast-seats .watch-clock{font-size:1.05rem}
+#rating-guess .cast-credit{margin:0}
+#rating-guess .learn-said{min-height:6.5rem}
+#rating-guess .rg-actions{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px}
+/* The answer takes the place of the question, and the buttons below stay where they are. */
+#rating-guess :is(.guess-ask,.guess-scale):not([hidden]){display:grid;align-content:center;box-sizing:border-box;height:106px;flex:none}
+.guess-ask p{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0;color:var(--muted)}
+.guess-ask output{color:var(--fg);font-size:2rem;font-weight:800;line-height:1.2;font-variant-numeric:tabular-nums}
+.guess-slide{display:flex;align-items:center;gap:10px;width:100%}
+.guess-slide .button{flex:none;width:44px;min-height:44px;padding:0;font-size:1.3rem}
+.guess-slide input{flex:1;min-width:0;height:44px;margin:0;accent-color:var(--brand);cursor:pointer}
+.guess-ends{display:flex;justify-content:space-between;box-sizing:border-box;width:100%;padding-inline:54px;color:var(--muted);font-size:.78rem}
+#rating-guess .guess-scale{position:relative;margin-inline:34px}
+.guess-scale::before{content:'';position:absolute;inset:51px -34px auto;height:4px;border-radius:2px;background:var(--line)}
+.guess-gap{position:absolute;inset-block-start:51px;height:4px;background:var(--brand)}
+.guess-scale span{position:absolute;padding:2px 8px;border-radius:7px;font-size:.88rem;font-weight:700;white-space:nowrap;transform:translateX(-50%)}
+.guess-scale span::after{content:'';position:absolute;inset-inline-start:calc(50% - 6px);width:12px;height:12px;border:2px solid var(--surface);border-radius:50%;box-sizing:border-box;background:inherit}
+.guess-mine{inset-block-start:16px;background:var(--panel-strong)}
+.guess-mine::after{inset-block-start:31px;background:var(--fg)!important}
+.guess-real{inset-block-end:16px;background:var(--brand);color:#14231d}
+.guess-real::after{inset-block-end:31px}
+.guess-results:not([hidden]){display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.guess-results li{display:grid;grid-template-columns:1fr 1fr auto 44px;align-items:center;gap:8px;min-height:44px;padding-inline-start:12px;border-radius:10px;background:var(--panel)}
+.guess-results a{display:grid;place-items:center;height:100%;min-height:44px;color:var(--brand);text-decoration:none}
+@media(max-width:719px){
+  #rating-guess .cast-seats{order:-5;grid-template-columns:1fr 1fr;column-gap:12px}
+  #rating-guess .cast-seats .watch-seat{min-width:0}
+  /* The names need the room of the clocks. */
+  #rating-guess .is-told .watch-clock{display:none}
+  #rating-guess .rg-nav{order:-4}
+  #rating-guess :is(.guess-ask,.guess-scale){order:-3}
+}
