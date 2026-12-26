@@ -26,7 +26,8 @@ mostly the same one for everybody.
 
 ## Consequences
 
-- The plan works without an account and without the server; signing in adds the rated puzzles and the due mistakes.
+- The plan is made and kept without an account and without the server. Its rated puzzles and its game ask the visitor to
+  sign in or to play as a guest, which takes one click. Signing in adds the due mistakes.
 - The streak does not follow the player to another device. When that progress moves to the account, the days should
   move with it.
 - The browser decides what counts. Nothing is compared between players, so there is nothing to gain by cheating.
