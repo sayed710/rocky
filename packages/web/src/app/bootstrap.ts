@@ -463,7 +463,7 @@ export function bootstrap(
     i18n: app.i18n,
     ...(deps?.webauthnAdapter !== undefined ? { webauthnAdapter: deps.webauthnAdapter } : {}),
     callbacks: {
-      onLogoutRequested: () => { gameLogoutHandler?.(); void bell.signOut(); },
+      onLogoutRequested: () => gameLogoutHandler?.(),
       onSessionChange: (session) => {
         const member = memberOf(session);
         guest.session(session);

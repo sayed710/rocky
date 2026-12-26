@@ -58,7 +58,7 @@ test('a refused, expired and accepted push are told apart', async () => {
   const send = (status: number) => sendPush({ endpoint: ENDPOINT, ...browserKeys() }, { payload: { title: 'Hi' }, topic: 'abc', ttlSec: 60 },
     { keys: vapidKeys(TEST_SECRET), subject: 'https://morphy.example' }, START_MS, undefined,
     async (_url, init) => { calls.push(init!); return new Response(null, { status }); });
-  assert.deepEqual([await send(201), await send(410), await send(404), await send(403), await send(429)], ['sent', 'gone', 'gone', 'gone', 429]);
+  assert.deepEqual([await send(201), await send(410), await send(404), await send(403), await send(429)], ['sent', 'gone', 'gone', 403, 429]);
   assert.equal(calls[0]!.redirect, 'manual');
   assert.equal((calls[0]!.headers as Record<string, string>)['TTL'], '60');
 });
@@ -93,7 +93,7 @@ test('the worker tells a device once, after giving the page time to show it', as
   await put('a');
   await worker.pass();
   assert.equal(sent.length, 0, 'the page may still show it');
-  now += 10_000;
+  now += 40_000;
   await worker.pass();
   await worker.pass();
   assert.deepEqual(sent.map(({ endpoint, body }) => [endpoint.slice(-3), body]).sort(), [['one', 'From Rana'], ['two', 'من Rana']]);
@@ -107,12 +107,16 @@ test('the worker tells a device once, after giving the page time to show it', as
 
   answer = 500;
   await put('d');
-  now += 10_000;
-  await worker.pass();
+  now += 40_000;
+  for (const wait of [0, 29_000, 1_000, 119_000, 1_000, 600_000]) {
+    now += wait;
+    await worker.pass();
+  }
+  assert.equal(sent.length, 2 + 3 * 2, 'a busy push service is asked twice more, not over and over');
   assert.equal(warned.length, 2);
   answer = 'gone';
   await put('e');
-  now += 10_000;
+  now += 40_000;
   await worker.pass();
   assert.deepEqual(await notifications.subscriptions(['me']), []);
   assert.equal((await notifications.subscriptions(['other'])).length, 1);

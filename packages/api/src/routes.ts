@@ -4352,8 +4352,8 @@ export function buildRouter(deps: RouteDeps): Router {
       const msgId = ids.next();
       try {
         const msg = await repo.sendMessage(msgId, convId, actorId, messageText, new Date(clock.now()));
-        const { participantA, participantB } = await repo.getConversation(convId, actorId);
-        await notify(ctx, { userId: participantA === actorId ? participantB : participantA, kind: 'message', subject: convId, actorId });
+        await tell(ctx, repo.getConversation(convId, actorId).then(({ participantA, participantB }) =>
+          notify(ctx, { userId: participantA === actorId ? participantB : participantA, kind: 'message', subject: convId, actorId })));
         return json(201, messageView(msg));
       } catch (err) {
         mapMessagingError(err);

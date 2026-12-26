@@ -135,6 +135,20 @@ test('an agreement under an older key is made again', async ({ page }) => {
   expect(sent.length).toBe(1);
 });
 
+test('the switch appears once the service worker of a first visit is there', async ({ page }) => {
+  await withPush(page);
+  await page.addInitScript(() => {
+    const { getRegistration } = navigator.serviceWorker;
+    let asked = 0;
+    navigator.serviceWorker.getRegistration = async () => (asked++ ? getRegistration.call(navigator.serviceWorker) : undefined);
+  });
+  await start(page);
+  await page.goto('/leaderboard');
+  await expect(bell(page)).toHaveAttribute('data-count', '2');
+  await bell(page).click();
+  await expect(page.getByRole('checkbox', { name: 'Notify me on this device' })).toBeVisible();
+});
+
 test('a browser that blocks notifications says where to allow them', async ({ page }) => {
   await withPush(page, 'denied');
   await start(page);

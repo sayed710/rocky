@@ -21,12 +21,13 @@ a message or a new follower: only someone who opened the right page found out.
 5. The bell asks every 30 seconds while the page is visible, and at once when the reader comes back.
 6. A device is told by Web Push (RFC 8030, 8188, 8291 and 8292), written with `node:crypto` and no new dependency. The
    key pair is derived from `ACCESS_TOKEN_SECRET`, so there is nothing to configure.
-7. A worker in the API sends what is still unread after 10 seconds. It marks a row before it sends, so two API
-   processes never announce the same thing twice. A crash in between loses the push and not the row behind the bell.
+7. A worker in the API sends what is still unread after 40 seconds, which gives an open page time to show it and mark
+   it read. It marks a row before it sends, so two API processes never announce the same thing twice. A crash in
+   between loses the push and not the row behind the bell. A push service that is busy is asked twice more.
 8. A browser gives us the address that our server calls. Only the push services of Google, Mozilla, Microsoft and
    Apple are accepted.
-9. Signing out ends the subscription of that browser. There is no route for it: the push service answers that the
-   subscription is gone, and the row is deleted.
+9. A session that ends, for whatever reason, ends the subscription of that browser. There is no route for it: the
+   push service answers that the subscription is gone, and the row is deleted.
 
 ## Consequences
 
