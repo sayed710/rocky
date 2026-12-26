@@ -14,7 +14,8 @@ knowing openings or having an account. Another site has it with a fixed collecti
 1. The boards are made, not stored. The maker starts from the last piece and undoes captures, so every board can be
    cleared. Of several boards it keeps the one that somebody who takes at random would clear least often.
 2. A number decides the board. `/solo?level=<n>` is one of 999 levels of 3 to 12 pieces and `/solo/today` is the board
-   of the day, easier on Monday than on Sunday. Both are the same for everybody, so they can be shared by their address.
+   of the day, easier on Monday than on Sunday. Both are the same for everybody, so they can be shared by their address: the one of a day is shared as
+   `/solo/today?day=<n>`, and clearing another day's board does not count for the days in a row.
    For the same reason the maker may not change once players have their levels.
 3. `/solo/rush` is three minutes for as many boards as possible. A board may be left out for ten seconds.
 4. The hint is computed, not stored: it shows a capture that still leads to the end, or says that there is none any more
