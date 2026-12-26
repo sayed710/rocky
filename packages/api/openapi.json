@@ -552,7 +552,7 @@
             }
           },
           "409": {
-            "description": "`details.reason` = `active_human_game` or `owns_team`: finish or hand over first",
+            "description": "`details.reason` = `active_human_game`, `in_tournament` or `owns_team`: finish, leave or hand over first",
             "content": {
               "application/json": {
                 "schema": {
@@ -563,6 +563,16 @@
           },
           "429": {
             "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Game creation coordination is temporarily unavailable",
             "content": {
               "application/json": {
                 "schema": {

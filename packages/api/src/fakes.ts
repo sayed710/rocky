@@ -119,12 +119,16 @@ export class InMemoryUsersRepository implements UsersRepository {
     return row;
   }
 
+  /** What stops a deletion, for tests: teams and tournaments live in other fakes. */
+  deletionBlock: AccountDeletion | null = null;
+
   async deleteAccount(userId: string): Promise<AccountDeletion> {
+    if (this.deletionBlock) return this.deletionBlock;
     const user = this.byId.get(userId);
     if (!user || user.flags['deleted']) return 'missing';
     this.retired.add(user.handle.toLowerCase());
     this.byId.set(userId, {
-      ...user, handle: DELETED_HANDLE_PREFIX + randomBytes(4).toString('hex'),
+      ...user, handle: DELETED_HANDLE_PREFIX + randomBytes(8).toString('hex'),
       email: null, emailHash: null, emailVerifiedAt: null, country: null, flags: { ...user.flags, deleted: true },
     });
     this.passwords.delete(userId);

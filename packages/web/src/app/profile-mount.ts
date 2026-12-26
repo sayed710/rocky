@@ -156,6 +156,8 @@ interface ProfileMountDependencies {
   readonly client: GambitClient;
   readonly handle: string | null;
   readonly getCurrentSession: () => AuthSession | null;
+  /** The account is gone: the page has to stop acting as it. */
+  readonly onAccountDeleted?: () => void;
   readonly restorePromise: Promise<AuthSession | null>;
   readonly webauthnAdapter?: WebAuthnAdapter;
   readonly i18n: I18nManager;
@@ -693,7 +695,7 @@ export function mountProfile(deps: ProfileMountDependencies): MountedProfile {
 
     const deleteEl = doc.getElementById('delete-account');
     if (deleteEl) {
-      const open = (): void => openDeleteAccount(doc, i18n.locale === 'ar', (password) => client.auth.deleteAccount(password));
+      const open = (): void => openDeleteAccount(doc, i18n.locale === 'ar', (password) => client.auth.deleteAccount(password).then(deps.onAccountDeleted));
       deleteEl.addEventListener('click', open);
       deleteUnbind = () => deleteEl.removeEventListener('click', open);
     }

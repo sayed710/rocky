@@ -723,7 +723,8 @@ export function buildRouter(deps: RouteDeps): Router {
       responses: {
         204: [undefined, 'Deleted. Games stay, under a name that says nothing'],
         403: ['Error', '`details.reason` = `wrong_password`'],
-        409: ['Error', '`details.reason` = `active_human_game` or `owns_team`: finish or hand over first'],
+        409: ['Error', '`details.reason` = `active_human_game`, `in_tournament` or `owns_team`: finish, leave or hand over first'],
+        503: ['Error', 'Game creation coordination is temporarily unavailable'],
         429: ['Error', 'Too many attempts'],
       },
     }),
@@ -732,7 +733,7 @@ export function buildRouter(deps: RouteDeps): Router {
       const { userId } = requireAuth(ctx);
       await admit([{ key: `delete-account:${userId}`, limit: config.rateLimit.login.perHandleIp }]);
       const password = reqString(strictObject(ctx.body, ['password']), 'password', { max: 1024 });
-      // An opponent would be left waiting for someone who can never come back.
+      // The database asks again once nobody can start a game with this player.
       const active = await repos.events.findActiveGamesByPlayer(userId);
       if (active.some(({ players }) => isHumanGamePlayers(players))) {
         throw HttpError.conflict('finish the games you are playing first', { reason: 'active_human_game' });
@@ -1727,7 +1728,8 @@ export function buildRouter(deps: RouteDeps): Router {
         { key: `player-report:ip:${ctx.ip ?? 'unknown'}`, limit: config.rateLimit.playerReport.perIp },
         { key: `player-report:pair:${actorId}:${subjectId}`, limit: config.rateLimit.playerReportRepeat.perPair },
       ]);
-      if (!(await repos.users.findById(subjectId))) throw HttpError.notFound('user not found');
+      const subject = await repos.users.findById(subjectId);
+      if (!subject || subject.flags['deleted']) throw HttpError.notFound('user not found');
       if (gameId !== null) {
         // The event log, not the rebuildable `games` projection, says who played.
         const created = (await repos.events.load(gameId))[0]?.event;
@@ -3543,6 +3545,8 @@ export function buildRouter(deps: RouteDeps): Router {
         }
         targetId = reqString(ctx.body as Record<string, unknown>, 'playerId');
       }
+      // Tournaments keep their players outside the reach of the database's own check.
+      if ((await repos.users.findByIds([targetId]))[0]?.flags['deleted']) throw HttpError.notFound('user not found');
 
       const stored = await deps.tournamentRepo.findById(ctx.params['id']!);
       const snap = stored?.snapshot;

@@ -171,6 +171,7 @@ test.describe('Account security — active sessions', () => {
     await dialog.getByLabel('Your password').fill(PASSWORD);
     await dialog.getByRole('button', { name: 'Delete my account' }).click();
     await expect(dialog.getByRole('status')).toContainText('Your account is deleted');
+    await expect(page.locator('#auth-logout')).toBeHidden();
     expect((await request.get(`/v1/users/${handle}`)).status()).toBe(404);
     expect((await request.post('/v1/auth/login', { data: { handle, password: PASSWORD } })).status()).toBe(401);
 

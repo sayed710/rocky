@@ -41,8 +41,11 @@ export interface NewUser {
 /** How the name of a deleted account starts. Nobody can register one like it. */
 export const DELETED_HANDLE_PREFIX = 'deleted-';
 
-/** `owns_team`: other people are in a team that would lose its owner. `missing`: there is no such account. */
-export type AccountDeletion = 'deleted' | 'owns_team' | 'missing';
+/**
+ * What stops a deletion: a game with another person, a tournament that is not over, or a team whose other members
+ * would lose its owner. `missing`: there is no such account.
+ */
+export type AccountDeletion = 'deleted' | 'active_human_game' | 'in_tournament' | 'owns_team' | 'missing';
 
 export interface UsersRepository {
   dailyHistory(userId:string):Promise<{day:number;onTime:boolean}[]>;

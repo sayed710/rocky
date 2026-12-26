@@ -23,7 +23,7 @@ test('a deleted account has no name, no address and no way back in', async () =>
     assert.equal(response.status, 204);
 
     const row = (await h.repos.users.findById(mina.id))!;
-    assert.match(row.handle, new RegExp(`^${DELETED_HANDLE_PREFIX}[0-9a-f]{8}$`));
+    assert.match(row.handle, new RegExp(`^${DELETED_HANDLE_PREFIX}[0-9a-f]{16}$`));
     assert.deepEqual([row.email, row.emailHash, row.emailVerifiedAt, row.country], [null, null, null, null]);
     assert.equal((await h.json('GET', '/v1/users/Mina')).status, 404);
     assert.equal((await h.json('GET', `/v1/users/${row.handle}`)).status, 404);
@@ -68,13 +68,35 @@ test('an opponent is not left behind in a running game', async () => {
   } finally { await h.close(); }
 });
 
-test('a team is handed over before its owner goes', async () => {
+test('a team is handed over and a tournament left before the player goes', async () => {
   const h = await startHarness();
   try {
     const hana = await player(h, 'Hana');
-    h.repos.users.deleteAccount = async () => 'owns_team';
-    const refused = await remove(h, hana.token);
-    assert.equal(refused.status, 409);
-    assert.equal(refused.body.error.details.reason, 'owns_team');
+    for (const reason of ['owns_team', 'in_tournament', 'active_human_game'] as const) {
+      h.repos.users.deletionBlock = reason;
+      const refused = await remove(h, hana.token);
+      assert.deepEqual([refused.status, refused.body.error.details.reason], [409, reason]);
+    }
+    assert.equal((await h.json('GET', '/v1/users/me', { token: hana.token })).status, 200);
+  } finally { await h.close(); }
+});
+
+test('a finished deletion is not reported as a failure', async () => {
+  const h = await startHarness();
+  try {
+    const laila = await player(h, 'Laila');
+    h.repos.audit.record = async () => { throw new Error('audit is down'); };
+    assert.equal((await remove(h, laila.token)).status, 204);
+    assert.equal((await h.json('GET', '/v1/users/Laila')).status, 404);
+  } finally { await h.close(); }
+});
+
+test('a token that outlives its account opens no tournament place', async () => {
+  const h = await startHarness();
+  try {
+    const adam = await player(h, 'Adam');
+    assert.equal((await remove(h, adam.token)).status, 204);
+    const place = await h.json('POST', `/v1/tournaments/${uuidv7()}/participants`, { token: adam.token, body: {} });
+    assert.deepEqual([place.status, place.body.error.message], [404, 'user not found']);
   } finally { await h.close(); }
 });
