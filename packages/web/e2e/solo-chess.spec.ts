@@ -72,6 +72,22 @@ test('today’s board is the same for everybody and counts the days', async ({ p
   await expect(page).toHaveURL(/\/solo$/);
 });
 
+test('a board of the day that a friend sends stays that board, and a page left open gets the new one', async ({ page }) => {
+  const today = localDay();
+  await page.clock.install();
+  await open(page, `/solo/today?day=${today - 3}`);
+  await clear(page, dayBoard(today - 3));
+  await expect(said(page)).toContainText('your friend sent');
+  await expect(figure(page, 2)).toHaveText('0');
+  await page.goto(`/solo/today?day=${today + 9}`);
+  await clear(page, dayBoard(today));
+  await expect(figure(page, 0)).toHaveText('1');
+  await page.clock.setSystemTime(Date.now() + 86_400_000);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await clear(page, dayBoard(today + 1));
+  await expect(figure(page, 0)).toHaveText('2');
+});
+
 test('three minutes against the clock', async ({ page }) => {
   await page.clock.install();
   await page.addInitScript(() => { Math.random = () => 0.25; });

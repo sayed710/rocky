@@ -23,7 +23,8 @@ test('a finished game between equals becomes a file with clocks', () => {
 
 test('games that cannot be guessed fairly are left out', () => {
   const players = (white: object) => ({ players: { ...raw().players, white: { user: { name: 'Anna' }, rating: 1500, ...white } } });
-  for (const bad of [{ status: 'aborted' }, { variant: 'atomic' }, { moves: 'e4 e5' }, { id: '../../x' }, players({ rating: 1200 }), players({ rating: '1500' }), players({ berserk: true }), players({ provisional: true }), players({ user: null })]) {
+  for (const bad of [{ status: 'aborted' }, { variant: 'atomic' }, { moves: 'e4 e5' }, { id: '../../x' }, players({ rating: 1200 }), players({ rating: '1500' }), players({ berserk: true }), players({ provisional: true }), players({ user: null }),
+    { players: { white: { user: { name: 'A' }, rating: 2700 }, black: { user: { name: 'B' }, rating: 2720 } } }]) {
     assert.equal(gameOf(raw(bad)), null, JSON.stringify(bad));
   }
   assert.equal(gameOf(null), null);
@@ -49,12 +50,12 @@ test('every strength is as likely as another, and a game is not shown twice whil
   const draw = (random: number, seen: readonly string[] = []): string | undefined => drawGame(pool, new Set(seen), () => random)?.id;
   assert.deepEqual([draw(0), draw(0.475), draw(0.99)], ['a', 'c', 'e']);
   assert.equal(draw(1, ['e']), 'd');
-  assert.equal(draw(0, ['a', 'b', 'c', 'd', 'e']), 'a', 'better an old game than none');
+  assert.equal(draw(0, ['a', 'b', 'c', 'd', 'e']), undefined, 'a guessed game is not guessed again');
   assert.equal(drawGame([], new Set()), null);
 });
 
 test('points fall with the distance', () => {
-  assert.deepEqual([0, 50, 275, 500, 900].map((off) => marks(1500 + off, 1500)), [100, 100, 50, 0, 0]);
+  assert.deepEqual([0, 50, 51, 275, 500, 900].map((off) => marks(1500 + off, 1500)), [100, 100, 99, 50, 0, 0]);
   assert.equal(marks(1300, 1500), marks(1700, 1500));
 });
 

@@ -19,6 +19,7 @@ test('every move takes the first piece in its way, never the king, and a pawn ta
   assert.deepEqual(named(board('Kd4', 'Pd5')), ['d4d5']);
   assert.deepEqual(named(board('Nb1', 'Pd2', 'Ph8')), ['b1d2']);
   assert.deepEqual(named(board('Bh1', 'Pa8')), ['h1a8'], 'nothing goes round the edge');
+  assert.deepEqual(named(board('Pd7', 'Ne8')), [], 'nothing is promoted');
 });
 
 test('a piece takes twice and then stands still', () => {

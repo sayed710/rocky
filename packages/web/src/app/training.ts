@@ -1008,8 +1008,8 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     ] as const){
       const link=el('a',label,'button');
       link.href=path;
-      // A server without puzzles takes these links off the page.
-      if(path.startsWith('/puzzles'))link.dataset.route='puzzles';
+      // A server without puzzles takes its links off the page.
+      link.dataset.route=path.startsWith('/puzzles')?'puzzles':path==='/solo'?'solo':'rating-guess';
       link.append(el('small',detail));
       grid.append(link);
     }

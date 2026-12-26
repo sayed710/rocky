@@ -80,11 +80,18 @@ export function mountRatingGuess({ doc, root: page, i18n }: RatingGuessOptions) 
     return true;
   };
 
+  const seen = (): Set<string> => new Set([...readGuesses(win).seen, ...answers.map((one) => one.game.id)]);
+  /** A new game whose moves can be played; one that cannot be read is dropped. */
+  function deal(): void {
+    for (const known = seen(); ;) {
+      game = drawGame(pool, known);
+      try { parsed = parsePgn(game?.pgn ?? ''); return; } catch { pool = pool.filter((one) => one !== game); }
+    }
+  }
   /** The next game, as soon as there is one. */
   function open(): void {
     stop();
-    game = drawGame(pool, new Set([...readGuesses(win).seen, ...answers.map((one) => one.game.id)]));
-    parsed = parsePgn(game?.pgn ?? '');
+    deal();
     node = parsed.root;
     guess = MIDDLE;
     told = chosen = false;
@@ -100,36 +107,43 @@ export function mountRatingGuess({ doc, root: page, i18n }: RatingGuessOptions) 
     draw();
   }
   function next(): void {
-    if (answers.length < GAMES) { open(); return; }
+    if (answers.length < GAMES) {
+      open();
+      if (!game) void look();
+      return;
+    }
     finished = true;
     stop();
     draw();
   }
-  async function start(): Promise<void> {
+  function start(): void {
     finished = false;
     answers = [];
     copied = '';
     toBeat = readGuesses(win).best;
-    trouble = null;
     // Games left from the round before are shown at once; new ones follow.
     open();
-    const seen = new Set(readGuesses(win).seen);
-    if (looking || pool.filter(({ id }) => !seen.has(id)).length >= PLENTY) return;
+    const known = seen();
+    if (pool.filter(({ id }) => !known.has(id)).length < PLENTY) void look();
+  }
+  async function look(): Promise<void> {
+    trouble = null;
+    draw();
+    if (looking) return;
     looking = true;
+    const known = seen();
     try {
       await findGames((found) => {
         if (disposed) return;
-        const known = new Set(pool.map(({ id }) => id));
-        pool = [...pool, ...found.filter(({ id }) => !known.has(id))];
+        pool = [...pool, ...found];
         if (!game) open();
-      }, () => !disposed);
+      }, () => !disposed, (id) => !known.has(id) && !pool.some((one) => one.id === id));
+      // What came may have been unreadable, or guessed while the rest was on its way.
+      if (!game) trouble = new ImportError('missing');
     } catch (error) {
-      if (disposed || game) return;
-      trouble = error;
-      draw();
-    } finally {
-      looking = false;
-    }
+      if (!game) trouble = error;
+    } finally { looking = false; }
+    if (!disposed && trouble) draw();
   }
 
   function share(): void {
@@ -163,8 +177,8 @@ export function mountRatingGuess({ doc, root: page, i18n }: RatingGuessOptions) 
     const scale = el(doc, 'div', { class: 'guess-scale', dir: 'ltr' });
     const submit = button(t('This is my guess', 'هذا تخميني'), answer, 'button primary');
     const onward = button('', next, 'button primary');
-    const again = button(t('Another round', 'جولة أخرى'), () => void start(), 'button primary');
-    const retry = button(t('Try again', 'حاول مرة أخرى'), () => void start(), 'button primary');
+    const again = button(t('Another round', 'جولة أخرى'), start, 'button primary');
+    const retry = button(t('Try again', 'حاول مرة أخرى'), () => void look(), 'button primary');
     const analyse = button(t('Analyse', 'حلّلها'), () => { if (game) goTo(win, '/analysis', { analysis: { pgn: game.pgn, at: pathTo(node).map(({ uci }) => uci) } }); });
     const sent = button(t('Copy the result', 'انسخ النتيجة'), share);
     const actions = el(doc, 'div', { class: 'rg-actions solo-actions' }, submit, onward, again, retry, analyse, sent);
@@ -197,7 +211,7 @@ export function mountRatingGuess({ doc, root: page, i18n }: RatingGuessOptions) 
     }
     function words(): readonly [string, string] {
       if (copied) return [title.textContent ?? '', copied];
-      if (trouble) return [t('No games just now', 'لا مباريات الآن'), trouble instanceof ImportError && trouble.reason === 'busy' ? t('Lichess asks us to slow down. Try again in a minute.', 'طلبات كثيرة على Lichess. حاول مرة أخرى بعد دقيقة.') : t('Lichess did not answer. Check your connection and try again.', 'لم يستجب Lichess. تأكّد من اتصالك ثم حاول مرة أخرى.')];
+      if (trouble) return [t('No games just now', 'لا مباريات الآن'), trouble instanceof ImportError && trouble.reason === 'missing' ? t('You have guessed every game there is right now. New ones come all the time: try again in a few minutes.', 'خمّنت كل المباريات المتاحة الآن. تصل مباريات جديدة باستمرار، فحاول مرة أخرى بعد دقائق.') : trouble instanceof ImportError && trouble.reason === 'busy' ? t('Lichess asks us to slow down. Try again in a minute.', 'طلبات كثيرة على Lichess. حاول مرة أخرى بعد دقيقة.') : t('Lichess did not answer. Check your connection and try again.', 'لم يستجب Lichess. تأكّد من اتصالك ثم حاول مرة أخرى.')];
       if (!game) return [t('Looking for games…', 'نبحث عن مباريات…'), ''];
       if (finished) {
         const all = points();
@@ -297,7 +311,7 @@ export function mountRatingGuess({ doc, root: page, i18n }: RatingGuessOptions) 
   }
 
   build();
-  void start();
+  start();
   const offKeys = onStepKeys(doc, (key) => !finished && step({ ArrowRight: node.children[0], ArrowLeft: node.parent, Home: parsed.root, End: lineEnd(parsed.root) }[key], key === 'ArrowRight' || key === 'End'));
   const offLocale = i18n.onLocaleChange(() => { tearDown(); copied = ''; build(); });
 

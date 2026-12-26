@@ -17,6 +17,7 @@ export interface SoloPiece { readonly role: SoloRole; readonly left: number }
 
 const ROLES = 'pnbrqk';
 const EMPTY = '.';
+const LAST_RANK = 56;
 /** How often one piece may take. */
 export const TAKES = 2;
 const A = 97;
@@ -57,7 +58,8 @@ export function captures(board: SoloBoard): Capture[] {
     if (!piece?.left) continue;
     for (const line of rays(piece.role, from)) {
       const to = line.find((square) => board[square] !== EMPTY);
-      if (to !== undefined && pieceAt(board, to)!.role !== 'k') found.push([from, to]);
+      // A pawn does not take on the last rank: nothing is promoted here.
+      if (to !== undefined && pieceAt(board, to)!.role !== 'k' && (piece.role !== 'p' || to < LAST_RANK)) found.push([from, to]);
     }
   }
   return found;
@@ -105,10 +107,10 @@ function unwind(random: Random, size: number, king: boolean): SoloBoard | null {
     const from = rays(role, at, true).flatMap((line) => {
       const stop = line.findIndex((square) => board[square] !== EMPTY);
       return stop < 0 ? line : line.slice(0, stop);
-    }).filter((square) => role !== 'p' || (square >= 8 && at < 56));
+    }).filter((square) => role !== 'p' || (square >= 8 && at < LAST_RANK));
     if (!from.length) continue;
     const taken = oneOf<SoloRole>(random, SUPPLY);
-    if (taken === 'p' && (at < 8 || at >= 56)) continue;
+    if (taken === 'p' && (at < 8 || at >= LAST_RANK)) continue;
     board = put(put(board, oneOf<number>(random, from), code(role, left + 1)), at, code(taken, 0));
     count++;
   }

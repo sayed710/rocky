@@ -1,3 +1,5 @@
+import { keepText, readKept } from './browser-store.js';
+
 /** What this browser remembers of puzzles solved without a rating, for each player who uses it. */
 export interface Bank { readonly solved: ReadonlySet<string>; readonly missed: ReadonlySet<string>; readonly played: ReadonlySet<string> }
 
@@ -12,12 +14,8 @@ export function parseBank(record: string, solved = '', missed = ''): Bank {
 export const bankRecord = ({ solved, missed, played }: Bank): string => [solved, missed, played].map((set) => [...set].join(',')).join('|');
 
 export function readBank(win: Window, userId: string | undefined): Bank {
-  try {
-    const [record, solved, missed] = ['bankProgress', 'bankSolved', 'bankMissed'].map((name) => win.localStorage.getItem(keyOf(userId, name)) ?? '');
-    return parseBank(record!, solved, missed);
-  } catch {
-    return parseBank('');
-  }
+  const [record, solved, missed] = ['bankProgress', 'bankSolved', 'bankMissed'].map((name) => readKept(win, keyOf(userId, name)) ?? '');
+  return parseBank(record!, solved, missed);
 }
 
 /** The latest try counts: a puzzle missed once and then solved unaided is solved. */
@@ -25,5 +23,5 @@ export function rememberPuzzle(win: Window, userId: string | undefined, id: stri
   const { solved, missed, played } = readBank(win, userId);
   const without = (set: ReadonlySet<string>): Set<string> => new Set([...set].filter((one) => one !== id));
   const next = { solved: right ? without(solved).add(id) : without(solved), missed: right ? without(missed) : without(missed).add(id), played: without(played).add(id) };
-  try { win.localStorage.setItem(keyOf(userId, 'bankProgress'), bankRecord(next)); } catch { /* It counts for this visit only. */ }
+  keepText(win, keyOf(userId, 'bankProgress'), bankRecord(next));
 }
