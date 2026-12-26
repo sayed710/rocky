@@ -10,7 +10,9 @@ import { openingVacations } from '@chess-platform/persistence';
  */
 
 import type { Variant } from '@chess-platform/core';
+import { randomBytes } from 'node:crypto';
 import type {
+  AccountDeletion,
   GameFinish,
   GamesRepository,
   GameStart,
@@ -41,7 +43,7 @@ import type {
   LoginStepUpCheck,
   IdentityTokensRepository,
 } from '@chess-platform/persistence';
-import { ArenaFormatMismatchError, assertArenaMutation, DuplicateUserError, VersionConflictError, SEEK_TTL_MS, SPEEDS } from '@chess-platform/persistence';
+import { ArenaFormatMismatchError, assertArenaMutation, DELETED_HANDLE_PREFIX, DuplicateUserError, VersionConflictError, SEEK_TTL_MS, SPEEDS } from '@chess-platform/persistence';
 
 import { InMemoryLearningRepository } from '@chess-platform/learning';
 import type { AuditEntry, AuditRepository } from './ports/audit';
@@ -78,6 +80,7 @@ export class InMemoryUsersRepository implements UsersRepository {
   private readonly byId = new Map<string, UserRow>();
   private readonly passwords = new Map<string, string>();
   private readonly roles = new Map<string, Set<Role>>();
+  private readonly retired = new Set<string>();
 
   constructor(private readonly clock: Clock = systemClock) {}
 
@@ -116,6 +119,21 @@ export class InMemoryUsersRepository implements UsersRepository {
     return row;
   }
 
+  async deleteAccount(userId: string): Promise<AccountDeletion> {
+    const user = this.byId.get(userId);
+    if (!user || user.flags['deleted']) return 'missing';
+    this.retired.add(user.handle.toLowerCase());
+    this.byId.set(userId, {
+      ...user, handle: DELETED_HANDLE_PREFIX + randomBytes(4).toString('hex'),
+      email: null, emailHash: null, emailVerifiedAt: null, country: null, flags: { ...user.flags, deleted: true },
+    });
+    this.passwords.delete(userId);
+    this.roles.delete(userId);
+    this.daily.delete(userId);
+    for (const kind of ['stars', 'library', 'profile']) this.collections.delete(userId + '/' + kind);
+    return 'deleted';
+  }
+
   private hasEmail(email: string): boolean {
     return [...this.byId.values()].some((row) => row.email?.toLowerCase() === email.toLowerCase());
   }
@@ -137,6 +155,7 @@ export class InMemoryUsersRepository implements UsersRepository {
 
   private hasHandle(handle: string): boolean {
     const lower = handle.toLowerCase();
+    if (this.retired.has(lower)) return true;
     for (const row of this.byId.values()) {
       if (row.handle.toLowerCase() === lower) return true;
     }
@@ -187,7 +206,7 @@ export class InMemoryUsersRepository implements UsersRepository {
   async findByHandle(handle: string): Promise<UserRow | null> {
     const lower = handle.toLowerCase();
     for (const row of this.byId.values()) {
-      if (row.handle.toLowerCase() === lower) return row;
+      if (row.handle.toLowerCase() === lower && !row.flags['deleted']) return row;
     }
     return null;
   }

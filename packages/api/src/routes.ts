@@ -19,6 +19,7 @@ import { coreFenValidator } from './analysis/fen-validator.js';
 import type { TiebreakKey } from '@chess-platform/tournament';
 import {
   DEFAULT_RATING,
+  DELETED_HANDLE_PREFIX,
   PLAYER_REPORT_ACTIONS,
   PLAYER_REPORT_DETAIL_MAX,
   PLAYER_REPORT_NOTE_MAX,
@@ -516,7 +517,9 @@ export function buildRouter(deps: RouteDeps): Router {
       if (BOT_ACCOUNTS.some((bot) => bot.handle.toLowerCase() === handle.toLowerCase())) {
         throw HttpError.conflict('handle is reserved');
       }
-      if (handle.toLowerCase().startsWith(GUEST_HANDLE_PREFIX.toLowerCase())) throw HttpError.conflict('handle is reserved');
+      if ([GUEST_HANDLE_PREFIX, DELETED_HANDLE_PREFIX].some((prefix) => handle.toLowerCase().startsWith(prefix.toLowerCase()))) {
+        throw HttpError.conflict('handle is reserved');
+      }
       const password = reqString(body, 'password', { min: 8, max: 1024 });
       // Required (audit P1-1): a password account's verified email is its step-up proof.
       const email = reqString(body, 'email', { max: 320, trim: true, pattern: EMAIL_ADDRESS_PATTERN });
@@ -707,6 +710,35 @@ export function buildRouter(deps: RouteDeps): Router {
       // only ever resolved against this caller's own sessions. See AuthService.revokeSession.
       await auth.revokeSession(identity.userId, ctx.params['id']!, meta(ctx));
       return noContent();
+    },
+  );
+
+  router.post(
+    '/v1/auth/delete-account',
+    doc({
+      summary: "Delete the caller's account for good",
+      tags: ['auth'],
+      security: 'bearer',
+      requestSchema: 'DeleteAccountRequest',
+      responses: {
+        204: [undefined, 'Deleted. Games stay, under a name that says nothing'],
+        403: ['Error', '`details.reason` = `wrong_password`'],
+        409: ['Error', '`details.reason` = `active_human_game` or `owns_team`: finish or hand over first'],
+        429: ['Error', 'Too many attempts'],
+      },
+    }),
+    AUTHED,
+    async (ctx) => {
+      const { userId } = requireAuth(ctx);
+      await admit([{ key: `delete-account:${userId}`, limit: config.rateLimit.login.perHandleIp }]);
+      const password = reqString(strictObject(ctx.body, ['password']), 'password', { max: 1024 });
+      // An opponent would be left waiting for someone who can never come back.
+      const active = await repos.events.findActiveGamesByPlayer(userId);
+      if (active.some(({ players }) => isHumanGamePlayers(players))) {
+        throw HttpError.conflict('finish the games you are playing first', { reason: 'active_human_game' });
+      }
+      await auth.deleteAccount(userId, password, meta(ctx));
+      return { status: 204, headers: { 'Set-Cookie': clearRefreshCookie(cookieOpts) } };
     },
   );
 
@@ -1359,7 +1391,7 @@ export function buildRouter(deps: RouteDeps): Router {
       if (games.length === 0) throw HttpError.notFound('no rated games in this pool');
       const best = bestWin(games);
       const opponent = best && await repos.users.findById(best.opponentId);
-      return json(200, ratingStats(games, opponent?.handle ?? null), { 'Cache-Control': 'public, max-age=60' });
+      return json(200, ratingStats(games, opponent && !opponent.flags['deleted'] ? opponent.handle : null), { 'Cache-Control': 'public, max-age=60' });
     },
   );
 
@@ -1419,7 +1451,7 @@ export function buildRouter(deps: RouteDeps): Router {
       const role = parseRole(reqString(body, 'role'));
       const targetId = ctx.params['userId']!;
       const target = await repos.users.findById(targetId);
-      if (!target) throw HttpError.notFound('user not found');
+      if (!target || target.flags['deleted']) throw HttpError.notFound('user not found');
       await repos.users.addRole(targetId, role);
       await repos.audit.record({
         actorId: actor.userId,
@@ -4325,7 +4357,8 @@ export function buildRouter(deps: RouteDeps): Router {
       // catch this on the users foreign key, but the in-memory adapter has no users to key
       // against and would happily open a conversation with nobody — so the check belongs here,
       // where the answer is the same whichever adapter is wired in.
-      if (!(await repos.users.findById(targetId))) throw HttpError.notFound('user not found');
+      const target = await repos.users.findById(targetId);
+      if (!target || target.flags['deleted']) throw HttpError.notFound('user not found');
       try {
         const conv = await repo.getOrCreateConversation(ids.next(), actorId, targetId, new Date(clock.now()));
         return json(200, conversationView(conv));
@@ -4540,7 +4573,7 @@ export function buildRouter(deps: RouteDeps): Router {
 
   async function requirePlayerExists(playerId: string): Promise<void> {
     const user = await deps.repos.users.findById(playerId);
-    if (!user) {
+    if (!user || user.flags['deleted']) {
       throw HttpError.notFound(`Player '${playerId}' not found`);
     }
   }

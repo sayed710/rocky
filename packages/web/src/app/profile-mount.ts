@@ -9,6 +9,7 @@ import type { Relationship, SelfSocial } from './social-controller.js';
 import { AchievementsController } from './achievements-controller.js';
 import { renderAchievements } from './achievements-view.js';
 import { summaryLabel } from './achievements-helpers.js';
+import { openDeleteAccount } from './delete-account.js';
 import { PasskeysController } from './passkeys-controller.js';
 import { openReport } from './page-actions.js';
 import { renderPasskeys } from './passkeys-view.js';
@@ -249,6 +250,7 @@ export function mountProfile(deps: ProfileMountDependencies): MountedProfile {
   let lastSessions: Parameters<typeof renderSessions>[1] | null = null;
   let passkeysCtrl: PasskeysController | null = null;
   let passkeysUnbind = () => {};
+  let deleteUnbind = () => {};
   let sessionsCtrl: SessionsController | null = null;
   let lastSubjectId: string | null = null;
   const isVariant = (val: string): val is Variant => (VARIANTS as readonly string[]).includes(val);
@@ -689,6 +691,13 @@ export function mountProfile(deps: ProfileMountDependencies): MountedProfile {
       passkeysUnbind = () => passkeysRegisterEl.removeEventListener('click', handler);
     }
 
+    const deleteEl = doc.getElementById('delete-account');
+    if (deleteEl) {
+      const open = (): void => openDeleteAccount(doc, i18n.locale === 'ar', (password) => client.auth.deleteAccount(password));
+      deleteEl.addEventListener('click', open);
+      deleteUnbind = () => deleteEl.removeEventListener('click', open);
+    }
+
     sessionsCtrl = new SessionsController({
       client,
       callbacks: {
@@ -1051,6 +1060,7 @@ export function mountProfile(deps: ProfileMountDependencies): MountedProfile {
     ? {
         dispose: (): void => {
           passkeysUnbind();
+          deleteUnbind();
           passkeysCtrl?.dispose();
           // Both account-security controllers are created together on the self-profile and share
           // this one disposal, so neither can be left running when the route goes.

@@ -526,6 +526,23 @@ export class AuthApi {
     });
   }
 
+  /** Delete the signed-in account for good, and sign out here and in every other tab. */
+  async deleteAccount(password: string): Promise<void> {
+    // Refreshing takes the cookie lock too, so it is done before the lock is held.
+    const token = await this.session.validAccessToken();
+    if (token === undefined) throw new NoSessionError();
+    await this.cookieCoordinator.run(async () => {
+      await this.execute<void>({
+        method: 'POST',
+        path: '/v1/auth/delete-account',
+        body: { password },
+        headers: { authorization: `Bearer ${token}` },
+        credentials: 'include',
+      });
+      this.session.reset();
+    });
+  }
+
   requestPasswordReset(body: PasswordResetRequest): Promise<void> {
     return this.execute<void>({
       method: 'POST',

@@ -510,6 +510,85 @@
         ]
       }
     },
+    "/v1/auth/delete-account": {
+      "post": {
+        "summary": "Delete the caller's account for good",
+        "tags": [
+          "auth"
+        ],
+        "operationId": "post_v1_auth_delete_account",
+        "responses": {
+          "204": {
+            "description": "Deleted. Games stay, under a name that says nothing"
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`details.reason` = `wrong_password`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`details.reason` = `active_human_game` or `owns_team`: finish or hand over first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteAccountRequest"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/auth/password-reset/request": {
       "post": {
         "summary": "Request a password reset",
@@ -18071,6 +18150,19 @@
               "black_win",
               "draw"
             ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "DeleteAccountRequest": {
+        "type": "object",
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string",
+            "maxLength": 1024
           }
         },
         "additionalProperties": false

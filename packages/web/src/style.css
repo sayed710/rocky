@@ -964,6 +964,18 @@ a.button.primary:active {
 .passkeys-actions {
   margin-bottom: 8px;
 }
+.button.delete-account {
+  border-color: var(--ember);
+  background: transparent;
+  color: var(--ember);
+}
+.delete-form {
+  display: grid;
+  gap: 10px;
+}
+.delete-form p {
+  margin: 0;
+}
 .ratings {
   display: flex;
   flex-direction: column;
