@@ -26,6 +26,7 @@ test('every line is legal, ends with a move of the player, and is named and expl
     assert.ok(sharedMoves(opening).length > 0, id);
     assert.deepEqual(parseRoute(routeToPath({ name: 'opening', id })), { name: 'opening', id });
   }
+  assert.equal(OPENING_GROUPS[0]!.name[1], 'الأبيض مع \u20661.e4\u2069', 'a numbered move reads from left to right');
   assert.deepEqual(parseRoute('/openings/nothing'), { name: 'not-found' });
 });
 
