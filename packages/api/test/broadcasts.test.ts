@@ -5,7 +5,7 @@ import { createMistakePrediction } from '../src/analysis/composition.js';
 import type { AnalysisPort } from '../src/analysis/service.js';
 import { gameFrom, moveFromSan } from '../src/broadcasts/board-cloud.js';
 import { BroadcastService } from '../src/broadcasts/broadcast-service.js';
-import { announcements, ORGANISER_PAGES } from '../src/broadcasts/organisers.js';
+import { announcements, findTournaments, ORGANISER_PAGES } from '../src/broadcasts/organisers.js';
 import { GameReviewService } from '../src/game-review/service.js';
 import { NullLogger } from '../src/ports/logger.js';
 import { startHarness } from './helpers.js';
@@ -72,6 +72,54 @@ test('an organiser who did not answer is asked again soon, and the others are le
   assert.deepEqual((await service.all()).map(({ event }) => event.id), [CUP, OLD]);
   assert.equal(asked.filter((url) => url === ORGANISER_PAGES[0]).length, 2);
   assert.equal(asked.filter((url) => url === ORGANISER_PAGES[1]).length, 1);
+});
+
+test('a round without a date is found by the boards that are on, and one without a move is still to come', async () => {
+  let now = Date.UTC(2026, 11, 26, 12);
+  const { put, asked, fetcher } = hall(() => now);
+  const nobody = { white: null, black: null, result: '*', live: false };
+  put(CUP, 'tournament.json', { name: 'Late Cup', rounds: [{ count: 5, live: 1 }, { count: 1, live: 0 }] });
+  put(CUP, 'round-1/index.json', { date: null, pairings: [nobody, nobody, nobody, nobody, { ...nobody, live: true }] });
+  put(CUP, 'round-1/game-5.json', { live: true, firstMove: now - HOUR, chess960: 518, moves: ['e4'] });
+  put(CUP, 'round-2/index.json', { date: null, pairings: [nobody] });
+  put(CUP, 'round-2/game-1.json', { live: false, firstMove: null, moves: [] });
+  const service = new BroadcastService({ now: () => now }, new NullLogger(), fetcher);
+  const [first] = await service.all();
+  assert.deepEqual([first!.event.name, first!.round.number, first!.round.state, first!.round.startsAt], ['Late Cup', 1, 'live', now - HOUR]);
+  assert.equal((await service.round(`${CUP}-2`)).round.state, 'soon');
+  now += 2 * 60_000;
+  asked.length = 0;
+  await Promise.all([service.round(`${CUP}-1`), service.round(`${CUP}-2`), service.round(CUP)]);
+  assert.equal(asked.filter((url) => url.endsWith(`${CUP}/tournament.json`)).length, 1, 'three visitors, one question');
+});
+
+test('a move corrected after the game is seen, but an old round is left alone', async () => {
+  let now = Date.UTC(2026, 11, 26, 12);
+  const { put, asked, fetcher } = hall(() => now), service = new BroadcastService({ now: () => now }, new NullLogger(), fetcher);
+  const last = async (): Promise<string | null> => (await service.round(`${CUP}-1`)).games[0]!.lastMove;
+  assert.equal(await last(), 'd2d4');
+  put(CUP, 'round-1/game-1.json', { live: false, firstMove: now - 24 * HOUR, chess960: 518, result: 'DRAW', moves: ['d4', 'd5'] });
+  now += 11 * 60_000;
+  assert.equal(await last(), 'd2d4');
+  now += 11 * 60_000;
+  assert.equal(await last(), 'd7d5');
+  now += 24 * HOUR;
+  asked.length = 0;
+  await last();
+  assert.equal(asked.filter((url) => url.includes('/game-')).filter((url) => url.includes('round-1')).length, 0);
+});
+
+test('an organiser may send us on within his own website only', async () => {
+  const asked: string[] = [], links: Record<string, string> = { 'https://www.club.example/live': 'https://club.example/live', 'https://www.trap.example/live': 'http://169.254.169.254/latest', 'https://www.round.example/live': '/live' };
+  const fetcher = (async (url: string, init: RequestInit) => {
+    asked.push(url);
+    assert.equal(init.redirect, 'manual');
+    return links[url] ? new Response(null, { status: 301, headers: { location: links[url] } }) : new Response(`view.livechesscloud.com/#${CUP}`);
+  }) as unknown as typeof fetch;
+  const { found, silent } = await findTournaments(fetcher, Object.keys(links));
+  assert.deepEqual([...found.keys()], [CUP]);
+  assert.deepEqual(silent, ['https://www.trap.example/live', 'https://www.round.example/live']);
+  assert.ok(!asked.some((url) => url.includes('169.254')));
 });
 
 test('a round shows its boards with their clocks, and is asked for once however many look', async () => {

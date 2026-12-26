@@ -36,7 +36,7 @@ const boards = (first: object) => [
 ];
 
 /** `kinds`: what the server has judged so far. */
-interface Relay { moves: string[]; result?: string; state?: string; down?: boolean; kinds?: string[] }
+interface Relay { moves: string[]; result?: string; state?: string; down?: boolean; /** The boards answer, but not with the moves of a game. */ unread?: boolean; kinds?: string[] }
 
 async function relay(page: Page, path: string, now: Relay, { signedIn = false, locale = 'en' } = {}): Promise<void> {
   await page.clock.install({ time: NOW });
@@ -63,6 +63,7 @@ async function relay(page: Page, path: string, now: Relay, { signedIn = false, l
       { event: event(SOON, 'Delta Cup', 'Tántá'), round: round(SOON, 1, 'soon', NOW.getTime() + 48 * HOUR) },
       ...Array.from({ length: 20 }, (_, i) => ({ event: event(PAST, `Finished Cup ${i + 1}`), round: round(PAST, i + 1, 'over', NOW.getTime() - (i + 2) * 24 * HOUR) })),
     ].filter(({ round: { state } }) => now.state !== 'over' || state !== 'live') } });
+    if (board && !kinds && now.unread) return route.fulfill({ status: 503, json: {} });
     if (board) return route.fulfill({ json: !kinds ? { pgn } : {
       total: now.moves.length, kinds: (now.kinds ?? []).map((kind, i) => ({ kind, evaluation: { kind: 'cp', value: 30 + i * 100 } })),
     } });
@@ -218,12 +219,9 @@ test('the moves of a finished game are guessed, and a move as strong earns point
   await page.clock.runFor(700);
   await expect(page.locator('.lab-move')).toHaveText(['e4']);
   await expect(said(page)).toContainText('What does Black play?');
-  await page.clock.runFor(1000);
-  await expect(async () => {
-    await page.clock.runFor(200);
-    await move(page, 'c7', 'c5');
-    await expect(said(page)).toContainText('as strong as the move Salem played', { timeout: 500 });
-  }).toPass();
+  // Quicker than the engine: the guess waits for what it says.
+  await move(page, 'c7', 'c5');
+  await expect(said(page)).toContainText('as strong as the move Salem played');
   await expect(page.locator('.cast-score')).toHaveText('2 of 3 points');
   await page.clock.runFor(700);
   await expect(page.locator('.lab-move')).toHaveText(['e4', 'e5', 'Nf3']);
@@ -232,6 +230,16 @@ test('the moves of a finished game are guessed, and a move as strong earns point
   await expect(said(page)).toContainText('Finished: 5 of 6 points, 1 moves exactly right. Salem, Saleh won.');
   await button(page, 'Stop guessing').click();
   await expect(button(page, 'Open on the analysis board')).toBeVisible();
+});
+
+test('the moves of a finished game are asked for again when they did not come', async ({ page }) => {
+  const now: Relay = { moves: ['e4', 'e5'], result: '1-0', state: 'over', unread: true };
+  await relay(page, `/broadcasts/${OPEN}-2/1`, now);
+  await expect(said(page)).toContainText('do not answer now');
+  now.unread = false;
+  await page.clock.runFor(5500);
+  await expect(page.locator('.lab-move')).toHaveCount(2);
+  await expect(said(page)).toContainText('Amin, Bassem won.');
 });
 
 test('the next move of a live game can be foretold', async ({ page }) => {

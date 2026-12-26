@@ -17,7 +17,8 @@ const USUAL = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 /** A game nobody has asked about for this long is left where it is. */
 const WATCHED_MS = 45_000;
 const REST_MS = 30_000;
-const KEPT_GAMES = 200;
+/** More than the boards of the largest round, so that nobody's game pushes out another that is being followed. */
+const KEPT_GAMES = 400;
 
 interface Followed { game: CloudGame; done: GameReviewOutcome | null; askedAt: number; workedAt: number; restUntil: number }
 
@@ -31,10 +32,11 @@ export class BroadcastMoveKinds {
   of(key: string, game: CloudGame): MoveKinds {
     const now = this.clock.now();
     let followed = this.games.get(key);
-    if (!followed) {
-      if (this.games.size >= KEPT_GAMES) this.games.delete(this.games.keys().next().value!);
-      this.games.set(key, followed = { game, done: null, askedAt: now, workedAt: 0, restUntil: 0 });
-    }
+    followed ??= { game, done: null, askedAt: now, workedAt: 0, restUntil: 0 };
+    // The one nobody has asked about for longest stands first and goes first.
+    this.games.delete(key);
+    this.games.set(key, followed);
+    if (this.games.size > KEPT_GAMES) this.games.delete(this.games.keys().next().value!);
     followed.game = game;
     followed.askedAt = now;
     void this.work();

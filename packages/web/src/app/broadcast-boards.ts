@@ -19,8 +19,8 @@ export function clockNow({ white, black, fen, lastMove, over, thinkingMs }: Broa
 export function broadcastBoards(doc: Document, words: BroadcastWords, most = Infinity) {
   const win = doc.defaultView!;
   const list = el(doc, 'ul', { class: 'watch-games is-past cast-boards' });
-  /** Pairings may still change before a round begins. */
-  const keyOf = ({ id, white, black }: BroadcastGame): string => `${id} ${white.name} ${black.name}`;
+  /** Pairings may still change before a round begins, and what is written about a player is corrected later. */
+  const keyOf = ({ id, white, black }: BroadcastGame): string => [id, ...[white, black].flatMap(({ name, title, country }) => [name, title, country])].join('|');
   const cards = new Map<string, { readonly item: HTMLElement; readonly names: string; show(game: BroadcastGame): void; tick(): void }>();
 
   function card(first: BroadcastGame, roundId: string) {

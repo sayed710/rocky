@@ -34,13 +34,16 @@ const FRESH_MS = 30 * HOUR;
 /** A league goes on for months between two rounds. */
 const SEASON_MS = 60 * DAY;
 const LIVE_ROUND_MS = 8_000;
+/** Moves are still corrected by hand after a game: until its round is a day old, a stopped board is read again this often. */
+const STOPPED_MS = 15 * MINUTE;
 const AT_ONCE = 12;
 const KEPT_ROUNDS = 100;
 const ID = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:-([1-9]\d?))?$/;
 const NO_GAME: CloudGame = { live: false, result: null, startedAt: null, startFen: '', fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', moves: [], clock: null };
 
 interface Known { readonly entry: BroadcastEntry | null; readonly tournament: CloudTournament | null; readonly at: number; readonly again: number }
-interface KeptRound { readonly date: number | null; readonly pairings: readonly CloudPairing[]; readonly games: readonly CloudGame[]; readonly at: number; readonly state: BroadcastRound['state'] }
+interface ReadGame { readonly game: CloudGame; readonly readAt: number }
+interface KeptRound { readonly date: number | null; readonly pairings: readonly CloudPairing[]; readonly games: readonly ReadGame[]; readonly at: number; readonly state: BroadcastRound['state'] }
 
 /** Do `work` for every one, a few at a time. */
 async function eachOf<T, R>(all: readonly T[], work: (one: T) => Promise<R>): Promise<R[]> {
@@ -56,6 +59,7 @@ export class BroadcastService {
   private readonly cloud: BoardCloud;
   private pages = new Map<string, string>();
   private readonly known = new Map<string, Known>();
+  private readonly looking = new Map<string, Promise<Known>>();
   private readonly rounds = new Map<string, { readonly value: KeptRound | null; readonly loading: Promise<KeptRound> | null }>();
   private searchAt = 0;
   private silent: readonly string[] = [];
@@ -97,8 +101,13 @@ export class BroadcastService {
     await eachOf([...this.pages.keys()].filter((id) => now >= (this.known.get(id)?.again ?? 0)), (id) => this.look(id).catch(() => null));
   }
 
-  /** What there is to say about one tournament, and when to ask again. */
-  private async look(id: string): Promise<Known> {
+  /** What there is to say about one tournament, and when to ask again. Whoever asks meanwhile waits for the same answer. */
+  private look(id: string): Promise<Known> {
+    let looking = this.looking.get(id);
+    if (!looking) this.looking.set(id, looking = this.lookNow(id).finally(() => { this.looking.delete(id); }));
+    return looking;
+  }
+  private async lookNow(id: string): Promise<Known> {
     const now = this.clock.now();
     let entry: BroadcastEntry | null = null, tournament: CloudTournament | null = null, again = now + DAY;
     try {
@@ -113,8 +122,9 @@ export class BroadcastService {
           if (other.state === 'live') round = other;
         }
         if (round.startsAt !== null) entry = { event: this.eventOf(id, tournament), round };
-        const age = now - (round.startsAt ?? 0);
-        again = now + (round.state === 'live' || age < 2 * DAY ? MINUTE : age < SEASON_MS ? 5 * MINUTE : DAY);
+        const age = round.startsAt === null ? null : now - round.startsAt;
+        // Without a date nobody knows when it begins, only whether its boards are on.
+        again = now + (age === null ? (played > 0 ? 5 * MINUTE : HOUR) : round.state === 'live' || age < 2 * DAY ? MINUTE : age < SEASON_MS ? 5 * MINUTE : DAY);
       }
     } catch (error) {
       const before = this.known.get(id);
@@ -139,15 +149,21 @@ export class BroadcastService {
   /** Dates written by hand are often missing, so the first move of a game says when a round was played. */
   private async about(id: string, { rounds }: CloudTournament, number: number): Promise<BroadcastRound> {
     const { date, pairings } = await this.cloud.round(id, number), { boards, live } = rounds[number - 1]!;
-    let startsAt: number | null = null;
-    for (let board = 1; board <= Math.min(3, boards) && startsAt === null; board++) startsAt = (await this.cloud.game(id, number, board).catch(() => NO_GAME)).startedAt;
-    const state = this.stateOf(live > 0, startsAt, date, pairings.some(({ result }) => result));
+    // Some players are late: a board that is on, or has a result, says more than one that stands still.
+    const said = pairings.slice(0, boards).map((pairing, i) => ({ board: i + 1, silent: pairing.live ? 0 : pairing.result ? 1 : 2 })).sort((a, b) => a.silent - b.silent);
+    let startsAt: number | null = null, played = pairings.some(({ result }) => result);
+    for (const { board } of said.slice(0, 3)) {
+      const { startedAt, moves } = await this.cloud.game(id, number, board).catch(() => NO_GAME);
+      played ||= moves.length > 0;
+      if ((startsAt = startedAt) !== null) break;
+    }
+    const state = this.stateOf(live > 0, startsAt, date, played);
     return { id: `${id}-${number}`, number, state, startsAt: startsAt ?? date, boards };
   }
-  private stateOf(live: boolean, startedAt: number | null, date: number | null, ended: boolean): BroadcastRound['state'] {
+  private stateOf(live: boolean, startedAt: number | null, date: number | null, played: boolean): BroadcastRound['state'] {
     const now = this.clock.now(), age = now - (startedAt ?? date ?? 0);
     if (live && age < FRESH_MS) return 'live';
-    return startedAt === null && !ended && date !== null && now < date + DAY ? 'soon' : 'over';
+    return startedAt === null && !played && (date === null || now < date + DAY) ? 'soon' : 'over';
   }
 
   /** One round with all its boards. `address` is a tournament, or a tournament and the number of a round. */
@@ -157,7 +173,7 @@ export class BroadcastService {
   async game(address: string, gameId: string): Promise<FollowedGame> {
     const { page, kept } = await this.read(address), at = page.games.findIndex(({ id }) => id === gameId);
     if (at < 0) throw HttpError.notFound('no such game');
-    return { key: `${page.round.id}/${gameId}`, page, shown: page.games[at]!, game: kept.games[at]! };
+    return { key: `${page.round.id}/${gameId}`, page, shown: page.games[at]!, game: kept.games[at]!.game };
   }
 
   private async read(address: string): Promise<{ readonly page: BroadcastRoundPage; readonly kept: KeptRound }> {
@@ -171,7 +187,7 @@ export class BroadcastService {
       const number = asked ? Number(asked) : known.entry?.round.number ?? 1;
       if (!tournament.rounds[number - 1]?.boards) throw new CloudMissing(address);
       const kept = await this.boards(id, number);
-      const started = kept.games.map(({ startedAt }) => startedAt).filter((at): at is number => at !== null);
+      const started = kept.games.map(({ game }) => game.startedAt).filter((at): at is number => at !== null);
       const round: BroadcastRound = { id: `${id}-${number}`, number, state: kept.state, startsAt: started.length ? Math.min(...started) : kept.date, boards: kept.pairings.length };
       const rounds = tournament.rounds.flatMap(({ boards }, i): BroadcastRound[] => {
         if (!boards) return [];
@@ -179,7 +195,7 @@ export class BroadcastService {
         const newest = known.entry?.round;
         return [newest?.number === i + 1 ? newest : { id: `${id}-${i + 1}`, number: i + 1, state: newest && i + 1 > newest.number ? 'soon' : 'over', startsAt: null, boards }];
       });
-      return { kept, page: { event: this.eventOf(id, tournament), round, rounds, games: kept.games.map((game, i) => this.show(game, kept.pairings[i]!, i, kept.state)) } };
+      return { kept, page: { event: this.eventOf(id, tournament), round, rounds, games: kept.games.map(({ game }, i) => this.show(game, kept.pairings[i]!, i, kept.state)) } };
     } catch (error) {
       if (error instanceof HttpError) throw error;
       if (error instanceof CloudMissing) throw HttpError.notFound('no such broadcast');
@@ -225,12 +241,20 @@ export class BroadcastService {
   private async load(id: string, number: number, before: KeptRound | null): Promise<KeptRound> {
     const { date, pairings } = await this.cloud.round(id, number);
     const boards = pairings.map((pairing, i) => ({ pairing, i, last: before?.games[i], was: before?.pairings[i] }));
+    const now = this.clock.now();
+    const settled = ({ game, readAt }: ReadGame): boolean => game !== NO_GAME && !game.live && (now - readAt < STOPPED_MS || now - (game.startedAt ?? 0) > FRESH_MS);
     // Only the boards that can have changed are asked about again.
-    const games = await eachOf(boards, ({ pairing, i, last, was }) => (last && last !== NO_GAME && !last.live && !pairing.live && was?.result === pairing.result ? Promise.resolve(last)
-      : this.cloud.game(id, number, i + 1).catch((error: unknown) => { if (error instanceof CloudMissing) return NO_GAME; if (last) return last; throw error; })));
-    const started = games.map(({ startedAt }) => startedAt).filter((at): at is number => at !== null);
-    const live = pairings.some((pairing) => pairing.live) || games.some((game) => game.live);
-    return { date, pairings, games, at: this.clock.now(), state: this.stateOf(live, started.length ? Math.max(...started) : null, date, pairings.some(({ result }) => result)) };
+    const games = await eachOf(boards, async ({ pairing, i, last, was }): Promise<ReadGame> => {
+      if (last && settled(last) && !pairing.live && was?.result === pairing.result) return last;
+      try { return { game: await this.cloud.game(id, number, i + 1), readAt: now }; } catch (error) {
+        if (error instanceof CloudMissing) return { game: NO_GAME, readAt: now };
+        if (last) return last;
+        throw error;
+      }
+    });
+    const started = games.map(({ game }) => game.startedAt).filter((at): at is number => at !== null);
+    const live = pairings.some((pairing) => pairing.live) || games.some(({ game }) => game.live);
+    return { date, pairings, games, at: this.clock.now(), state: this.stateOf(live, started.length ? Math.min(...started) : null, date, pairings.some(({ result }) => result) || games.some(({ game }) => game.moves.length > 0)) };
   }
 }
 

@@ -36,6 +36,8 @@ interface Guessing {
   side: GuessSide;
   /** A move foretold before it was played. */
   foretold: string | null;
+  /** A guess that is not the move played, until the engine has said how good it is. */
+  checking: string | null;
   asked: number;
   points: number;
   exact: number;
@@ -46,8 +48,11 @@ interface Guessing {
 /** The moves of the side that is not guessed play themselves after this long. */
 const REPLY_MS = 600;
 /** While moves are still being judged the page asks again after this long; after a trouble, later. */
-const JUDGING_MS = 1500;
+const JUDGING_MS = 3000;
 const JUDGE_AGAIN_MS = 15_000;
+const READ_AGAIN_MS = 5000;
+/** A guess waits this long for the engine; without it only the move itself earns points. */
+const CHECK_MS = 6000;
 const ltr = (text: string): string => `\u2066${text}\u2069`;
 
 /** One broadcast game: followed live, stepped through, or guessed move by move. */
@@ -64,6 +69,9 @@ export function mountBroadcastGame({ doc, root: page, client, i18n, roundId, gam
   /** The position and result the moves on the page were read for. */
   let readFor = '';
   let reading = false;
+  /** Why the moves could not be read. */
+  let unread: unknown = null;
+  let readTimer = 0;
   let guessing: Guessing | null = null;
   let timer = 0;
   /** What kind of move each one was, as far as the server has judged them. */
@@ -74,19 +82,24 @@ export function mountBroadcastGame({ doc, root: page, client, i18n, roundId, gam
   let draw = (): void => {};
   let tearDown = (): void => {};
 
-  const engine = positionEngine((body) => client.analysis.analyse(body), () => draw());
+  const engine = positionEngine((body) => client.analysis.analyse(body), () => {
+    if (guessing?.checking && (engine.answer(question(node)) || engineFailed())) score(guessing.checking);
+    else draw();
+  });
   const question = (at: MoveNode) => ({ fen: at.fen, variant: at.position.variant });
   const tip = (): MoveNode => lineEnd(parsed.root);
   const live = (): boolean => game !== null && !game.over;
   const isOver = (at: MoveNode): boolean => at.position.status().over;
 
+  const asksEngine = (): boolean => reviewPreferences(doc).engine && !!session() && !isOver(node);
+  const engineFailed = (): boolean => !['idle', 'thinking', 'waiting'].includes(engine.state);
   function look(): void {
-    const wanted = reviewPreferences(doc).engine && session() && !isOver(node);
-    engine.want(wanted ? [question(node)] : [], guessing ? GUESS_LINES : 1);
+    engine.want(asksEngine() ? [question(node)] : [], guessing ? GUESS_LINES : 1);
   }
   function go(to: MoveNode, sound = true): void {
     if (to !== node && sound && to.san) void sounds.play(to.san);
     node = to;
+    trouble = null;
     draw();
     look();
   }
@@ -94,7 +107,8 @@ export function mountBroadcastGame({ doc, root: page, client, i18n, roundId, gam
   // --- What was played ---
 
   async function readMoves(): Promise<void> {
-    if (!game || reading) return;
+    win.clearTimeout(readTimer);
+    if (disposed || !game || reading) return;
     const wanted = `${game.fen} ${game.result} ${game.over}`;
     if (wanted === readFor) return;
     reading = true;
@@ -102,10 +116,16 @@ export function mountBroadcastGame({ doc, root: page, client, i18n, roundId, gam
       const next = parsePgn((await client.broadcasts.moves(roundId, gameId)).pgn);
       if (disposed) return;
       readFor = wanted;
+      unread = null;
       take(next);
     } catch (error) {
-      if (!disposed) { trouble = error; draw(); }
+      if (disposed) return;
+      unread = error;
+      draw();
     } finally { reading = false; }
+    // A finished round is not asked about again, and one that goes on may have a newer move than the one just read.
+    if (unread) readTimer = win.setTimeout(() => void readMoves(), READ_AGAIN_MS);
+    else void readMoves();
   }
   /** The game as it stands now. Whoever stood on the last move stays on the last move; others stay where they are. */
   function take(next: ParsedGame): void {
@@ -123,8 +143,9 @@ export function mountBroadcastGame({ doc, root: page, client, i18n, roundId, gam
     }
     if (guessing) {
       node = at;
-      const { foretold } = guessing;
-      if (foretold && node.children[0]) settle(foretold);
+      const { foretold, checking } = guessing;
+      if (checking && node.children[0]) draw();
+      else if (foretold && node.children[0]) settle(foretold);
       else ask();
     } else {
       node = following ? tip() : at;
@@ -143,10 +164,13 @@ export function mountBroadcastGame({ doc, root: page, client, i18n, roundId, gam
     if (disposed || judging === 'asking' || !reviewPreferences(doc).kinds || judged.length >= tip().ply || judging === 'none') return;
     if (doc.visibilityState === 'hidden') { judgeTimer = win.setTimeout(() => void judge(), JUDGING_MS); return; }
     judging = 'asking';
+    const about = parsed;
     try {
       const { kinds } = await client.broadcasts.kinds(roundId, gameId);
       if (disposed) return;
       judging = null;
+      // Asked before the arbiter took a move back: these may be the kinds of moves that are gone.
+      if (about !== parsed) { void judge(); return; }
       if (kinds.length !== judged.length || kinds.some(({ kind }, i) => kind !== judged[i]!.kind)) judged = kinds;
     } catch (error) {
       if (disposed) return;
@@ -163,7 +187,7 @@ export function mountBroadcastGame({ doc, root: page, client, i18n, roundId, gam
   function startGuessing(): void {
     const { result } = game ?? {};
     // The winner's moves teach most. A game still played, or a draw, asks for both sides.
-    guessing = { side: result === '1-0' ? 'w' : result === '0-1' ? 'b' : 'both', foretold: null, asked: 0, points: 0, exact: 0, said: () => '' };
+    guessing = { side: result === '1-0' ? 'w' : result === '0-1' ? 'b' : 'both', foretold: null, checking: null, asked: 0, points: 0, exact: 0, said: () => '' };
     // At the end of a finished game there is nothing left to guess.
     if (!live() && !node.children.length) node = parsed.root;
     ask();
@@ -174,10 +198,11 @@ export function mountBroadcastGame({ doc, root: page, client, i18n, roundId, gam
     draw();
     look();
   }
-  const mine = (): boolean => !!guessing && !isOver(node) && (guessing.side === 'both' || guessing.side === node.position.turn) && (node.children.length > 0 || live());
+  const mine = (): boolean => !!guessing && !guessing.checking && !isOver(node) && (guessing.side === 'both' || guessing.side === node.position.turn) && (node.children.length > 0 || live());
   /** The other side's moves play by themselves; the guesser is asked for the rest. */
   function ask(): void {
     win.clearTimeout(timer);
+    guessing!.checking = null;
     draw();
     look();
     const next = node.children[0];
@@ -195,6 +220,14 @@ export function mountBroadcastGame({ doc, root: page, client, i18n, roundId, gam
   }
   /** `uci` empty: the guesser asked to see the move. */
   function settle(uci: string): void {
+    if (!uci || uci === node.children[0]!.uci || !asksEngine() || engineFailed() || engine.answer(question(node))) { score(uci); return; }
+    guessing!.foretold = null;
+    guessing!.checking = uci;
+    win.clearTimeout(timer);
+    timer = win.setTimeout(() => score(uci), CHECK_MS);
+    draw();
+  }
+  function score(uci: string): void {
     const played = node.children[0]!, tried = uci && ltr(sanOf(node, uci)), real = ltr(played.san);
     const verdict = judgeGuess(uci, played.uci, engine.answer(question(node)));
     const { white, black } = game!, who = (node.position.turn === 'w' ? white : black).name.split(',')[0]!;
@@ -225,7 +258,7 @@ export function mountBroadcastGame({ doc, root: page, client, i18n, roundId, gam
     const title = el(doc, 'strong'), badge = el(doc, 'span', { class: 'rg-badge', hidden: '' });
     const said = el(doc, 'p', { role: 'status' });
     const bubble = el(doc, 'div', { class: 'rg-coach learn-said' }, el(doc, 'div', { class: 'rg-head' }, badge, title), said);
-    const score = el(doc, 'p', { class: 'cast-score' });
+    const total = el(doc, 'p', { class: 'cast-score' });
     const side = el(doc, 'select', { 'aria-label': t('Whose moves to guess', 'نقلات من تتوقّع') },
       ...([['both', t('Both sides', 'اللاعبَين')], ['w', t('White’s moves', 'نقلات الأبيض')], ['b', t('Black’s moves', 'نقلات الأسود')]] as const).map(([value, name]) => el(doc, 'option', { value }, name)));
     side.addEventListener('change', () => { if (guessing) { guessing.side = side.value as GuessSide; guessing.foretold = null; ask(); } });
@@ -252,7 +285,7 @@ export function mountBroadcastGame({ doc, root: page, client, i18n, roundId, gam
     const others = el(doc, 'select', { class: 'cast-others', 'aria-label': t('Other boards', 'الرقع الأخرى'), dir: 'auto' });
     others.addEventListener('change', () => goTo(win, broadcastPath(roundId, others.value)));
     const aside = el(doc, 'aside', { class: 'lab-side', 'aria-label': t('Game', 'المباراة') },
-      el(doc, 'p', { class: 'endgame-place' }, back), others, seats, bubble, score, actions, moves, nav);
+      el(doc, 'p', { class: 'endgame-place' }, back), others, seats, bubble, total, actions, moves, nav);
     page.replaceChildren(heading, boardEl, feedback, aside);
 
     const board = mountBoard({ boardEl, feedbackEl: feedback }, {
@@ -295,13 +328,15 @@ export function mountBroadcastGame({ doc, root: page, client, i18n, roundId, gam
           const { asked, points, exact } = guessing;
           return `${guessing.said()} ${asked ? t(`Finished: ${points} of ${asked * GUESS_POINTS.same} points, ${exact} moves exactly right.`, `انتهت: ${points} من ${asked * GUESS_POINTS.same} نقطة، و${exact} نقلة مطابقة تمامًا.`) : ''} ${resultText()}`.trim();
         }
+        if (guessing.checking) return t(`Checking ${ltr(sanOf(node, guessing.checking))}…`, `نتحقق من ${ltr(sanOf(node, guessing.checking))}…`);
         if (guessing.foretold) return t(`You foretell ${ltr(sanOf(node, guessing.foretold))}. Waiting for the move; you may still change your mind.`, `توقّعك ${ltr(sanOf(node, guessing.foretold))}. ننتظر النقلة، ويمكنك تغيير رأيك.`);
         if (!mine()) return `${guessing.said()} ${node.children.length ? '' : t('Waiting for the other side.', 'ننتظر الطرف الآخر.')}`.trim();
         const turn = node.position.turn === 'w' ? t('What does White play?', 'ماذا يلعب الأبيض؟') : t('What does Black play?', 'ماذا يلعب الأسود؟');
         return `${guessing.said()} ${turn}`.trim();
       }
+      const wrong = trouble ?? unread;
       const behind = tip().ply - node.ply;
-      const state = !live() ? (behind ? '' : resultText()) : !tip().ply ? t('The game has not started yet.', 'لم تبدأ المباراة بعد.')
+      const state = wrong ? words.trouble(wrong) : !live() ? (behind ? '' : resultText()) : !tip().ply ? t('The game has not started yet.', 'لم تبدأ المباراة بعد.')
         : behind ? t('The game has gone on. Press ⇥ for the last move.', 'المباراة تقدّمت. اضغط ⇥ لآخر نقلة.') : t('This is the last move. The next one appears by itself.', 'هذه آخر نقلة. ستظهر التالية وحدها.');
       const waiting = !reviewPreferences(doc).kinds || !node.ply || judged[node.ply - 1] ? ''
         : judging === 'failed' || judging === 'none' ? t('The kind of this move is not known now.', 'نوع هذه النقلة غير معروف الآن.') : t('Judging this move…', 'جارٍ تقييم هذه النقلة…');
@@ -369,8 +404,8 @@ export function mountBroadcastGame({ doc, root: page, client, i18n, roundId, gam
       title.textContent = guessing ? t('Guess the move', 'توقّع النقلة') : node.parent ? ltr(moveNumber(node, true) + node.san) + (kind ? ` · ${kindName(kind)}` : '') : t('Start of the game', 'بداية المباراة');
       const say = sentence();
       if (said.textContent !== say) said.textContent = say;
-      score.hidden = !guessing?.asked;
-      if (guessing) score.textContent = t(`${guessing.points} of ${guessing.asked * GUESS_POINTS.same} points`, `${guessing.points} من ${guessing.asked * GUESS_POINTS.same} نقطة`);
+      total.hidden = !guessing?.asked;
+      if (guessing) total.textContent = t(`${guessing.points} of ${guessing.asked * GUESS_POINTS.same} points`, `${guessing.points} من ${guessing.asked * GUESS_POINTS.same} نقطة`);
       play.hidden = guessing !== null || !game || (!tip().ply && !live());
       stop.hidden = side.hidden = show.hidden = !guessing;
       side.value = guessing?.side ?? 'both';
@@ -419,6 +454,7 @@ export function mountBroadcastGame({ doc, root: page, client, i18n, roundId, gam
       disposed = true;
       win.clearTimeout(timer);
       win.clearTimeout(judgeTimer);
+      win.clearTimeout(readTimer);
       stopRound();
       sounds.close();
       engine.dispose();

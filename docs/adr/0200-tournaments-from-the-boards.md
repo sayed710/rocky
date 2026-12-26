@@ -15,17 +15,19 @@ their own websites. The largest events of FIDE are shown in a closed viewer of i
 
 1. The API server reads the boards, and the browser asks only our server: `GET /v1/broadcasts`, `/{round}`,
    `/{round}/{game}` and `/{round}/{game}/kinds`. A round is asked for once however many people look at it, and only its
-   boards that can have changed are asked about again. A visitor's address reaches nobody else.
+   boards that can have changed are asked about again, stopped ones every quarter of an hour for a day, because moves are
+   corrected by hand after the game. A visitor's address reaches nobody else.
 2. Tournaments are found on a list of organisers' websites, through the open search those websites offer. Everybody is
    asked every half hour, one who did not answer after two minutes. A link of the boards pasted into the search opens a
    tournament nobody told us about.
 3. What comes back is untrusted. The looked-up host must be one of the cloud's own machines, redirects are refused there,
-   answers have limits of time and size, every field is checked, and every move must be legal. A game is known up to the
+   an organiser's website may send us on only within itself, answers have limits of time and size, every field is checked, and every move must be legal. A game is known up to the
    first move a board misread.
 4. Boards left switched on say "live" for years. A round is live only within thirty hours of its first move.
 5. A button shows what kind of move each played move was, on the piece that made it and in the list. Our own engine
    judges a game once for everybody who follows it, with the rules of the game review, goes on as the game does, and
    stops when nobody asks any more. The choice is kept in the browser. Nothing is shown while moves are guessed.
+6. A guess that is not the move played waits a few seconds for the engine, which may find it as strong.
 
 ## Consequences
 

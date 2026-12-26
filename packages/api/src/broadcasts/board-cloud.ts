@@ -51,9 +51,20 @@ const count = (value: unknown): number => (typeof value === 'number' && Number.i
 const RESULTS: Readonly<Record<string, GameResult>> = { '1-0': '1-0', '0-1': '0-1', '1/2-1/2': '1/2-1/2', WHITEWIN: '1-0', BLACKWIN: '0-1', DRAW: '1/2-1/2' };
 const resultOf = (value: unknown): GameResult | null => RESULTS[text(value)] ?? null;
 
-/** Read a page of somebody else's website, with a limit on how long and how much. Redirects only where allowed. */
-export async function readPage(url: string, fetcher: typeof fetch, redirect: 'error' | 'follow' = 'error'): Promise<string> {
-  const response = await fetcher(url, { redirect, signal: AbortSignal.timeout(TIMEOUT_MS), headers: { Accept: 'application/json, text/html;q=0.9' } });
+const siteOf = ({ protocol, host }: URL): string => `${protocol}//${host.replace(/^www\./, '')}`;
+/**
+ * Read a page of somebody else's website, with a limit on how long and how much. It may send us on `moves` times,
+ * but only within its own site: any other address could be a machine of ours that only we can reach.
+ */
+export async function readPage(url: string, fetcher: typeof fetch, moves = 0): Promise<string> {
+  const response = await fetcher(url, { redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS), headers: { Accept: 'application/json, text/html;q=0.9' } });
+  const sent = response.status >= 300 && response.status < 400 ? response.headers.get('location') : null;
+  if (sent !== null && moves > 0) {
+    await response.body?.cancel();
+    const next = new URL(sent, url);
+    if (siteOf(next) !== siteOf(new URL(url))) throw new Error(`${new URL(url).host} sent us to another site`);
+    return readPage(next.href, fetcher, moves - 1);
+  }
   if (response.status === 404 || response.status === 410) { await response.body?.cancel(); throw new CloudMissing(url); }
   if (!response.ok || !response.body) { await response.body?.cancel(); throw new Error(`${new URL(url).host} answered ${response.status}`); }
   const parts: Uint8Array[] = [];

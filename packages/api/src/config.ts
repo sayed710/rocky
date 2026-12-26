@@ -473,9 +473,9 @@ export const DEFAULT_RATE_LIMIT: RateLimitConfig = {
   playerGames: {
     perIp: { maxRequests: 120, windowMs: 60 * 1000 }, // 120 / min
   },
-  // One open page asks about ten times a minute; a chess club shares one address.
+  // A page asks about ten times a minute, and twenty times more while the moves of its game are judged. A club shares one address.
   broadcasts: {
-    perIp: { maxRequests: 400, windowMs: 60 * 1000 }, // 400 / min
+    perIp: { maxRequests: 600, windowMs: 60 * 1000 }, // 600 / min
   },
   // Up to 10,000 rows are read and summed for one answer. A person opens a pool at a time.
   ratingStats: {
