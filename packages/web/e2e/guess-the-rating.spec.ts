@@ -76,7 +76,7 @@ test('the moves can be walked through, played and analysed', async ({ page }) =>
   await button(page, 'This is my guess').click();
   await button(page, 'Analyse').click();
   await expect(page).toHaveURL(/\/analysis$/);
-  await expect(page.locator('#analysis')).toContainText('Anna');
+  await expect(page.locator('#analysis-page [aria-current]')).toHaveText('Nf6');
 });
 
 for (const [status, words] of [[429, 'Try again in a minute'], [500, 'Lichess did not answer']] as const) {

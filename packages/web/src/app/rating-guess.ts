@@ -18,6 +18,8 @@ const MIDDLE = 1500;
 const PLAY_MS = 900;
 /** Fewer guesses than this say nothing about the guesser. */
 const ENOUGH = 5;
+/** With so many games waiting, a new round asks for no more. */
+const PLENTY = 30;
 /** On average this much too high or too low is a habit. */
 const HABIT = 60;
 interface Answer { readonly game: RatedGame; readonly guess: number; readonly points: number }
@@ -40,6 +42,7 @@ export function mountRatingGuess({ doc, root: page, i18n }: RatingGuessOptions) 
   /** The best round before this one. */
   let toBeat = 0;
   let trouble: unknown = null;
+  let looking = false;
   let copied = '';
   let playing: number | undefined;
   let disposed = false;
@@ -110,6 +113,9 @@ export function mountRatingGuess({ doc, root: page, i18n }: RatingGuessOptions) 
     trouble = null;
     // Games left from the round before are shown at once; new ones follow.
     open();
+    const seen = new Set(readGuesses(win).seen);
+    if (looking || pool.filter(({ id }) => !seen.has(id)).length >= PLENTY) return;
+    looking = true;
     try {
       await findGames((found) => {
         if (disposed) return;
@@ -121,6 +127,8 @@ export function mountRatingGuess({ doc, root: page, i18n }: RatingGuessOptions) 
       if (disposed || game) return;
       trouble = error;
       draw();
+    } finally {
+      looking = false;
     }
   }
 

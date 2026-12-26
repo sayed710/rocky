@@ -1,6 +1,9 @@
 // The shell survives route changes. Keep each ordinary link usable without opening its shortcuts.
 type Item = [string, string, string, string, string?];
-const menus: Record<string, Item[]> = {
+/** What the shortcuts below it have in common, in Arabic and in English. */
+type Heading = [string, string];
+const isItem = (entry: Item | Heading): entry is Item => entry.length > 2;
+const menus: Record<string, (Item | Heading)[]> = {
   lobby: [
     ['♟','إنشاء مباراة','Create a game','/','#create-seek'],
     ['♞','اللعب ضد الحاسوب','Play a bot','/','#play-bot'],
@@ -10,21 +13,25 @@ const menus: Record<string, Item[]> = {
     ['⚔','البطولات','Tournaments','/tournaments'],
   ],
   courses: [
+    ['تدريب','Practice'],
     ['✓','تدريب اليوم','Today’s training','/training'],
-    ['✦','لغز اليوم','Daily puzzle','/','[data-practice=daily]'],
-    ['✦','ألغاز على مستواك','Puzzles at your level','/puzzles'],
-    ['↗','سلسلة الألغاز','Puzzle streak','/puzzles/streak'],
-    ['▦','مواضيع الألغاز وقوتك فيها','Puzzle themes and strengths','/puzzles/themes'],
-    ['♕','شطرنج فردي','Solo chess','/solo'],
-    ['?','خمّن التقييم','Guess the rating','/guess-the-rating'],
-    ['✦','مكتبة الألغاز','Puzzle library','/puzzles/library'],
     ['♗','دروس تفاعلية','Guided lessons','/','[data-practice=lessons]'],
-    ['♜','مات في نقلتين','Mate in two','/','[data-practice=tactics]'],
-    ['◷','تحدّي السرعة','Puzzle sprint','/','[data-practice=three]'],
     ['♘','تدريب الافتتاحيات','Opening trainer','/openings'],
     ['♔','تدريب النهايات','Endgame trainer','/endgames'],
     ['↺','تعلّم من أخطائك','Learn from your mistakes','/mistakes'],
     ['◔','تحليل مبارياتي','My games, studied','/insights'],
+    ['ألغاز','Puzzles'],
+    ['✦','لغز اليوم','Daily puzzle','/','[data-practice=daily]'],
+    ['◎','ألغاز على مستواك','Puzzles at your level','/puzzles'],
+    ['↗','سلسلة الألغاز','Puzzle streak','/puzzles/streak'],
+    ['◷','تحدّي السرعة','Puzzle sprint','/','[data-practice=three]'],
+    ['▦','مواضيع الألغاز وقوتك فيها','Puzzle themes and strengths','/puzzles/themes'],
+    ['♜','مات في نقلتين','Mate in two','/','[data-practice=tactics]'],
+    ['☷','مكتبة الألغاز','Puzzle library','/puzzles/library'],
+    ['للمتعة','For fun'],
+    ['♕','شطرنج فردي','Solo chess','/solo'],
+    ['?','خمّن التقييم','Guess the rating','/guess-the-rating'],
+    ['الرقعة','Board'],
     ['⌕','رقعة التحليل','Analysis board','/analysis'],
     ['⇩','استيراد مباراة','Import a game','/analysis','#lab-import'],
     ['▤','الدراسات','Studies','/studies'],
@@ -76,7 +83,7 @@ export function bindHeaderMenus(navigate: (path: string) => void) {
   header?.addEventListener('submit', () => unfold(false));
   const linked = (path: string) => document.querySelector('nav a[href="'+path+'"][data-route]') !== null;
   // A server without a feature takes its links off the page. The menus then leave it out as well.
-  const shipped = new Set(Object.values(menus).flat().map(item => item[3].split('?')[0]!).filter(linked));
+  const shipped = new Set(Object.values(menus).flat().filter(isItem).map(item => item[3].split('?')[0]!).filter(linked));
   let current: HTMLElement | undefined;
   let timer: number | undefined;
   const arabic = () => document.documentElement.lang === 'ar';
@@ -143,7 +150,20 @@ export function bindHeaderMenus(navigate: (path: string) => void) {
       if (current === group) return;
       close();
       panel.style.maxHeight='';
-      for (const [icon,ar,en,path,target] of items!) {
+      let list: HTMLElement = panel;
+      for (const entry of items!) {
+        if (!isItem(entry)) {
+          const title = document.createElement('strong');
+          title.id = panel.id+'-'+panel.childElementCount;
+          title.textContent = entry[arabic()?0:1];
+          list = document.createElement('div');
+          list.setAttribute('role','group');
+          list.setAttribute('aria-labelledby',title.id);
+          list.append(title);
+          panel.append(list);
+          continue;
+        }
+        const [icon,ar,en,path,target] = entry;
         const base = path.split('?')[0]!;
         if (base && shipped.has(base) && !linked(base)) continue;
         if (target === '#search-input' && document.getElementById('search-form')?.hidden) continue;
@@ -154,7 +174,7 @@ export function bindHeaderMenus(navigate: (path: string) => void) {
         glyph.textContent = icon;
         button.append(glyph,arabic()?ar:en);
         button.onclick = () => { close(); toggle.focus({preventScroll:true}); unfold(false); activate(path,target); };
-        panel.append(button);
+        list.append(button);
       }
       current = group;
       toggle.setAttribute('aria-expanded','true');

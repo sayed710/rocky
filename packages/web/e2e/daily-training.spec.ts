@@ -88,6 +88,7 @@ test('the repeated mistakes are practised by themselves, and the last step finis
   const side = page.locator('.in-side'), board = page.locator('#insight-board');
   const play = async (from: string, to: string): Promise<void> => { await board.locator(`[data-square="${from}"]`).click(); await board.locator(`[data-square="${to}"]`).click(); };
   for (let i = 0; i < 2; i++) {
+    await expect(side).toContainText(`Mistake ${i + 1} of 2`);
     const knight = await side.getByText('1.e4 e5 2.Nf3').isVisible();
     if (knight) await play('b8', 'c6'); else await play('e7', 'e5');
     await expect(side).toContainText('Right. Play this next time.');

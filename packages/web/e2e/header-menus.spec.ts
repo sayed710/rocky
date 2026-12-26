@@ -8,6 +8,8 @@ test('hover shortcuts open a puzzle and keyboard navigation switches leaderboard
   await page.locator('.nav [data-route=courses]').hover();
   const lessons=page.locator('#shortcuts-courses');
   await expect(lessons).toBeVisible();
+  await expect(lessons.getByRole('group')).toHaveCount(4);
+  await expect(lessons.getByRole('group',{name:'For fun'}).getByRole('button')).toHaveText([/Solo chess/,/Guess the rating/]);
   await lessons.getByRole('button',{name:'Daily puzzle'}).click();
   await expect(page.locator('#training-panel')).toBeVisible();
   await page.keyboard.press('Escape');
