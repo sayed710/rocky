@@ -36,8 +36,8 @@ async function open(page: Page, { signedIn = true, locale = 'en', due = 0, solve
   await page.goto(path);
 }
 const steps = (page: Page) => page.locator('.tr-step');
-const planned = (list: readonly object[], did: object = {}, finished: number[] = []): Record<string, unknown> =>
-  ({ 'morphy.training': { minutes: 20, today: { day: localDay(), steps: list, did }, finished } });
+const planned = (list: readonly object[], did: object = {}, finished: number[] = [], owner?: string): Record<string, unknown> =>
+  ({ 'morphy.training': { minutes: 20, today: { day: localDay(), steps: list, did, owner }, finished } });
 
 test('a visitor gets a plan without an account, and another length makes another plan', async ({ page }) => {
   await open(page, { signedIn: false });
@@ -50,6 +50,17 @@ test('a visitor gets a plan without an account, and another length makes another
   await expect(page.getByRole('button', { name: '40 min' })).toBeFocused();
   await page.reload();
   await expect(steps(page)).toHaveCount(5);
+});
+
+test('a page left open over midnight gets the plan of the new day, and another player a plan of their own', async ({ page }) => {
+  await open(page, { kept: planned([{ kind: 'puzzles', count: 1 }], {}, [], 'somebody else') });
+  await expect(steps(page)).toHaveCount(3);
+  await page.evaluate(() => {
+    const kept = JSON.parse(localStorage.getItem('morphy.training')!);
+    localStorage.setItem('morphy.training', JSON.stringify({ ...kept, today: { ...kept.today, day: kept.today.day - 1, steps: [] } }));
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(steps(page)).toHaveCount(3);
 });
 
 test('mistakes that are due and the player’s own opening go into the plan', async ({ page }) => {
@@ -68,7 +79,7 @@ test('mistakes that are due and the player’s own opening go into the plan', as
 });
 
 test('the strip counts the puzzles and leads on to the next step', async ({ page }) => {
-  await open(page, { kept: planned([{ kind: 'puzzles', count: 1 }, { kind: 'endgames', count: 1, id: 'queen' }]) });
+  await open(page, { kept: planned([{ kind: 'puzzles', count: 1 }, { kind: 'endgames', count: 1, id: 'queen' }], {}, [], 'fan') });
   await steps(page).first().getByRole('link').click();
   const strip = page.getByRole('complementary', { name: 'Today’s training' });
   await expect(strip).toContainText('0/1');

@@ -87,9 +87,20 @@ export async function loadPuzzles():Promise<Puzzle[]> {
   return rows;
 }
 
-/** The puzzles of a theme, easiest first. */
-export const puzzlesOf = (rows:readonly Puzzle[],theme:string):Puzzle[] =>
-  rows.filter(([,,,,tags])=>tags.split(' ').includes(theme)).sort((a,b)=>a[3]-b[3]);
+const byTheme=new WeakMap<readonly Puzzle[],Map<string,Puzzle[]>>();
+/** The puzzles of a theme, easiest first. The whole library is sorted once, because the page of themes asks for every one. */
+export function puzzlesOf(rows:readonly Puzzle[],theme:string):readonly Puzzle[] {
+  let themes=byTheme.get(rows);
+  if(!themes){
+    themes=new Map();
+    for(const puzzle of [...rows].sort((a,b)=>a[3]-b[3]))for(const tag of puzzle[4].split(' ')){
+      const those=themes.get(tag);
+      if(those)those.push(puzzle);else themes.set(tag,[puzzle]);
+    }
+    byTheme.set(rows,themes);
+  }
+  return themes.get(theme)??[];
+}
 
 export function solutionText([,fen,moves]:Puzzle){
   let p=Position.fromFen(fen);
