@@ -1,6 +1,6 @@
 # ADR-0194: Real tournaments, live
 
-- **Status:** Accepted
+- **Status:** Accepted, points 2, 4 and 6 replaced by [ADR-0200](0200-tournaments-from-the-boards.md)
 - **Date:** 2026-12-26
 
 ## Context

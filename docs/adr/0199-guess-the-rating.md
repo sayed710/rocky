@@ -12,7 +12,7 @@ their clocks, which this site does not have yet.
 ## Decision
 
 1. The games come from the rated arenas of Lichess that are being played or have just ended. The browser asks the public
-   interface directly, as it does for broadcasts ([ADR-0194](0194-real-tournaments-live.md)): without an account, without
+   interface directly: without an account, without
    anything about the visitor, one request after another, and it hangs up when it has enough. The page names the source.
 2. Two arenas with a limit to the rating, an open one and the winner of an open one give games from about 700 to 2600.
    The first game is shown as soon as it has arrived.

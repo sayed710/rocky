@@ -34,10 +34,10 @@ export function announcements(address: string, page: string): Map<string, string
   return found;
 }
 
-/** Ask every organiser at once. One that does not answer is left out this time. */
-export async function findTournaments(fetcher: typeof fetch, pages: readonly string[] = ORGANISER_PAGES): Promise<Map<string, string>> {
+/** Ask organisers all at once. `silent` are the pages that did not answer. */
+export async function findTournaments(fetcher: typeof fetch, pages: readonly string[]): Promise<{ readonly found: Map<string, string>; readonly silent: readonly string[] }> {
   const answers = await Promise.allSettled(pages.map(async (address) => announcements(address, await readPage(address, fetcher, 'follow'))));
   const found = new Map<string, string>();
   for (const answer of answers) if (answer.status === 'fulfilled') for (const [id, link] of answer.value) if (!found.has(id)) found.set(id, link);
-  return found;
+  return { found, silent: pages.filter((_, i) => answers[i]!.status === 'rejected') };
 }

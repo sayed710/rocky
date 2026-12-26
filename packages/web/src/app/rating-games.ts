@@ -1,6 +1,6 @@
 /**
  * Real games of players whose ratings are known, for guessing (ADR-0199). They come from the open arenas of Lichess
- * that are being played or have just ended; the browser asks Lichess directly, as it does for broadcasts.
+ * that are being played or have just ended; the browser asks Lichess directly.
  */
 import { ask, ImportError } from './game-import.js';
 

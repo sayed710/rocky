@@ -58,6 +58,22 @@ test('tournaments announced by their organisers are listed with their present ro
   } finally { await h.close(); }
 });
 
+test('an organiser who did not answer is asked again soon, and the others are left alone', async () => {
+  let now = Date.UTC(2026, 11, 26), awake = false;
+  const { asked, fetcher } = hall(() => now);
+  const service = new BroadcastService({ now: () => now }, new NullLogger(), (async (url: string) => {
+    if (url === ORGANISER_PAGES[0] && !awake) { asked.push(url); throw new Error('timeout'); }
+    if (url === ORGANISER_PAGES[1]) { asked.push(url); return new Response('[]'); }
+    return fetcher(url);
+  }) as unknown as typeof fetch);
+  assert.deepEqual(await service.all(), []);
+  awake = true;
+  now += 3 * 60_000;
+  assert.deepEqual((await service.all()).map(({ event }) => event.id), [CUP, OLD]);
+  assert.equal(asked.filter((url) => url === ORGANISER_PAGES[0]).length, 2);
+  assert.equal(asked.filter((url) => url === ORGANISER_PAGES[1]).length, 1);
+});
+
 test('a round shows its boards with their clocks, and is asked for once however many look', async () => {
   const { h, hall: { asked, put } } = await open();
   try {

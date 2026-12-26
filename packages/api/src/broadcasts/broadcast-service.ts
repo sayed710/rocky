@@ -3,7 +3,7 @@ import { HttpError } from '../http/errors.js';
 import type { Clock } from '../ports/clock.js';
 import type { Logger } from '../ports/logger.js';
 import { BoardCloud, CloudMissing, type CloudGame, type CloudPairing, type CloudPlayer, type CloudTournament, type GameResult } from './board-cloud.js';
-import { findTournaments } from './organisers.js';
+import { findTournaments, ORGANISER_PAGES } from './organisers.js';
 
 export interface BroadcastEvent { readonly id: string; readonly name: string; readonly place: string; readonly country: string; readonly pace: string; /** Where the organiser announced it. */ readonly page: string | null }
 export interface BroadcastRound { readonly id: string; readonly number: number; readonly state: 'live' | 'soon' | 'over'; /** When its first move was made, or the day it is for. */ readonly startsAt: number | null; readonly boards: number }
@@ -27,6 +27,8 @@ export interface FollowedGame { readonly key: string; readonly page: BroadcastRo
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 /** Organisers' websites are asked for new tournaments this often. */
 const SEARCH_MS = 30 * MINUTE;
+/** One that did not answer is asked again sooner. */
+const SILENT_MS = 2 * MINUTE;
 /** Boards left switched on say "live" for years, so a round is live only this long after its first move. */
 const FRESH_MS = 30 * HOUR;
 /** A league goes on for months between two rounds. */
@@ -56,6 +58,8 @@ export class BroadcastService {
   private readonly known = new Map<string, Known>();
   private readonly rounds = new Map<string, { readonly value: KeptRound | null; readonly loading: Promise<KeptRound> | null }>();
   private searchAt = 0;
+  private silent: readonly string[] = [];
+  private silentAt = 0;
   private updating: Promise<void> | null = null;
 
   constructor(private readonly clock: Clock, private readonly logger: Logger, private readonly fetcher: typeof fetch = fetch) {
@@ -81,11 +85,14 @@ export class BroadcastService {
   }
   private async renew(): Promise<void> {
     const now = this.clock.now();
-    if (now >= this.searchAt) {
-      const found = await findTournaments(this.fetcher);
+    const everybody = now >= this.searchAt;
+    if (everybody || (this.silent.length && now >= this.silentAt)) {
+      const { found, silent } = await findTournaments(this.fetcher, everybody ? ORGANISER_PAGES : this.silent);
       // An organiser whose website is down today does not take his tournaments away.
       this.pages = new Map([...this.pages, ...found]);
-      this.searchAt = now + (found.size ? SEARCH_MS : MINUTE);
+      if (everybody) this.searchAt = now + SEARCH_MS;
+      this.silent = silent;
+      this.silentAt = now + SILENT_MS;
     }
     await eachOf([...this.pages.keys()].filter((id) => now >= (this.known.get(id)?.again ?? 0)), (id) => this.look(id).catch(() => null));
   }
