@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pointsWithin, ratingTicks, usefulRanges } from '../src/app/rating-stats.js';
+import { ratingTicks } from '../src/app/rating-graph.js';
+import { pointsWithin, usefulRanges } from '../src/app/rating-stats.js';
 
 test('the scale covers the ratings with a few round numbers', () => {
   assert.deepEqual(ratingTicks(1500, 1500), [1490, 1500, 1510]);

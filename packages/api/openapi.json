@@ -4578,6 +4578,86 @@
         ]
       }
     },
+    "/v1/me/puzzles/themes": {
+      "get": {
+        "summary": "The caller's results in rated puzzles, theme by theme",
+        "tags": [
+          "users"
+        ],
+        "operationId": "get_v1_me_puzzles_themes",
+        "responses": {
+          "200": {
+            "description": "Every theme the caller met",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PuzzleThemes"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid number of days",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The puzzle library is not available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Also how their rating moved, day by day, and which puzzles they missed.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "description": "Only the answers of the last so many days.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3650
+            }
+          }
+        ]
+      }
+    },
     "/v1/me/puzzles/next": {
       "post": {
         "summary": "Hand out a puzzle near the caller’s level",
@@ -22677,6 +22757,94 @@
               },
               "additionalProperties": false
             }
+          }
+        },
+        "additionalProperties": false
+      },
+      "PuzzleThemes": {
+        "type": "object",
+        "required": [
+          "played",
+          "solved",
+          "performance",
+          "themes",
+          "history",
+          "missed"
+        ],
+        "properties": {
+          "played": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "solved": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "performance": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The level that these results speak of. Null before the first answer."
+          },
+          "themes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "theme",
+                "played",
+                "solved",
+                "performance"
+              ],
+              "properties": {
+                "theme": {
+                  "type": "string",
+                  "description": "A Lichess theme, such as `fork`."
+                },
+                "played": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "solved": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "performance": {
+                  "type": "integer"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "history": {
+            "type": "array",
+            "description": "The rating at the end of each day with an answer, oldest first.",
+            "items": {
+              "type": "object",
+              "required": [
+                "at",
+                "rating"
+              ],
+              "properties": {
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "rating": {
+                  "type": "integer"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "missed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "description": "Puzzles not solved, the latest first."
           }
         },
         "additionalProperties": false

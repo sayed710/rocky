@@ -5,27 +5,17 @@ import { applyLtrIsolation } from '../i18n/bidi.js';
 import type { I18nManager } from '../i18n/manager.js';
 import { dateLocale } from '../i18n/metadata.js';
 import { el } from './dom.js';
+import { ratingGraph, type RatingPoint as Point } from './rating-graph.js';
 import { renderEmpty } from './render-helpers.js';
 import { getSpeedLabel, getVariantLabel } from './variant-labels.js';
 
 const DAY = 86_400_000;
 /** 0 is everything. */
 const RANGES = [30, 90, 365, 0] as const;
-/** The plot is 100 by 100 and stretched to its box, so nothing in it may depend on a shape. */
-const STEPS = [10, 20, 25, 50, 100, 200, 250, 500, 1000] as const;
 const ENDINGS: Readonly<Record<string, readonly [string, string]>> = {
   checkmate: ['Checkmate', 'كش مات'], resignation: ['Resignation', 'استسلام'], timeout: ['Time', 'انتهاء الوقت'],
   variant: ['Variant rule', 'قاعدة النوع'], no_show: ['No-show', 'عدم الحضور'],
 };
-
-type Point = RatingStats['points'][number];
-
-/** Round numbers that cover the ratings, two to five of them. */
-export function ratingTicks(low: number, high: number): number[] {
-  const step = STEPS.find((size) => Math.ceil((high + 1) / size) - Math.floor((low - 1) / size) <= 4) ?? 2000;
-  const first = Math.floor((low - 1) / step), last = Math.ceil((high + 1) / step);
-  return Array.from({ length: last - first + 1 }, (_, i) => (first + i) * step);
-}
 
 /** The points of the last `days`, led by the rating that the player had when they began. */
 export function pointsWithin(points: readonly Point[], days: number, now: number): readonly Point[] {
@@ -72,59 +62,6 @@ export function mountRatings({ doc, host, client, i18n }: { doc: Document; host:
       failed = true;
     }
     draw();
-  }
-
-  function graph(all: readonly Point[]): HTMLElement {
-    const points = pointsWithin(all, range, Date.now());
-    const ratings = points.map((point) => point.rating), times = points.map((point) => Date.parse(point.at));
-    const ticks = ratingTicks(Math.min(...ratings), Math.max(...ratings));
-    const low = ticks[0]!, high = ticks.at(-1)!, start = times[0]!, span = Math.max(1, times.at(-1)! - start);
-    const x = (i: number): number => (points.length === 1 ? 50 : (times[i]! - start) / span * 100);
-    const y = (rating: number): number => 100 - (rating - low) / (high - low) * 100;
-    const svg = (tag: string, attrs: Record<string, string>): SVGElement => {
-      const node = doc.createElementNS('http://www.w3.org/2000/svg', tag) as SVGElement;
-      for (const [key, value] of Object.entries({ 'vector-effect': 'non-scaling-stroke', ...attrs })) node.setAttribute(key, value);
-      return node;
-    };
-    const line = points.map((point, i) => `${x(i)} ${y(point.rating)}`).join('L');
-    const marker = svg('path', { class: 'rt-marker' }), here = svg('path', { class: 'rt-here' });
-    const plot = svg('svg', { viewBox: '0 0 100 100', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
-    plot.append(...ticks.map((tick) => svg('path', { class: 'rt-grid', d: `M0 ${y(tick)}H100` })),
-      svg('path', { class: 'rt-area', d: `M${x(0)} 100L${line}L${x(points.length - 1)} 100Z` }),
-      svg('path', { class: 'rt-line', d: `M${line}${points.length === 1 ? 'h0' : ''}` }), marker, here);
-
-    const readout = el(doc, 'p', { class: 'rt-readout' });
-    const scrub = el(doc, 'input', { type: 'range', id: 'rt-scrub', min: '0', max: String(points.length - 1), 'aria-label': t('Rating over time', 'التقييم مع الوقت') });
-    const select = (i: number): void => {
-      const point = points[i]!;
-      const change = Math.round(point.rating) - Math.round(ratings[0]!);
-      scrub.value = String(i);
-      scrub.setAttribute('aria-valuetext', `${whole(point.rating)}, ${day(point.at)}`);
-      marker.setAttribute('d', `M${x(i)} 0V100`);
-      here.setAttribute('d', `M${x(i)} ${y(point.rating)}h0`);
-      const moved = el(doc, 'bdi', { dir: 'ltr' }, change > 0 ? `+${change}` : change < 0 ? `−${-change}` : '±0');
-      readout.replaceChildren(el(doc, 'strong', {}, whole(point.rating)), el(doc, 'span', {}, day(point.at)),
-        ...(points.length > 1 ? [el(doc, 'span', {}, moved, ` ${t('since', 'منذ')} ${day(start)}`)] : []));
-    };
-    scrub.addEventListener('input', () => select(scrub.valueAsNumber));
-    const box = el(doc, 'div', { class: 'rt-plot' }, plot, scrub);
-    // Places follow the dates, so the nearest one to the pointer is looked up and not left to the slider.
-    const point = (event: PointerEvent | MouseEvent): void => {
-      const rect = box.getBoundingClientRect();
-      const at = start + (event.clientX - rect.left) / rect.width * span;
-      let nearest = 0;
-      times.forEach((time, i) => { if (Math.abs(time - at) <= Math.abs(times[nearest]! - at)) nearest = i; });
-      select(nearest);
-    };
-    box.addEventListener('pointermove', point);
-    box.addEventListener('pointerleave', () => select(points.length - 1));
-    box.addEventListener('click', point);
-    select(points.length - 1);
-
-    return el(doc, 'div', { class: 'rt-graph' }, readout,
-      el(doc, 'div', { class: 'rt-frame', dir: 'ltr' },
-        el(doc, 'div', { class: 'rt-ticks', 'aria-hidden': 'true' }, ...[...ticks].reverse().map((tick) => el(doc, 'span', {}, String(tick)))), box),
-      el(doc, 'div', { class: 'rt-dates', dir: 'ltr', 'aria-hidden': 'true' }, ...(points.length > 1 ? [start, times.at(-1)!] : [start]).map((time) => el(doc, 'span', { dir: 'auto' }, day(time)))));
   }
 
   function ranges(all: readonly Point[]): HTMLElement | string {
@@ -187,7 +124,7 @@ export function mountRatings({ doc, host, client, i18n }: { doc: Document; host:
     }
     const focused = detail.contains(doc.activeElement) ? doc.activeElement as HTMLInputElement : null, at = focused?.value;
     detail.replaceChildren(
-      el(doc, 'div', { class: 'rt-head' }, title, ranges(stats.points)), graph(stats.points), facts(stats),
+      el(doc, 'div', { class: 'rt-head' }, title, ranges(stats.points)), ratingGraph(doc, i18n, pointsWithin(stats.points, range, Date.now())), facts(stats),
       el(doc, 'div', { class: 'rt-pair' }, record(t('As White', 'بالأبيض'), stats.white), record(t('As Black', 'بالأسود'), stats.black)),
       el(doc, 'div', { class: 'rt-pair' }, endings(t('How they win', 'كيف يفوز'), stats.wonBy), endings(t('How they lose', 'كيف يخسر'), stats.lostBy)));
     const again = focused?.id ? doc.getElementById(focused.id) as HTMLInputElement | null : null;

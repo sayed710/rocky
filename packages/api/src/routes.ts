@@ -2675,6 +2675,29 @@ export function buildRouter(deps: RouteDeps): Router {
     async (ctx) => json(200, await puzzleTrainer.player(requireAuth(ctx).userId), { 'Cache-Control': 'private, no-store' }),
   );
 
+  router.get(
+    '/v1/me/puzzles/themes',
+    doc({
+      summary: "The caller's results in rated puzzles, theme by theme",
+      description: 'Also how their rating moved, day by day, and which puzzles they missed.',
+      tags: ['users'],
+      security: 'bearer',
+      params: [{ name: 'days', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 3650 }, description: 'Only the answers of the last so many days.' }],
+      responses: {
+        200: ['PuzzleThemes', 'Every theme the caller met'],
+        401: ['Error', 'Authentication required'],
+        422: ['Error', 'Invalid number of days'],
+        503: ['Error', 'The puzzle library is not available'],
+      },
+    }),
+    PLAYER,
+    async (ctx) => {
+      const { userId } = requireAuth(ctx), asked = ctx.query.get('days');
+      const days = optInt({ days: asked === null ? undefined : Number(asked) }, 'days', { min: 1, max: 3650 });
+      return json(200, await puzzleTrainer.themes(userId, days), { 'Cache-Control': 'private, no-store' });
+    },
+  );
+
   router.post(
     '/v1/me/puzzles/next',
     doc({

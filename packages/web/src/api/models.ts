@@ -1400,6 +1400,17 @@ export interface PuzzlePlayer {
   /** The latest answers, newest first. */
   readonly recent: readonly { readonly id: string; readonly solved: boolean; readonly rating: number; readonly change: number }[];
 }
+export interface PuzzleThemes {
+  readonly played: number;
+  readonly solved: number;
+  /** The level that the results speak of; null before the first answer. */
+  readonly performance: number | null;
+  readonly themes: readonly { readonly theme: string; readonly played: number; readonly solved: number; readonly performance: number }[];
+  /** The rating at the end of each day with an answer, oldest first. */
+  readonly history: readonly { readonly at: string; readonly rating: number }[];
+  /** Puzzles not solved, the latest first. */
+  readonly missed: readonly string[];
+}
 export interface PuzzleTask {
   /** The side to move in `fen` is the one to play; `line` is the solution in UCI, the replies included. */
   readonly puzzle: { readonly id: string; readonly fen: string; readonly line: readonly string[]; readonly rating: number; readonly themes: readonly string[] };

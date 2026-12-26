@@ -1,6 +1,6 @@
 /** Rated puzzles for the caller (ADR-0183). */
 import type { Execute } from './client.js';
-import type { PuzzleDifficulty, PuzzleOutcome, PuzzlePlayer, PuzzleTask } from './models.js';
+import type { PuzzleDifficulty, PuzzleOutcome, PuzzlePlayer, PuzzleTask, PuzzleThemes } from './models.js';
 
 export class PuzzlesApi {
   private readonly execute: Execute;
@@ -11,6 +11,11 @@ export class PuzzlesApi {
 
   player(): Promise<PuzzlePlayer> {
     return this.execute<PuzzlePlayer>({ method: 'GET', path: '/v1/me/puzzles', auth: true });
+  }
+
+  /** Results theme by theme, over the last `days` or ever. */
+  themes(days?: number): Promise<PuzzleThemes> {
+    return this.execute<PuzzleThemes>({ method: 'GET', path: `/v1/me/puzzles/themes${days === undefined ? '' : `?days=${days}`}`, auth: true });
   }
 
   /** The same puzzle until it is answered, while it suits the theme and the difficulty. */
