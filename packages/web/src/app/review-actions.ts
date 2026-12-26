@@ -233,9 +233,7 @@ export function reviewActions(root: HTMLElement, ar: boolean, stage: ReviewStage
     /** Offer what makes sense for a move, or for none: a good move is explained, never replaced. */
     offer(next: GameReviewMove | undefined, played: Variant): void {
       variant = played;
-      // A piece dropped from the hand has no square to come from, so the board cannot show it.
-      const line = next ? bestLine(next) : [];
-      move = line.length && !line.some((step) => step.uci.includes('@')) ? next : undefined;
+      move = next && bestLine(next).length ? next : undefined;
       const better = move !== undefined && move.assessment.bestMove !== move.move;
       openers.explain.hidden = !move;
       openers.best.hidden = !better;

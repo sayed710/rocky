@@ -7,15 +7,16 @@ const PIECES = ['K', 'Q', 'R', 'B', 'N', 'P'] as const;
 const RANKS = [8, 7, 6, 5, 4, 3, 2, 1] as const;
 const CASTLES = [['K', 'e1', 'h1'], ['Q', 'e1', 'a1'], ['k', 'e8', 'h8'], ['q', 'e8', 'a8']] as const;
 
+/** A piece letter on each square, with the FEN's `~` after a Crazyhouse piece that was a pawn. */
 type Placement = Readonly<Record<string, string>>;
 
 export function readPlacement(fen: string): Placement {
   const placed: Record<string, string> = {};
   fen.split(/[ []/)[0]!.split('/').slice(0, 8).forEach((row, r) => {
     let file = 0;
-    for (const ch of row) {
-      if (/\d/.test(ch)) file += Number(ch);
-      else if (/[a-z]/i.test(ch)) placed['abcdefgh'[file++]! + (8 - r)] = ch;
+    for (const [piece] of row.matchAll(/\d|[a-z]~?/gi)) {
+      if (/\d/.test(piece)) file += Number(piece);
+      else placed['abcdefgh'[file++]! + (8 - r)] = piece;
     }
   });
   return placed;
@@ -59,11 +60,11 @@ export function openPositionEditor(doc: Document, ar: boolean, from: Position, f
     ? { K: 'ملك', Q: 'وزير', R: 'رخ', B: 'فيل', N: 'حصان', P: 'بيدق' }
     : { K: 'king', Q: 'queen', R: 'rook', B: 'bishop', N: 'knight', P: 'pawn' };
   const nameOf = (piece: string): string => {
-    const white = piece < 'a', kind = names[piece.toUpperCase()]!;
+    const white = piece < 'a', kind = names[piece[0]!.toUpperCase()]!;
     return ar ? `${kind} ${white ? 'أبيض' : 'أسود'}` : `${white ? 'White' : 'Black'} ${kind}`;
   };
   const art = (piece: string): HTMLElement =>
-    el(doc, 'span', { class: `cb-piece cb-p-${piece < 'a' ? 'w' : 'b'}${piece.toLowerCase()}`, 'aria-hidden': 'true' });
+    el(doc, 'span', { class: `cb-piece cb-p-${piece < 'a' ? 'w' : 'b'}${piece[0]!.toLowerCase()}`, 'aria-hidden': 'true' });
 
   const board = el(doc, 'div', { class: 'cb-board pe-board', role: 'group', 'aria-label': t('Position editor board', 'رقعة ترتيب القطع') });
   const status = el(doc, 'p', { class: 'rd-status', role: 'status' });
@@ -100,7 +101,7 @@ export function openPositionEditor(doc: Document, ar: boolean, from: Position, f
         cell.addEventListener('dragover', (event) => event.preventDefault());
         cell.addEventListener('drop', (event) => {
           event.preventDefault();
-          const data = /^([a-h][1-8])?([KQRBNP])$/i.exec(event.dataTransfer?.getData('text/plain') ?? '');
+          const data = /^([a-h][1-8])?([KQRBNP]~?)$/i.exec(event.dataTransfer?.getData('text/plain') ?? '');
           if (!data) return;
           if (data[1]) put(data[1], '');
           put(square, data[2]!);

@@ -64,6 +64,8 @@ const DRAG_THRESHOLD = 6;
  * would stay for the life of the board. The oldest entries are evicted first.
  */
 const MAX_PENDING_CLICKS = 16;
+/** A ring inside a square of the 800-unit board, wound both ways so its middle stays clear. */
+const RING = 'M-46 0a46 46 0 1 1 92 0a46 46 0 1 1-92 0M-35 0a35 35 0 1 0 70 0a35 35 0 1 0-70 0';
 
 /**
  * How long after a release its click can still arrive. A browser sends a release's click within a few
@@ -183,7 +185,8 @@ export class BoardView {
     const tools=root.id?root.ownerDocument?.getElementById?.(root.id+'-mark-tools'):null;
     if(tools)this.marks=boardMarks(root,tools,this.i18n);
     this.pockets = boardPockets(root, this.i18n, this.interaction, {
-      press: (origin) => { if (!this.overlay) this.dispatch(this.interaction.tap(origin)); },
+      // A drag released over the board can still click the slot it began on.
+      press: (event, origin) => { if (!this.consumeSuppressedClick(event) && !this.overlay) this.dispatch(this.interaction.tap(origin)); },
       grab: (event, origin) => this.handlePointerDown(event, origin),
     });
     this.root.addEventListener('click', this.onClick);
@@ -237,7 +240,7 @@ export class BoardView {
   /** The review suggestion belongs to this position and follows board flips. */
   setReviewSuggestion(uci:string|null,reply=false):void {
     this.root.querySelector('.review-suggestion')?.remove();
-    this.suggestion=uci&&/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(uci)
+    this.suggestion=uci&&/^([a-h][1-8]|[QRBNP]@)[a-h][1-8][qrbn]?$/.test(uci)
       ?{uci,cls:reply?'review-suggestion review-reply':'review-suggestion'}:null;
     this.drawSuggestion();
   }
@@ -247,6 +250,7 @@ export class BoardView {
   showVerdict(move:string,grade:string,color:string,castle:boolean,arriving=true):void {
     this.verdict={move,grade,color};
     this.drawVerdict(CELEBRATED.has(grade));
+    this.renderPockets();
     if(!arriving||this.root.ownerDocument.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
     const slide=(from:string,to:string)=>{
       const find=(sq:string)=>this.root.querySelector<HTMLElement>('[data-square="'+sq+'"]');
@@ -277,21 +281,29 @@ export class BoardView {
     }
   }
 
+  /** The hands, with the piece to drop marked while a hint asks for it (`N@N@`). */
+  private renderPockets():void {
+    const hint=/^([QRBNP]@)\1$/.exec(this.verdict?.move??'');
+    this.pockets?.render(this.markFen,hint?.[1]);
+  }
+
   private drawSuggestion():void {
     if(!this.suggestion)return;
     const {uci,cls}=this.suggestion;
     const flipped=this.orientation==='black';
     const center=(v:number)=>50+100*(flipped?7-v:v);
+    const toX=center(uci.charCodeAt(2)-97),toY=center(8-Number(uci[3]));
+    // A dropped piece comes from no square: a ring marks where it lands.
+    const drop=uci[1]==='@';
     const x=center(uci.charCodeAt(0)-97),y=center(8-Number(uci[1]));
-    const dx=center(uci.charCodeAt(2)-97)-x,dy=center(8-Number(uci[3]))-y;
-    if(!dx&&!dy)return;
+    if(!drop&&x===toX&&y===toY)return;
     const ns='http://www.w3.org/2000/svg';
     const svg=this.root.ownerDocument.createElementNS(ns,'svg');
     svg.setAttribute('viewBox','0 0 800 800');
     svg.setAttribute('aria-hidden','true');
     svg.setAttribute('class',cls);
     const arrow=this.root.ownerDocument.createElementNS(ns,'path');
-    const {transform,d}=boardArrow(x,y,dx,dy);
+    const {transform,d}=drop?{transform:'translate('+toX+' '+toY+')',d:RING}:boardArrow(x,y,toX-x,toY-y);
     arrow.setAttribute('transform',transform);
     arrow.setAttribute('d',d);
     svg.appendChild(arrow);
@@ -601,9 +613,9 @@ export class BoardView {
     this.endFloat();
     this.dragging = false;
     this.dragFrom = null;
+    // A drag from the board that ended off it makes no click here.
+    if (target || !isSquare(from)) this.suppressClickFrom(event, false);
     if (target) {
-      // A drag that began or ended off the board makes no click here.
-      if (isSquare(from)) this.suppressClickFrom(event, false);
       this.dispatch(this.interaction.drop(from, target));
     } else {
       this.interaction.cancelPromotion();
@@ -737,7 +749,7 @@ export class BoardView {
       if (states.length) cell.setAttribute('aria-description', states.join(', '));
       else cell.removeAttribute('aria-description');
     }
-    this.pockets?.render(this.markFen);
+    this.renderPockets();
     if (this.overlay) {
       this.overlay.setAttribute('aria-label', this.i18n.t('board.promotion.choose'));
       const choices = this.overlay.querySelectorAll<HTMLButtonElement>('[data-promotion-role]');
@@ -849,7 +861,7 @@ export class BoardView {
     this.drawVerdict();
     this.drawSuggestion();
     this.marks?.render(this.orientation==='black',this.markFen);
-    this.pockets?.render(this.markFen);
+    this.renderPockets();
     if (this.overlay) this.root.appendChild(this.overlay);
     if (restoreSquareFocus) {
       this.root.querySelector<HTMLElement>(`[data-square="${this.focusedSquare}"]`)?.focus();

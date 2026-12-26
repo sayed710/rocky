@@ -348,6 +348,7 @@ html[lang="ar"] body { line-height: 1.6; }
   outline-offset: -1px;
   box-shadow: inset 0 0 0 4px var(--sel);
 }
+.pocket-hint .pocket-piece { box-shadow: inset 0 0 0 4px #7cbf22; }
 .pocket-piece {
   display: block;
   width: 100%;

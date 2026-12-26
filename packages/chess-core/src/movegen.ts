@@ -460,6 +460,8 @@ export function applyMove(state: PositionState, move: Move): PositionState {
     board[rookTo] = makePiece(us, 'r');
     next.halfmoves = state.halfmoves + 1;
     next.castling = updateCastlingRights(state.castling, move);
+    // A position set up by hand can castle with a rook that was a pawn: it stays one.
+    next.promoted = state.promoted.map((sq) => (sq === rookFrom ? rookTo : sq));
   } else {
     const movingPiece = board[move.from];
     board[move.from] = null;

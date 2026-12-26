@@ -303,6 +303,10 @@ test('Crazyhouse: a promoted piece is worth a pawn to whoever takes it, wherever
     position = Position.fromFen(fen, 'crazyhouse');
     assert.equal(position.fen(), fen);
   }
+  // A set-up position may still let such a rook castle; it is worth a pawn on its new square too.
+  position = Position.fromFen('2b1k3/8/8/8/8/8/8/4K2R~[] w K - 0 1', 'crazyhouse').play('e1g1');
+  assert.equal(position.fen(), '2b1k3/8/8/8/8/8/8/5R~K1[] b - - 1 1');
+  assert.equal(position.play('c8a6').play('g1h1').play('a6f1').fen(), '4k3/8/8/8/8/8/8/5b1K[p] w - - 0 3');
   for (const [fen, variant] of [['1Q~2k3/8/8/8/8/8/8/4K3 b - - 0 1', 'standard'], ['~k7/8/8/8/8/8/8/4K3 w - - 0 1', 'crazyhouse'], ['k~7/8/8/8/8/8/8/4K3 w - - 0 1', 'crazyhouse']] as const) {
     assert.throws(() => Position.fromFen(fen, variant), /Illegal character/);
   }

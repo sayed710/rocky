@@ -13,7 +13,8 @@ import type { I18n } from '../i18n/manager.js';
 const ROLES = ['q', 'r', 'b', 'n', 'p'] as const;
 
 export interface BoardPockets {
-  render(fen: string): void;
+  /** `hint` is the piece the player to move is being told to drop (`N@`). */
+  render(fen: string, hint?: string): void;
   dispose(): void;
 }
 
@@ -21,7 +22,7 @@ export function boardPockets(
   root: HTMLElement,
   i18n: I18n,
   interaction: BoardInteraction,
-  on: { press(origin: DropOrigin): void; grab(event: PointerEvent, origin: DropOrigin): void },
+  on: { press(event: MouseEvent, origin: DropOrigin): void; grab(event: PointerEvent, origin: DropOrigin): void },
 ): BoardPockets | null {
   const doc = root.ownerDocument;
   const sides = (['white', 'black'] as const).flatMap((color) => {
@@ -31,7 +32,8 @@ export function boardPockets(
   if (sides.length === 0) return null;
 
   return {
-    render(fen) {
+    render(fen, hint) {
+      const turn = fen.split(' ')[1];
       const pocket = parsePocket(fen);
       const { selected, premove } = interaction.highlights();
       for (const { host, color, slots } of sides) {
@@ -45,6 +47,7 @@ export function boardPockets(
           button.disabled = held === 0 || !usable;
           button.dataset['held'] = String(held);
           button.classList.toggle('cb-premove', usable && premove.includes(origin));
+          button.classList.toggle('pocket-hint', origin === hint && side === turn);
           button.setAttribute('aria-pressed', String(usable && selected === origin));
           button.setAttribute('aria-label', i18n.t('board.pocket.piece', { piece: i18n.t(`board.piece.${role}`), count: String(held) }));
           count.textContent = held > 1 ? String(held) : '';
@@ -72,7 +75,7 @@ function buildSide(doc: Document, host: HTMLElement, color: Color, on: Parameter
     const count = doc.createElement('span');
     count.className = 'pocket-count';
     button.append(piece, count);
-    button.addEventListener('click', () => on.press(origin));
+    button.addEventListener('click', (event) => on.press(event, origin));
     button.addEventListener('pointerdown', (event) => on.grab(event, origin));
     return { button, count, role, origin };
   });
