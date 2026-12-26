@@ -17,11 +17,11 @@ import type { LeaderboardCallbacks } from './leaderboard-controller.js';
 import {
   bindSpeedSelector,
   bindVariantSelector,
-  renderChooseSpeed,
   renderLeaderboard,
   renderSpeedSelector,
   renderVariantSelector,
 } from './leaderboard-view.js';
+import { mountLeaderboardTops } from './leaderboard-tops.js';
 import { leaderboardPoolUrl, parseLeaderboardQuery } from './leaderboard-query.js';
 import { TournamentController } from './tournament-controller.js';
 import type { TournamentCallbacks } from './tournament-controller.js';
@@ -118,13 +118,12 @@ export function mountLeaderboard(doc: Document, client: GambitClient, i18n: I18n
     error: doc.getElementById('leaderboard-error'),
   };
   let disposed = false;
-  const isDisposed = (): boolean => disposed;
 
   const initialPool = doc.defaultView
     ? parseLeaderboardQuery(doc.defaultView.location.search)
     : { variant: 'standard' as const, speed: null };
   let activeVariant: Variant = initialPool.variant;
-  // No speed is chosen for the viewer unless specified in query: a pool is a variant and a speed, and there is no default pool.
+  // Without a speed in the query the page shows the best of every one: there is no default pool.
   let activeSpeed: Speed | null = initialPool.speed;
   let currentLoadedPool: {
     variant: Variant;
@@ -142,7 +141,7 @@ export function mountLeaderboard(doc: Document, client: GambitClient, i18n: I18n
 
   if (elements.select) renderVariantSelector(elements.select, activeVariant, i18n);
   if (elements.speedSelect) renderSpeedSelector(elements.speedSelect, activeSpeed, i18n);
-  if (elements.results && activeSpeed === null) renderChooseSpeed(elements.results, i18n);
+  let tops: ReturnType<typeof mountLeaderboardTops> | null = null;
 
   const unsubscribeLocale = i18n.onLocaleChange(() => {
     if (disposed) return;
@@ -156,7 +155,7 @@ export function mountLeaderboard(doc: Document, client: GambitClient, i18n: I18n
       ) {
         renderLeaderboard(elements.results, currentLoadedPool.entries, currentLoadedPool.names, i18n);
       } else if (activeSpeed === null) {
-        renderChooseSpeed(elements.results, i18n);
+        tops?.draw();
       } else {
         elements.results.innerHTML = '';
       }
@@ -173,7 +172,8 @@ export function mountLeaderboard(doc: Document, client: GambitClient, i18n: I18n
         }
       },
       i18n,
-      isDisposed,
+      // A standing still on its way when every speed is asked for again must not replace them.
+      () => disposed || activeSpeed === null,
     ),
   });
 
@@ -188,7 +188,17 @@ export function mountLeaderboard(doc: Document, client: GambitClient, i18n: I18n
   };
 
   const load = (): void => {
-    if (activeSpeed !== null) void controller.loadLeaderboard(activeVariant, activeSpeed);
+    tops?.dispose();
+    tops = null;
+    if (activeSpeed !== null) {
+      void controller.loadLeaderboard(activeVariant, activeSpeed);
+    } else if (elements.results) {
+      if (elements.loading) elements.loading.hidden = true;
+      if (elements.error) elements.error.textContent = '';
+      elements.results.hidden = false;
+      elements.results.setAttribute('aria-busy', 'false');
+      tops = mountLeaderboardTops(elements.results, client, activeVariant, i18n);
+    }
   };
 
   const unbindVariant = elements.select
@@ -210,14 +220,13 @@ export function mountLeaderboard(doc: Document, client: GambitClient, i18n: I18n
       })
     : () => {};
 
-  if (activeSpeed !== null) {
-    load();
-  }
+  load();
 
   return {
     dispose: () => {
       if (disposed) return;
       disposed = true;
+      tops?.dispose();
       unbindVariant();
       unbindSpeed();
       unsubscribeLocale();

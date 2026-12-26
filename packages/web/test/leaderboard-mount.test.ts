@@ -171,29 +171,67 @@ test('bare remount after pending request resets markup and prevents stale mutati
     env.fakeLocation.href = 'https://chess.test/leaderboard';
     env.fakeLocation.search = '';
     mountBare = mountLeaderboard(env.doc, env.client, env.i18n);
-    assert.equal(env.requests.length, 1);
+    // Without a speed: the best of every time control, and never one of them as if it were all.
+    assert.deepEqual(env.requests.slice(1).map((r) => r.url),
+      ['ultrabullet', 'bullet', 'blitz', 'rapid', 'classical', 'correspondence'].map((speed) => `https://api.test/v1/leaderboard/standard/${speed}?limit=5`));
     assert.equal(env.loadingEl.hidden, true);
     assert.equal(env.resultsEl.hidden, false);
     assert.equal(env.resultsEl.getAttribute('aria-busy'), 'false');
-    assert.equal(env.resultsEl.getAttribute('role'), 'status');
+    assert.equal(env.resultsEl.getAttribute('role'), 'group');
     assert.equal(env.errorEl.textContent, '');
     assert.equal(selectedVal(env.variantSelect), 'standard');
     assert.equal(selectedVal(env.speedSelect), '');
-    assert.match(env.resultsEl.textContent ?? '', /Choose a time control/);
+    assert.match(env.resultsEl.textContent ?? '', /Blitz/);
     resolveOld(json(200, []));
     await flush();
     assert.equal(env.loadingEl.hidden, true);
     assert.equal(env.resultsEl.hidden, false);
     assert.equal(env.resultsEl.getAttribute('aria-busy'), 'false');
-    assert.equal(env.resultsEl.getAttribute('role'), 'status');
+    assert.equal(env.resultsEl.getAttribute('role'), 'group');
     assert.equal(env.errorEl.textContent, '');
     assert.equal(selectedVal(env.variantSelect), 'standard');
     assert.equal(selectedVal(env.speedSelect), '');
-    assert.match(env.resultsEl.textContent ?? '', /Choose a time control/);
-    assert.equal(env.requests.length, 1);
+    assert.match(env.resultsEl.textContent ?? '', /Blitz/);
+    assert.equal(env.requests.length, 7);
   } finally {
     mountOld?.dispose();
     mountBare?.dispose();
+    restoreDoc();
+  }
+});
+
+test('all time controls: top players of each, a standing on its way does not replace them, and the language follows', async () => {
+  let resolveBlitz!: (v: HttpResponse) => void;
+  const env = createTestEnv('https://chess.test/leaderboard?speed=blitz', async (req) => {
+    if (req.url.endsWith('/blitz?limit=100')) return new Promise<HttpResponse>((r) => { resolveBlitz = r; });
+    if (req.url.includes('/rapid')) return json(200, [{ userId: 'u1', variant: 'standard', speed: 'rapid', rating: 1712, rd: 40 }]);
+    if (req.url.includes('/classical')) return json(500, { message: 'down' });
+    return json(200, []);
+  });
+  const restoreDoc = bindDoc(env.doc);
+  let mount: { dispose: () => void } | undefined;
+  try {
+    mount = mountLeaderboard(env.doc, env.client, env.i18n);
+    env.speedSelect.value = '';
+    env.speedSelect.dispatchEvent({ type: 'change', target: env.speedSelect } as unknown as Event);
+    assert.equal(new URL(env.fakeLocation.href).searchParams.get('speed'), null);
+    resolveBlitz(json(200, [{ userId: 'u9', variant: 'standard', speed: 'blitz', rating: 2999, rd: 40 }]));
+    await flush();
+    await flush();
+    const shown = (): string => env.resultsEl.textContent ?? '';
+    assert.doesNotMatch(shown(), /2999/);
+    assert.match(shown(), /1712/);
+    assert.match(shown(), /No ranked players/);
+    assert.equal(env.loadingEl.hidden, true);
+    assert.equal(env.resultsEl.hidden, false);
+    const sent = env.requests.length;
+    await env.i18n.setLocale('ar');
+    await flush();
+    assert.match(shown(), /1712/);
+    assert.doesNotMatch(shown(), /No ranked players/);
+    assert.equal(env.requests.length, sent);
+  } finally {
+    mount?.dispose();
     restoreDoc();
   }
 });

@@ -19,7 +19,11 @@ import {
 
 interface SearchElements {
   readonly mode: HTMLElement | null;
+  /** The header's field, whose words are the ones searched for. */
   readonly input: HTMLInputElement | null;
+  /** The page's own field: a phone keeps the header's one inside the menu. */
+  readonly pageForm: HTMLElement | null;
+  readonly pageInput: HTMLInputElement | null;
   readonly results: HTMLElement | null;
   readonly error: HTMLElement | null;
 }
@@ -62,6 +66,8 @@ function searchElements(doc: Document): SearchElements {
   return {
     mode: doc.getElementById('search-mode'),
     input: doc.getElementById('search-input') as HTMLInputElement | null,
+    pageForm: doc.getElementById('search-page-form'),
+    pageInput: doc.getElementById('search-page-input') as HTMLInputElement | null,
     results: doc.getElementById('search-results'),
     error: doc.getElementById('search-error'),
   };
@@ -231,7 +237,15 @@ export function mountSearch(
   let modeSelectorRendered = false;
 
   // The persistent header form is bound once in main.ts; route mounts only refresh its value.
-  if (elements.input) elements.input.value = request.rawQuery;
+  const { input, pageInput, pageForm } = elements;
+  if (input) input.value = request.rawQuery;
+  if (pageForm) pageForm.hidden = true;
+  if (pageInput) {
+    pageInput.value = request.rawQuery;
+    // The two fields hold the same words, whichever was typed in.
+    pageInput.oninput = () => { if (input) input.value = pageInput.value; };
+    if (input) input.oninput = () => { pageInput.value = input.value; };
+  }
   // Nothing is offered before the server has said what it serves. No modes, no prompt, no request —
   // every one of those is an advertisement, and on a deployment with search off every one of them
   // would be false. `loadCapabilities` is memoised for the page, so this is one request per visit.
@@ -309,6 +323,7 @@ export function mountSearch(
       }
 
       currentSemanticAvailable = semanticSearchEnabled(flags);
+      if (pageForm) pageForm.hidden = false;
 
       // A mode this deployment cannot serve falls back to keyword, and `replaceState` rather than
       // `pushState` keeps it from becoming a back-button destination.

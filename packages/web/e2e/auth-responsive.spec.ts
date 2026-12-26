@@ -233,3 +233,30 @@ test('coarse pointers get usable auth and anchor-button targets with visible foc
     await context.close();
   }
 });
+
+for (const width of [1366, 390]) {
+  test(`a page that reads well signed out keeps the card behind the header button at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/leaderboard');
+    const card = page.locator('#auth');
+    const button = page.locator('#auth-join');
+    await expect(button).toHaveText('Sign in');
+    await expect(card).toBeHidden();
+    await expect(page.locator('#leaderboard h2')).toBeInViewport();
+    expect((await boxOf(page, '.topbar')).height).toBeLessThan(80);
+
+    await button.click();
+    await expect(card).toBeVisible();
+    await expect(page.locator('#auth-handle')).toBeFocused();
+    await expect(button).toHaveAttribute('aria-expanded', 'true');
+    await button.click();
+    await expect(card).toBeHidden();
+  });
+}
+
+test('a visit to Google that failed opens the card that says so, wherever it started', async ({ page }) => {
+  await page.goto('/leaderboard?google=failed');
+  await expect(page.locator('#auth')).toBeVisible();
+  await expect(page.locator('#auth-error')).toHaveText('You were not signed in with Google. Try again.');
+  await expect(page).toHaveURL(/\/leaderboard$/);
+});

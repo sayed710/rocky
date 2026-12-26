@@ -232,7 +232,7 @@ select :is(option,optgroup){background-color:var(--bg);color:var(--fg)}
 .auth-joining .auth-actions #auth-register{order:-1;grid-column:1/-1;background:var(--fg);color:var(--bg);border:0;font-weight:750}
 .cg-challenge{display:grid;gap:.4rem;font-size:.9rem}
 .cg-challenge input{box-sizing:border-box;width:100%;min-width:0;border-radius:8px;padding:.55rem .7rem}
-@media(max-width:1290px){
+@media(max-width:1339px){
   .topbar .nav{order:5;flex-basis:100%;justify-content:start;flex-wrap:nowrap;overflow:auto;white-space:nowrap;gap:22px}
   .topbar .brand{margin-inline-end:auto}
   .topbar .nav{position:relative}
@@ -323,10 +323,16 @@ select :is(option,optgroup){background-color:var(--bg);color:var(--fg)}
   .home-seeks #seek-list,.home-seeks #lobby-error{grid-column:1/-1}
   .home-seeks .seek-filter{display:flex;align-items:center;justify-content:end;gap:12px;flex-wrap:wrap}
 }
-@media(min-width:1291px) and (max-width:1536px){
+/* The name alone, cut short when it must be: a long one never sends the header to a second row. */
+@media(min-width:720px){
+  .topbar #auth-status:has(bdi){font-size:0;max-width:9rem;min-width:4rem}
+  .topbar #auth-status bdi{display:block;font-size:.8rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
+@media(min-width:1340px){.topbar,.topbar .nav{flex-wrap:nowrap}.topbar>button{flex:none;white-space:nowrap}}
+@media(min-width:1340px) and (max-width:1536px){
   .topbar{column-gap:10px}
   .topbar .nav{column-gap:6px}
-  .topbar .nav-search input[type=search]{width:110px}
+  .topbar .nav-search input[type=search]{width:96px}
 }
 .nav-group{display:inline-flex;align-items:center;gap:1px}
 .nav-group .nav-toggle{display:grid;place-content:center;min-height:32px;width:24px;padding:0;border:none;background:transparent;color:var(--muted)}

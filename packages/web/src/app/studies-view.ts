@@ -14,6 +14,7 @@ import {
   type TreeBranchNode,
 } from './studies-helpers.js';
 import { shortId } from '../api/graphql.js';
+import { renderEmpty } from './render-helpers.js';
 import { isSavedAnalysis } from './saved-analysis.js';
 import { applyAutoDirection, applyLtrIsolation } from '../i18n/bidi.js';
 import type { I18nManager } from '../i18n/manager.js';
@@ -32,10 +33,12 @@ export function renderStudyList(
   containerEl.replaceChildren();
 
   if (studies.length === 0) {
-    const empty = document.createElement('p');
-    empty.className = 'count';
-    empty.textContent = i18n.t('learning.studies.emptyStudies');
-    containerEl.appendChild(empty);
+    renderEmpty(containerEl, {
+      mark: '♞',
+      title: i18n.t('learning.studies.emptyStudies'),
+      body: i18n.t('learning.studies.emptyStudiesBody'),
+      cta: { label: i18n.t('learning.studies.emptyStudiesAction'), href: '/analysis', route: 'analysis' },
+    });
     return;
   }
 

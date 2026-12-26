@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseRoute, routeToPath } from '../src/app/router.js';
 import { LeaderboardController } from '../src/app/leaderboard-controller.js';
-import { bindSpeedSelector, bindVariantSelector, renderChooseSpeed, renderLeaderboard, renderSpeedSelector, renderVariantSelector } from '../src/app/leaderboard-view.js';
+import { bindSpeedSelector, bindVariantSelector, renderLeaderboard, renderSpeedSelector, renderVariantSelector } from '../src/app/leaderboard-view.js';
 import { OFFERED_VARIANTS, SPEEDS } from '../src/api/models.js';
 import { SPEED_LABELS, VARIANT_LABELS } from '../src/app/variant-labels.js';
 import { createI18nManager } from '../src/i18n/index.js';
@@ -554,7 +554,7 @@ test('renderSpeedSelector offers every speed and, with none chosen, selects only
   renderSpeedSelector(select, null, testI18n);
   const options = (select as unknown as FakeElement).querySelectorAll('option');
   assert.deepEqual(options.map((o) => o.getAttribute('value')), ['', ...SPEEDS]);
-  assert.equal(options[0]?.getAttribute('disabled'), '', 'the prompt cannot itself be chosen');
+  assert.equal(options[0]?.textContent, 'All time controls');
   assert.deepEqual(options.filter((o) => o.selected).map((o) => o.getAttribute('value')), ['']);
 
   renderSpeedSelector(select, 'correspondence', testI18n);
@@ -567,7 +567,7 @@ test('renderSpeedSelector offers every speed and, with none chosen, selects only
 test('bindSpeedSelector reports only real speeds and stops after unbind', () => {
   const doc = createFakeDoc();
   const selectEl = doc.createElement('select') as unknown as HTMLSelectElement;
-  const seen: Speed[] = [];
+  const seen: (Speed | null)[] = [];
   const unbind = bindSpeedSelector(selectEl, (speed) => { seen.push(speed); });
   for (const value of ['rapid', '', 'hyperbullet']) {
     (selectEl as any).value = value;
@@ -576,15 +576,7 @@ test('bindSpeedSelector reports only real speeds and stops after unbind', () => 
   unbind();
   (selectEl as any).value = 'bullet';
   (selectEl as unknown as FakeElement).dispatchEvent({ type: 'change', target: selectEl });
-  assert.deepEqual(seen, ['rapid']);
-});
-
-test('renderChooseSpeed asks for a time control instead of showing a default pool', () => {
-  const doc = createFakeDoc();
-  const container = doc.createElement('div') as unknown as HTMLElement;
-  renderChooseSpeed(container, testI18n);
-  assert.equal(container.getAttribute('role'), 'status');
-  assert.ok((container as unknown as FakeElement).textContent.includes('Choose a time control'));
+  assert.deepEqual(seen, ['rapid', null]);
 });
 
 test('leaderboard speed select has an associated label', () => {

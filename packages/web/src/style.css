@@ -1792,6 +1792,18 @@ a.game-row:focus-visible {
   font-size: 0.875rem;
   font-feature-settings: 'tnum';
 }
+/* Every time control at once: as many lists beside each other as fit. */
+.leaderboard:has(.leaderboard-tops) { max-width: 1100px; }
+.leaderboard-tops {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 24px;
+}
+.leaderboard-top h3 { margin: 0 0 8px; }
+.leaderboard-top .panel-row > .count { flex: none; }
+.leaderboard-top .row-main { min-width: 0; }
+.leaderboard-top .row-main > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.leaderboard-top h3 a { display: inline-flex; align-items: center; min-height: 44px; }
 .leaderboard-player-unresolved {
   color: var(--muted);
   font-size: 0.875rem;
@@ -1948,7 +1960,7 @@ a.game-row:focus-visible {
 }
 /* The search field shares the one form-control treatment (see the rule it joins above) and
    declares only its own width, the same way the nav search field does. */
-.team-search {
+.team-search:not([hidden]) {
   display: flex;
   gap: 8px;
   margin-bottom: 16px;

@@ -150,7 +150,7 @@
         </details>
       </div>
       <button id="player-tools" type="button" class="button" data-i18n="shell.tools" hidden>Tools</button>
-      <button id="auth-join" type="button" class="button" aria-expanded="false" aria-controls="auth" data-i18n="auth.register" hidden>Register</button>
+      <button id="auth-join" type="button" class="button" aria-expanded="false" aria-controls="auth" hidden>Sign in</button>
       <button id="auth-logout" type="button" aria-label="Sign out" data-i18n-aria-label="shell.authStatus.signOut" data-i18n="shell.authStatus.signOut" hidden>Sign out</button>
     </header>
     <dialog id="player-panel" aria-labelledby="player-tools"></dialog>
@@ -637,6 +637,11 @@
     </section>
     <section id="search" class="search" aria-label="Search" data-i18n-aria-label="search.aria" hidden>
       <h2 data-i18n="search.title">Search</h2>
+      <form id="search-page-form" class="team-search" role="search" action="/search" method="get" hidden>
+        <label class="sr-only" for="search-page-input" data-i18n="nav.search">Search</label>
+        <input id="search-page-input" name="q" type="search" placeholder="Search" autocomplete="off" data-i18n-placeholder="nav.searchPlaceholder" />
+        <button type="submit" data-i18n="common.search">Search</button>
+      </form>
       <div id="search-mode" class="cg-segmented" role="radiogroup" aria-label="Search mode" data-i18n-aria-label="search.modeAria"></div>
       <div id="search-results" class="panel-list" aria-label="Search results" data-i18n-aria-label="search.resultsAria"></div>
       <p id="search-error" class="error" role="alert"></p>

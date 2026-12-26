@@ -1551,7 +1551,7 @@ describe('AI views (assess, coach, explain, opening, puzzle): representative cop
       const i18n = createTestI18n();
       const mounted = mountLeaderboard(doc, fakeClient, i18n);
 
-      assert.ok(results.textContent.includes('Choose a time control'));
+      assert.ok(results.textContent.includes('Blitz'), 'every time control is listed until one is chosen');
 
       // 1. Load pool A (standard + blitz)
       speedSelect.value = 'blitz';
