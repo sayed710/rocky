@@ -73,6 +73,9 @@ import { mountEmailVerification } from './email-verification-mount.js';
 import type { WebAuthnAdapter } from '../ports/webauthn.js';
 import { analysisPath, parseRoute } from './router.js';
 import { mountAnalysisPage } from './analysis-page.js';
+import { mountBroadcastGame } from './broadcast-game.js';
+import { mountBroadcastList } from './broadcast-list.js';
+import { mountBroadcastRound } from './broadcast-round.js';
 import { mountMistakesPage } from './mistakes-page.js';
 import { mountPuzzleTrainer } from './puzzle-trainer.js';
 import { mountPublicDocument, type MountedPublicDocument } from './public-document.js';
@@ -103,6 +106,7 @@ export interface BootstrappedDisposables {
   readonly learning: LearningController | null;
   readonly endgames: { dispose(): void } | null;
   readonly openings: { dispose(): void } | null;
+  readonly broadcasts: { dispose(): void } | null;
   readonly watch: { dispose(): void } | null;
   readonly studies: StudiesController | null;
   readonly passkeys: { dispose: () => void } | null;
@@ -148,6 +152,7 @@ function createBootstrapped(
     learning: null,
     endgames: null,
     openings: null,
+    broadcasts: null,
     watch: null,
     studies: null,
     passkeys: null,
@@ -887,6 +892,25 @@ export function bootstrap(
   if (openingPage && route.name === 'opening') {
     const opening = OPENINGS.find(({ id }) => id === route.id)!;
     return createBootstrapped(app, auth, theme, shellLocalization, { openings: mountOpeningTrainer({ doc, root: openingPage, i18n: app.i18n, opening }) });
+  }
+
+  // --- Real tournaments (/broadcasts, /broadcasts/:round, /broadcasts/:round/:game) ---
+  const broadcastList = doc.getElementById('broadcast-list');
+  if (broadcastList && route.name === 'broadcasts') {
+    return createBootstrapped(app, auth, theme, shellLocalization, { broadcasts: mountBroadcastList({ doc, root: broadcastList, i18n: app.i18n }) });
+  }
+  const broadcastRound = doc.getElementById('broadcast');
+  if (broadcastRound && route.name === 'broadcast') {
+    return createBootstrapped(app, auth, theme, shellLocalization, { broadcasts: mountBroadcastRound({ doc, root: broadcastRound, i18n: app.i18n, roundId: route.roundId }) });
+  }
+  const broadcastGame = doc.getElementById('broadcast-game');
+  if (broadcastGame && route.name === 'broadcast-game') {
+    const broadcasts = mountBroadcastGame({
+      doc, root: broadcastGame, client: app.api, i18n: app.i18n, roundId: route.roundId, gameId: route.gameId,
+      restored: restorePromise, session: () => auth.currentSession,
+    });
+    gameSessionHandler = broadcasts.onSessionChange;
+    return createBootstrapped(app, auth, theme, shellLocalization, { broadcasts });
   }
 
   // --- Games being played now (/watch) ---

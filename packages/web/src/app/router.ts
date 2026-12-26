@@ -16,6 +16,7 @@
  * - `/tournaments` → tournaments list
  * - `/tournaments/{id}` → tournament detail
  * - `/watch` → the games being played now
+ * - `/broadcasts`, `/broadcasts/{round}`, `/broadcasts/{round}/{game}` → real tournaments, a round, one of its games
  * - `/endgames`, `/endgames/{id}` → endgames to practise, and one of them
  * - `/openings`, `/openings/{id}` → openings to learn, and one of them
  * - `/search` → search
@@ -24,6 +25,7 @@
  * - `/privacy`, `/terms`, `/fair-play`, `/about` → public documents (exact paths only)
  */
 
+import { broadcastPath, isBroadcastId } from './broadcast-api.js';
 import { ENDGAMES } from './endgame-catalog.js';
 import { OPENINGS } from './opening-catalog.js';
 
@@ -60,6 +62,9 @@ export type Route =
   | { readonly name: 'course'; readonly slug: string }
   | { readonly name: 'lesson'; readonly id: string }
   | { readonly name: 'watch' }
+  | { readonly name: 'broadcasts' }
+  | { readonly name: 'broadcast'; readonly roundId: string }
+  | { readonly name: 'broadcast-game'; readonly roundId: string; readonly gameId: string }
   | { readonly name: 'endgames' }
   | { readonly name: 'endgame'; readonly id: string }
   | { readonly name: 'openings' }
@@ -128,6 +133,12 @@ export function parseRoute(pathname: string): Route {
       : { name: 'not-found' };
   }
   if (segments[0] === 'watch' && segments.length === 1) return { name: 'watch' };
+  if (segments[0] === 'broadcasts') {
+    const [, roundId, gameId] = segments;
+    if (roundId === undefined) return { name: 'broadcasts' };
+    if (segments.length > 3 || !segments.slice(1).every(isBroadcastId)) return { name: 'not-found' };
+    return gameId === undefined ? { name: 'broadcast', roundId } : { name: 'broadcast-game', roundId, gameId };
+  }
   if (segments[0] === 'endgames') {
     if (segments.length === 1) return { name: 'endgames' };
     const endgame = segments.length === 2 && ENDGAMES.find(({ id }) => id === segments[1]);
@@ -218,6 +229,12 @@ export function routeToPath(route: Route): string {
       return `/lessons/${route.id}`;
     case 'watch':
       return '/watch';
+    case 'broadcasts':
+      return '/broadcasts';
+    case 'broadcast':
+      return broadcastPath(route.roundId);
+    case 'broadcast-game':
+      return broadcastPath(route.roundId, route.gameId);
     case 'endgames':
       return '/endgames';
     case 'endgame':
@@ -267,4 +284,10 @@ export function navigate(route: Route, hist?: HistoryLike): void {
     ? (globalThis.history as unknown as HistoryLike)
     : undefined);
   h?.pushState(null, '', path);
+}
+
+/** Open a page of the site from code, as a link to it would. `state` is what the new history entry remembers. */
+export function goTo(win: Window, path: string, state: unknown = null): void {
+  win.history.pushState(state, '', path);
+  win.dispatchEvent(new PopStateEvent('popstate'));
 }

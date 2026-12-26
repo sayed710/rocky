@@ -41,7 +41,7 @@ export function accountName(typed: string): string {
   return /^[\w-]{2,40}$/.test(name) ? name : '';
 }
 
-async function ask(url: string, accept: string): Promise<string> {
+export async function ask(url: string, accept: string): Promise<string> {
   let response: Response, body: string;
   try {
     response = await fetch(url, { headers: { Accept: accept }, credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(TIMEOUT_MS) });

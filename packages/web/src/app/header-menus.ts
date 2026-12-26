@@ -6,6 +6,7 @@ const menus: Record<string, Item[]> = {
     ['♞','اللعب ضد الحاسوب','Play a bot','/','#play-bot'],
     ['☷','طلبات المباريات','Open seeks','/','.home-seeks'],
     ['◉','شاهد المباريات','Watch live games','/watch'],
+    ['♛','بطولات العالم مباشرة','Live world events','/broadcasts'],
     ['⚔','البطولات','Tournaments','/tournaments'],
   ],
   courses: [

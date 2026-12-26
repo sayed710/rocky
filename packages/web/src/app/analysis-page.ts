@@ -1,11 +1,11 @@
 import type { GambitClient } from '../api/client.js';
-import type { AnalysisEvaluation, AnalysisResponse, GameReviewClassification, OpeningExplorationResponse, OutsideGameReviewRequest } from '../api/models.js';
+import type { AnalysisResponse, GameReviewClassification, OpeningExplorationResponse, OutsideGameReviewRequest } from '../api/models.js';
 import type { Square } from '../core/board.js';
 import type { I18nManager } from '../i18n/manager.js';
 import type { LegalMoveOracle } from '../ports/move-oracle.js';
 import { GRADE_COLORS, NEUTRAL_GRADE, gradeMark } from '../ui/grade-mark.js';
 import { gameReviewSupportsVariant, leelaEnabled } from './capabilities-nav.js';
-import { formatEvaluation } from './analysis-format.js';
+import { evaluationOf } from './analysis-format.js';
 import { moveTable } from './analysis-moves.js';
 import { openAnalysisPicker, openSave, type OpenedAnalysis } from './analysis-open.js';
 import { practiceMove, type PracticeLevel } from './analysis-practice.js';
@@ -61,11 +61,6 @@ const GRADE_KEYS = {
   missed_win: 'game.review.classification.missedWin', blunder: 'game.review.classification.blunder',
 } as const satisfies Record<GameReviewClassification, string>;
 const ltr = (text: string): string => `\u2066${text}\u2069`;
-
-const evaluationOf = (value: AnalysisEvaluation, fen: string): Evaluation => {
-  const mine = fen.split(' ')[1] === 'b' ? -value.value : value.value;
-  return { score: value.type === 'mate' ? Math.sign(mine) : Math.tanh(mine / 400), text: formatEvaluation(value, fen) };
-};
 
 /** The free analysis board: any position, any line, with the engine and the opening book beside it. */
 export function mountAnalysisPage({ doc, root: page, client, i18n, restored, session, capabilities }: AnalysisPageOptions) {

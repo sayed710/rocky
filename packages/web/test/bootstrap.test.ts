@@ -369,6 +369,7 @@ test('bootstrap returns a fresh result with every public named field', () => {
     endgames: true,
     openings: true,
     watch: true,
+    broadcasts: true,
     studies: true,
     passkeys: true,
     passwordReset: true,
