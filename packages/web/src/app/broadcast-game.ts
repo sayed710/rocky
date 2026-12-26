@@ -1,19 +1,22 @@
 import type { GambitClient } from '../api/client.js';
+import type { BroadcastGame, BroadcastMoveKinds, BroadcastRoundPage, GameReviewClassification } from '../api/models.js';
 import type { Square } from '../core/board.js';
 import type { I18nManager } from '../i18n/manager.js';
+import { GRADE_COLORS, gradeMark, NEUTRAL_GRADE } from '../ui/grade-mark.js';
 import { evaluationOf } from './analysis-format.js';
 import { moveTable } from './analysis-moves.js';
 import { mountBoard } from './board.js';
-import { broadcastPath, followRound, gamePgn, type BroadcastGame, type RoundPage } from './broadcast-api.js';
+import { broadcastPath, followRound, statusOf } from './broadcast-api.js';
 import { castClock, clockNow } from './broadcast-boards.js';
 import { broadcastWords } from './broadcast-words.js';
 import { el } from './dom.js';
 import { mountEvalBar, type Evaluation } from './eval-bar.js';
+import { gameReviewAnnotation, gradeLabel } from './game-review-annotation.js';
 import { GUESS_LINES, GUESS_POINTS, judgeGuess } from './guess-moves.js';
 import { moveAudio } from './move-sounds.js';
 import { lineEnd, moveNumber, parsePgn, pathTo, type MoveNode, type ParsedGame } from './move-tree.js';
 import { positionEngine } from './position-engine.js';
-import { onReviewPreferences, reviewPreferences } from './review-preferences.js';
+import { onReviewPreferences, reviewPreferences, setReviewPreferences } from './review-preferences.js';
 import { goTo } from './router.js';
 import { onStepKeys } from './step-keys.js';
 
@@ -42,6 +45,9 @@ interface Guessing {
 
 /** The moves of the side that is not guessed play themselves after this long. */
 const REPLY_MS = 600;
+/** While moves are still being judged the page asks again after this long; after a trouble, later. */
+const JUDGING_MS = 1500;
+const JUDGE_AGAIN_MS = 15_000;
 const ltr = (text: string): string => `\u2066${text}\u2069`;
 
 /** One broadcast game: followed live, stepped through, or guessed move by move. */
@@ -49,7 +55,7 @@ export function mountBroadcastGame({ doc, root: page, client, i18n, roundId, gam
   const win = doc.defaultView!;
   const sounds = moveAudio(win);
   const words = broadcastWords(doc, i18n), { t } = words;
-  let round: RoundPage | null = null;
+  let round: BroadcastRoundPage | null = null;
   let game: BroadcastGame | null = null;
   let heardAt = 0;
   let parsed: ParsedGame = parsePgn('');
@@ -60,6 +66,10 @@ export function mountBroadcastGame({ doc, root: page, client, i18n, roundId, gam
   let reading = false;
   let guessing: Guessing | null = null;
   let timer = 0;
+  /** What kind of move each one was, as far as the server has judged them. */
+  let judged: BroadcastMoveKinds['kinds'] = [];
+  let judging: 'asking' | 'failed' | 'none' | null = null;
+  let judgeTimer = 0;
   let disposed = false;
   let draw = (): void => {};
   let tearDown = (): void => {};
@@ -67,7 +77,7 @@ export function mountBroadcastGame({ doc, root: page, client, i18n, roundId, gam
   const engine = positionEngine((body) => client.analysis.analyse(body), () => draw());
   const question = (at: MoveNode) => ({ fen: at.fen, variant: at.position.variant });
   const tip = (): MoveNode => lineEnd(parsed.root);
-  const live = (): boolean => game !== null && game.result === null;
+  const live = (): boolean => game !== null && !game.over;
   const isOver = (at: MoveNode): boolean => at.position.status().over;
 
   function look(): void {
@@ -85,11 +95,11 @@ export function mountBroadcastGame({ doc, root: page, client, i18n, roundId, gam
 
   async function readMoves(): Promise<void> {
     if (!game || reading) return;
-    const wanted = `${game.fen} ${game.result}`;
+    const wanted = `${game.fen} ${game.result} ${game.over}`;
     if (wanted === readFor) return;
     reading = true;
     try {
-      const next = parsePgn(await gamePgn(roundId, gameId));
+      const next = parsePgn((await client.broadcasts.moves(roundId, gameId)).pgn);
       if (disposed) return;
       readFor = wanted;
       take(next);
@@ -101,18 +111,15 @@ export function mountBroadcastGame({ doc, root: page, client, i18n, roundId, gam
   function take(next: ParsedGame): void {
     const first = !parsed.root.children.length, following = node === tip() && !guessing;
     const before = node.ply, path = pathTo(node).map(({ uci }) => uci);
+    // A move the arbiter took back takes its kind with it.
+    let same = 0;
+    for (let a = parsed.root.children[0], b = next.root.children[0]; a && a.uci === b?.uci; a = a.children[0], b = b.children[0]) same++;
+    judged = judged.slice(0, same);
     parsed = next;
-    // Side lines in a broadcast are moves the board's sensors misread, and "Mistake. Nf3 was best." is said by a program.
-    for (let main: MoveNode | undefined = next.root; main; main = main.children[0]) {
-      main.children = main.children.slice(0, 1);
-      main.comment = main.comment.replace(/(?:^|(?<=[.!?] ))[^.]+\. \S+ was best\./, '').trim();
-    }
     let at = next.root;
     for (const uci of path) {
-      const same = at.children[0];
-      // The arbiter may take a move back.
-      if (same?.uci !== uci) break;
-      at = same;
+      if (at.children[0]?.uci !== uci) break;
+      at = at.children[0];
     }
     if (guessing) {
       node = at;
@@ -125,7 +132,31 @@ export function mountBroadcastGame({ doc, root: page, client, i18n, roundId, gam
       draw();
       look();
     }
+    void judge();
   }
+
+  // --- What kind of move each one was ---
+
+  /** Ask for the kinds until every move on the page has one. The server judges a game once, for everybody who follows it. */
+  async function judge(): Promise<void> {
+    win.clearTimeout(judgeTimer);
+    if (disposed || judging === 'asking' || !reviewPreferences(doc).kinds || judged.length >= tip().ply || judging === 'none') return;
+    if (doc.visibilityState === 'hidden') { judgeTimer = win.setTimeout(() => void judge(), JUDGING_MS); return; }
+    judging = 'asking';
+    try {
+      const { kinds } = await client.broadcasts.kinds(roundId, gameId);
+      if (disposed) return;
+      judging = null;
+      if (kinds.length !== judged.length || kinds.some(({ kind }, i) => kind !== judged[i]!.kind)) judged = kinds;
+    } catch (error) {
+      if (disposed) return;
+      judging = statusOf(error) === 404 ? 'none' : 'failed';
+    }
+    draw();
+    judgeTimer = win.setTimeout(() => void judge(), judging === 'failed' ? JUDGE_AGAIN_MS : JUDGING_MS);
+  }
+  const kindOf = (at: MoveNode): GameReviewClassification | undefined => (reviewPreferences(doc).kinds && !guessing && at.ply ? judged[at.ply - 1]?.kind : undefined);
+  const kindName = (kind: GameReviewClassification): string => gradeLabel(i18n, gameReviewAnnotation(kind).label);
 
   // --- Guess the moves ---
 
@@ -189,11 +220,11 @@ export function mountBroadcastGame({ doc, root: page, client, i18n, roundId, gam
     const boardEl = el(doc, 'section', { id: 'cast-board', 'aria-label': t('Chess board', 'رقعة الشطرنج') });
     const feedback = el(doc, 'p', { class: 'error lab-illegal', role: 'status' });
     const back = el(doc, 'a', { href: broadcastPath(roundId), 'data-route': 'broadcast' }, t('All boards', 'كل الرقع'));
-    const heading = el(doc, 'h1', { id: 'broadcast-game-title', class: 'sr-only' }, t('Broadcast game', 'مباراة منقولة'));
+    const heading = el(doc, 'h1', { id: 'broadcast-game-title', class: 'sr-only' }, t('Tournament game', 'مباراة بطولة'));
     const seats = el(doc, 'div', { class: 'cast-seats' });
-    const title = el(doc, 'strong');
+    const title = el(doc, 'strong'), badge = el(doc, 'span', { class: 'rg-badge', hidden: '' });
     const said = el(doc, 'p', { role: 'status' });
-    const bubble = el(doc, 'div', { class: 'rg-coach learn-said' }, el(doc, 'div', { class: 'rg-head' }, title), said);
+    const bubble = el(doc, 'div', { class: 'rg-coach learn-said' }, el(doc, 'div', { class: 'rg-head' }, badge, title), said);
     const score = el(doc, 'p', { class: 'cast-score' });
     const side = el(doc, 'select', { 'aria-label': t('Whose moves to guess', 'نقلات من تتوقّع') },
       ...([['both', t('Both sides', 'اللاعبَين')], ['w', t('White’s moves', 'نقلات الأبيض')], ['b', t('Black’s moves', 'نقلات الأسود')]] as const).map(([value, name]) => el(doc, 'option', { value }, name)));
@@ -202,8 +233,14 @@ export function mountBroadcastGame({ doc, root: page, client, i18n, roundId, gam
     const show = button(t('Show the move', 'اعرض النقلة'), t('Show the move', 'اعرض النقلة'), () => { if (mine() && node.children[0]) settle(''); });
     const stop = button(t('Stop guessing', 'أوقف التوقّع'), t('Stop guessing', 'أوقف التوقّع'), stopGuessing);
     const analyse = button(t('Analyse', 'حلّلها'), t('Open on the analysis board', 'افتحها على رقعة التحليل'), () =>
-      void gamePgn(roundId, gameId).then((pgn) => { if (!disposed) goTo(win, '/analysis', { analysis: { pgn, at: pathTo(node).map(({ uci }) => uci) } }); }, (error) => { trouble = error; draw(); }));
-    const actions = el(doc, 'div', { class: 'rg-actions' }, play, show, stop, side, analyse);
+      void client.broadcasts.moves(roundId, gameId).then(({ pgn }) => { if (!disposed) goTo(win, '/analysis', { analysis: { pgn, at: pathTo(node).map(({ uci }) => uci) } }); }, (error) => { trouble = error; draw(); }));
+    const kinds = button('', t('Show what kind of move each one was, on the piece that made it', 'اعرض نوع كل نقلة على القطعة التي لعبتها'), () => {
+      setReviewPreferences(doc, { kinds: !reviewPreferences(doc).kinds });
+      if (judging !== 'asking') judging = null;
+      void judge();
+    });
+    kinds.replaceChildren(gradeMark(doc, 'brilliant'), t('Move kinds', 'نوع النقلات'));
+    const actions = el(doc, 'div', { class: 'rg-actions cast-actions' }, kinds, play, show, stop, side, analyse);
     const moves = el(doc, 'div', { class: 'lab-moves', role: 'group', 'aria-label': t('Moves', 'النقلات') });
     const first = button('⇤', t('Start', 'البداية'), () => go(parsed.root, false));
     const previous = button('‹', t('Previous move', 'النقلة السابقة'), () => { if (node.parent) go(node.parent, false); });
@@ -215,7 +252,7 @@ export function mountBroadcastGame({ doc, root: page, client, i18n, roundId, gam
     const others = el(doc, 'select', { class: 'cast-others', 'aria-label': t('Other boards', 'الرقع الأخرى'), dir: 'auto' });
     others.addEventListener('change', () => goTo(win, broadcastPath(roundId, others.value)));
     const aside = el(doc, 'aside', { class: 'lab-side', 'aria-label': t('Game', 'المباراة') },
-      el(doc, 'p', { class: 'endgame-place' }, back), others, seats, bubble, score, actions, moves, nav, words.credit());
+      el(doc, 'p', { class: 'endgame-place' }, back), others, seats, bubble, score, actions, moves, nav);
     page.replaceChildren(heading, boardEl, feedback, aside);
 
     const board = mountBoard({ boardEl, feedbackEl: feedback }, {
@@ -239,15 +276,14 @@ export function mountBroadcastGame({ doc, root: page, client, i18n, roundId, gam
     }
     const ticking = win.setInterval(drawClocks, 1000);
 
-    /** How long the move on the board took, from the clocks around it and the seconds added for every move. */
+    /** How long the move on the board took. */
     function thought(): string {
-      const before = node.parent?.parent?.clock, { clock } = node;
-      if (before === undefined || clock === undefined) return '';
-      const spent = before + Number(/\+(\d+)/.exec(parsed.tags['TimeControl'] ?? '')?.[1] ?? 0) - clock;
-      return spent > 0 ? t(`Took ${ltr(castClock(spent * 1000))}.`, `استغرقت ${ltr(castClock(spent * 1000))}.`) : '';
+      const { spent } = node;
+      return spent ? t(`Took ${ltr(castClock(spent * 1000))}.`, `استغرقت ${ltr(castClock(spent * 1000))}.`) : '';
     }
     const resultText = (): string => {
       const { result } = game!;
+      if (!result) return t('The boards were switched off before a result was written.', 'أُطفئت الرقع قبل كتابة النتيجة.');
       if (result === '1/2-1/2') return t('The game was drawn.', 'انتهت المباراة بالتعادل.');
       const { name } = result === '1-0' ? game!.white : game!.black;
       return t(`${name} won.`, `فاز ${name}.`);
@@ -267,24 +303,30 @@ export function mountBroadcastGame({ doc, root: page, client, i18n, roundId, gam
       const behind = tip().ply - node.ply;
       const state = !live() ? (behind ? '' : resultText()) : !tip().ply ? t('The game has not started yet.', 'لم تبدأ المباراة بعد.')
         : behind ? t('The game has gone on. Press ⇥ for the last move.', 'المباراة تقدّمت. اضغط ⇥ لآخر نقلة.') : t('This is the last move. The next one appears by itself.', 'هذه آخر نقلة. ستظهر التالية وحدها.');
-      return [thought(), state].filter(Boolean).join(' ');
+      const waiting = !reviewPreferences(doc).kinds || !node.ply || judged[node.ply - 1] ? ''
+        : judging === 'failed' || judging === 'none' ? t('The kind of this move is not known now.', 'نوع هذه النقلة غير معروف الآن.') : t('Judging this move…', 'جارٍ تقييم هذه النقلة…');
+      return [thought(), waiting, state].filter(Boolean).join(' ');
     }
 
-    let painted: MoveNode | null = null;
+    let painted: MoveNode | null = null, marked: string | undefined;
     function paint(): void {
+      const kind = kindOf(node);
       if (painted !== node) {
         board.setPosition(node.fen);
         board.setLastMove(null, null);
-        if (node.uci) board.view.showVerdict(node.uci, '', 'var(--last)', node.san.startsWith('O-O'), painted !== null);
-        painted = node;
       }
+      // A kind that comes later is only added; the piece does not slide again.
+      if (node.uci && (painted !== node || marked !== kind)) board.view.showVerdict(node.uci, kind ?? '', kind ? GRADE_COLORS[kind] ?? NEUTRAL_GRADE : 'var(--last)', node.san.startsWith('O-O'), painted !== null && painted !== node);
+      painted = node;
+      marked = kind;
       const { engine: on, arrows } = reviewPreferences(doc);
       board.view.setReviewSuggestion(guessing ? guessing.foretold : on && arrows ? engine.answer(question(node))?.lines[0]?.moves[0] ?? null : null);
     }
     function evaluation(): Evaluation | null {
       const { bar: shown, engine: on } = reviewPreferences(doc);
-      const line = engine.answer(question(node))?.lines[0];
-      const told = line?.evaluation ?? node.told;
+      const served = node.ply ? judged[node.ply - 1]?.evaluation : null;
+      const told = engine.answer(question(node))?.lines[0]?.evaluation
+        ?? (served ? { type: served.kind, value: node.position.turn === 'w' ? served.value : -served.value } : null);
       if (guessing || !shown || !on || (!session() && !told)) return null;
       const status = node.position.status();
       if (status.over) {
@@ -299,7 +341,7 @@ export function mountBroadcastGame({ doc, root: page, client, i18n, roundId, gam
       board.setOrientation(flipped ? 'black' : 'white');
       board.setInputEnabled(mine());
       if (round) {
-        const place = [round.event.name, words.round(round.round.name)];
+        const place = [round.event.name, words.round(round.round.number)];
         if (back.childElementCount !== 2 || back.textContent !== place.join(' · ')) back.replaceChildren(el(doc, 'bdi', {}, place[0]!), ' · ', el(doc, 'bdi', {}, place[1]!));
         const names = round.games.map(({ id, white, black, result }) => ({ id, text: `${white.name} – ${black.name}${result ? ` · ${result.replaceAll('1/2', '½')}` : ''}` }));
         const key = JSON.stringify(names);
@@ -321,7 +363,10 @@ export function mountBroadcastGame({ doc, root: page, client, i18n, roundId, gam
         }
       }
       drawClocks();
-      title.textContent = guessing ? t('Guess the move', 'توقّع النقلة') : node.parent ? ltr(moveNumber(node, true) + node.san) : parsed.tags['Opening'] ?? t('Start of the game', 'بداية المباراة');
+      const kind = kindOf(node);
+      badge.hidden = !kind;
+      badge.replaceChildren(...(kind ? [gradeMark(doc, kind)] : []));
+      title.textContent = guessing ? t('Guess the move', 'توقّع النقلة') : node.parent ? ltr(moveNumber(node, true) + node.san) + (kind ? ` · ${kindName(kind)}` : '') : t('Start of the game', 'بداية المباراة');
       const say = sentence();
       if (said.textContent !== say) said.textContent = say;
       score.hidden = !guessing?.asked;
@@ -330,15 +375,16 @@ export function mountBroadcastGame({ doc, root: page, client, i18n, roundId, gam
       stop.hidden = side.hidden = show.hidden = !guessing;
       side.value = guessing?.side ?? 'both';
       show.disabled = !mine() || !node.children.length;
-      analyse.hidden = guessing !== null || !tip().ply;
+      analyse.hidden = kinds.hidden = guessing !== null || !tip().ply;
+      kinds.setAttribute('aria-pressed', String(reviewPreferences(doc).kinds));
       nav.hidden = guessing !== null;
       first.disabled = previous.disabled = !node.parent;
       next.disabled = last.disabled = !node.children.length;
       last.classList.toggle('primary', live() && node.children.length > 0);
-      const now = [parsed, node, guessing !== null];
+      const now = [parsed, node, guessing !== null, reviewPreferences(doc).kinds && judged];
       if (now.some((value, i) => value !== written[i])) {
         written = now;
-        moves.replaceChildren(...moveTable(doc, parsed.root, node, () => undefined, (at) => { if (!guessing) go(at); }, guessing ? node : undefined));
+        moves.replaceChildren(...moveTable(doc, parsed.root, node, kindOf, (at) => { if (!guessing) go(at); }, guessing ? node : undefined));
         const current = moves.querySelector<HTMLElement>('[aria-current]');
         if (current) moves.scrollTop += current.getBoundingClientRect().top - moves.getBoundingClientRect().top - moves.clientHeight / 2;
       }
@@ -350,7 +396,7 @@ export function mountBroadcastGame({ doc, root: page, client, i18n, roundId, gam
   }
 
   build();
-  const stopRound = followRound(win, roundId, (heard) => {
+  const stopRound = followRound(win, client.broadcasts, roundId, (heard) => {
     round = heard;
     game = heard.games.find(({ id }) => id === gameId) ?? null;
     heardAt = win.performance.now();
@@ -364,7 +410,7 @@ export function mountBroadcastGame({ doc, root: page, client, i18n, roundId, gam
     return to !== undefined;
   });
   const offLocale = i18n.onLocaleChange(() => { tearDown(); build(); });
-  const offPreferences = onReviewPreferences(doc, () => { draw(); look(); });
+  const offPreferences = onReviewPreferences(doc, () => { draw(); look(); void judge(); });
   const signedIn = (): void => { if (!disposed) { draw(); look(); } };
   void restored.then(signedIn, signedIn);
   return {
@@ -372,6 +418,7 @@ export function mountBroadcastGame({ doc, root: page, client, i18n, roundId, gam
     dispose(): void {
       disposed = true;
       win.clearTimeout(timer);
+      win.clearTimeout(judgeTimer);
       stopRound();
       sounds.close();
       engine.dispose();

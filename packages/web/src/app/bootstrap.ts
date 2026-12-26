@@ -960,11 +960,11 @@ export function bootstrap(
   // --- Real tournaments (/broadcasts, /broadcasts/:round, /broadcasts/:round/:game) ---
   const broadcastList = doc.getElementById('broadcast-list');
   if (broadcastList && route.name === 'broadcasts') {
-    return createBootstrapped(app, auth, theme, shellLocalization, { broadcasts: mountBroadcastList({ doc, root: broadcastList, i18n: app.i18n }) });
+    return createBootstrapped(app, auth, theme, shellLocalization, { broadcasts: mountBroadcastList({ doc, root: broadcastList, api: app.api.broadcasts, i18n: app.i18n }) });
   }
   const broadcastRound = doc.getElementById('broadcast');
   if (broadcastRound && route.name === 'broadcast') {
-    return createBootstrapped(app, auth, theme, shellLocalization, { broadcasts: mountBroadcastRound({ doc, root: broadcastRound, i18n: app.i18n, roundId: route.roundId }) });
+    return createBootstrapped(app, auth, theme, shellLocalization, { broadcasts: mountBroadcastRound({ doc, root: broadcastRound, api: app.api.broadcasts, i18n: app.i18n, roundId: route.roundId }) });
   }
   const broadcastGame = doc.getElementById('broadcast-game');
   if (broadcastGame && route.name === 'broadcast-game') {

@@ -605,6 +605,70 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
       running: nullable({ type: 'string', description: 'Whose clock is running: `w` or `b`.' }),
     },
   },
+  Broadcasts: {
+    type: 'object', required: ['broadcasts'], properties: { broadcasts: { type: 'array', items: { $ref: '#/components/schemas/BroadcastEntry' } } },
+  },
+  BroadcastEntry: {
+    type: 'object', required: ['event', 'round'],
+    properties: { event: { $ref: '#/components/schemas/BroadcastEvent' }, round: { $ref: '#/components/schemas/BroadcastRound' } },
+  },
+  BroadcastEvent: {
+    type: 'object', required: ['id', 'name', 'place', 'country', 'pace', 'page'],
+    properties: {
+      id: { type: 'string', format: 'uuid' }, name: { type: 'string' }, place: { type: 'string' },
+      country: { type: 'string', description: 'Two letters, or empty.' }, pace: { type: 'string' },
+      page: nullable({ type: 'string', description: 'Where the organiser announced it.' }),
+    },
+  },
+  BroadcastRound: {
+    type: 'object', required: ['id', 'number', 'state', 'startsAt', 'boards'],
+    properties: {
+      id: { type: 'string' }, number: { type: 'integer' }, state: { type: 'string', enum: ['live', 'soon', 'over'] },
+      startsAt: nullable({ type: 'integer', description: 'When its first move was made, or the day it is for. Milliseconds since 1970.' }), boards: { type: 'integer' },
+    },
+  },
+  BroadcastPlayer: {
+    type: 'object', required: ['name', 'title', 'country', 'clockMs'],
+    properties: { name: { type: 'string' }, title: { type: 'string' }, country: { type: 'string', description: 'Three letters, or empty.' }, clockMs: nullable({ type: 'integer' }) },
+  },
+  BroadcastGame: {
+    type: 'object', required: ['id', 'white', 'black', 'fen', 'lastMove', 'result', 'over', 'thinkingMs'],
+    properties: {
+      id: { type: 'string', description: 'The number of the board.' },
+      white: { $ref: '#/components/schemas/BroadcastPlayer' }, black: { $ref: '#/components/schemas/BroadcastPlayer' },
+      fen: { type: 'string' }, lastMove: nullable({ type: 'string', description: 'In UCI.' }),
+      result: nullable({ type: 'string', enum: ['1-0', '0-1', '1/2-1/2'] }),
+      over: { type: 'boolean', description: 'Nothing more will come: it ended, or its board was switched off before it did.' },
+      thinkingMs: { type: 'integer', description: 'How long the player to move had been thinking when this was answered.' },
+    },
+  },
+  BroadcastRoundPage: {
+    type: 'object', required: ['event', 'round', 'rounds', 'games'],
+    properties: {
+      event: { $ref: '#/components/schemas/BroadcastEvent' }, round: { $ref: '#/components/schemas/BroadcastRound' },
+      rounds: { type: 'array', items: { $ref: '#/components/schemas/BroadcastRound' } }, games: { type: 'array', items: { $ref: '#/components/schemas/BroadcastGame' } },
+    },
+  },
+  BroadcastMoves: { type: 'object', required: ['pgn'], properties: { pgn: { type: 'string' } } },
+  BroadcastMoveKinds: {
+    type: 'object', required: ['kinds', 'total'],
+    properties: {
+      total: { type: 'integer', description: 'Moves played so far.' },
+      kinds: {
+        type: 'array',
+        items: {
+          type: 'object', required: ['kind', 'evaluation'],
+          properties: {
+            kind: { type: 'string', enum: [...GAME_REVIEW_CLASSIFICATIONS] },
+            evaluation: nullable({
+              type: 'object', required: ['kind', 'value'], description: 'After the move, for White. Null when the move ended the game.',
+              properties: { kind: { type: 'string', enum: ['cp', 'mate'] }, value: { type: 'integer' } },
+            }),
+          },
+        },
+      },
+    },
+  },
   LiveBoard: {
     type: 'object',
     required: ['gameId', 'white', 'black', 'ply', 'turn', 'fen', 'fenHash', 'clock', 'status'],

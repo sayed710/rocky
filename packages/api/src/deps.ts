@@ -176,6 +176,8 @@ export interface ApiDependencies {
   readonly tournamentCommentary?: import('./commentary/tournament-commentary-service').TournamentCommentaryService;
   /** Optional completed-game review. Absent means `POST /v1/games/:id/review` responds 503. */
   readonly gameReview?: import('./game-review/service').GameReviewService;
+  /** Tournaments on real boards (ADR-0200). When absent, `/v1/broadcasts` responds 503. */
+  readonly broadcasts?: import('./broadcasts/broadcast-service').BroadcastService;
   /**
    * Optional GraphQL read layer (M10 inc 8). When absent, `POST /v1/graphql` responds 503.
    *

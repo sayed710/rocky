@@ -31,7 +31,7 @@
  * - `/privacy`, `/terms`, `/fair-play`, `/about` → public documents (exact paths only)
  */
 
-import { broadcastPath, isBroadcastId } from './broadcast-api.js';
+import { broadcastPath, isBoardId, isRoundId } from './broadcast-api.js';
 import { isTheme } from './puzzle-library.js';
 import type { PuzzleSet } from './puzzle-run.js';
 import { SOLO_MODES, soloPath, type SoloMode } from './solo-chess.js';
@@ -165,7 +165,7 @@ export function parseRoute(pathname: string): Route {
   if (segments[0] === 'broadcasts') {
     const [, roundId, gameId] = segments;
     if (roundId === undefined) return { name: 'broadcasts' };
-    if (segments.length > 3 || !segments.slice(1).every(isBroadcastId)) return { name: 'not-found' };
+    if (segments.length > 3 || !isRoundId(roundId) || (gameId !== undefined && !isBoardId(gameId))) return { name: 'not-found' };
     return gameId === undefined ? { name: 'broadcast', roundId } : { name: 'broadcast-game', roundId, gameId };
   }
   if (segments[0] === 'endgames') {

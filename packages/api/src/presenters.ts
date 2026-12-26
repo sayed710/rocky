@@ -1124,6 +1124,7 @@ export function capabilitiesView(
  *   which tells a client nothing and invites the belief that it might one day be `false`. What a
  *   client should read to learn whether Chess960 can be created is the `variant` enum on the creation
  *   requests, which already says so.
+ * - `broadcasts` is always composed in production. Its pages say themselves when the boards do not answer.
  */
 export type NotAPublishedCapability =
   | 'logger'
@@ -1133,6 +1134,7 @@ export type NotAPublishedCapability =
   | 'antiCheatAnalysis'
   | 'botTimingSource'
   | 'graphql'
+  | 'broadcasts'
   | 'chess960Starts';
 
 /**

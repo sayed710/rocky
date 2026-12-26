@@ -1,44 +1,34 @@
 import assert from 'node:assert/strict';
-import test, { afterEach } from 'node:test';
+import test from 'node:test';
+import type { BroadcastsApi } from '../src/api/broadcasts.js';
+import type { BroadcastGame, BroadcastRoundPage } from '../src/api/models.js';
 import { clockNow } from '../src/app/broadcast-boards.js';
-import { broadcastsNow, roundPage, standings, type BroadcastGame } from '../src/app/broadcast-api.js';
+import { followRound, linkedTournament, standings } from '../src/app/broadcast-api.js';
 import { judgeGuess } from '../src/app/guess-moves.js';
 import { parsePgn } from '../src/app/move-tree.js';
 import { parseRoute, routeToPath } from '../src/app/router.js';
 
-const realFetch = globalThis.fetch;
-afterEach(() => { globalThis.fetch = realFetch; });
-const answers = (body: unknown): void => { globalThis.fetch = (async () => new Response(JSON.stringify(body))) as typeof fetch; };
-
+const CUP = '13e6fb49-52e6-4652-a6d0-bb2e312ef66d';
 const FEN = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
-const player = (name: string, clockMs: number | null = null) => ({ name, title: '', rating: null, country: '', clockMs });
-const game = (white: string, black: string, result: BroadcastGame['result']): BroadcastGame =>
-  ({ id: 'game0001', white: player(white, 60_000), black: player(black, 50_000), fen: FEN, lastMove: 'e2e4', result, thinkingMs: 5000 });
+const player = (name: string, clockMs: number | null = null) => ({ name, title: '', country: '', clockMs });
+const game = (white: string, black: string, result: BroadcastGame['result'], over = result !== null): BroadcastGame =>
+  ({ id: '1', white: player(white, 60_000), black: player(black, 50_000), fen: FEN, lastMove: 'e2e4', result, over, thinkingMs: 5000 });
 
-test('a round is read, and what is broken in it is left out', async () => {
-  answers({
-    tour: { id: 'tour0001', name: 'Cup', tier: 5, info: { standings: 'javascript:alert(1)' } },
-    round: { id: 'round001', name: 'Round 1', finished: true },
-    games: [
-      { id: 'game0001', fen: FEN, players: [{ name: 'A', clock: 6000 }, {}], lastMove: 'e2e4', status: '½-½' },
-      { id: '../../etc', fen: FEN, players: [] }, { id: 'game0002', fen: '<b>', players: [] }, null,
-    ],
+test('a tournament is followed in the round found first, until that round is over', async () => {
+  const asked: string[] = [], waits: number[] = [];
+  const states = ['live', 'over'] as const;
+  const api = { round: async (id: string) => { asked.push(id); return { round: { id: `${CUP}-2`, state: states[asked.length - 1] } } as BroadcastRoundPage; } } as unknown as BroadcastsApi;
+  const doc = { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} };
+  await new Promise<void>((done) => {
+    const win = { document: doc, clearTimeout() {}, setTimeout: (run: () => void, ms: number) => { waits.push(ms); setImmediate(run); return 1; } } as unknown as Window;
+    followRound(win, api, CUP, ({ round }) => { if (round.state === 'over') setImmediate(done); }, () => assert.fail());
   });
-  const { event, round, games, sections } = await roundPage('round001');
-  assert.equal(event.table, null);
-  assert.equal(round.state, 'over');
-  assert.deepEqual(sections, []);
-  assert.equal(games.length, 1);
-  assert.deepEqual([games[0]!.result, games[0]!.white.clockMs, games[0]!.black.name], ['1/2-1/2', 60_000, '?']);
+  assert.deepEqual([asked, waits], [[CUP, `${CUP}-2`], [10_000]]);
 });
 
-test('events are sorted into live and coming, the soonest first', async () => {
-  const entry = (id: string, over: object) => ({ tour: { id, name: id }, round: { id, name: 'Round 1', ...over } });
-  answers({ active: [entry('live0001', { ongoing: true }), entry('soon0002', { startsAt: 20 })], upcoming: [entry('soon0001', { startsAt: 10 }), entry('unknown1', {})] });
-  const { live, soon, over } = await broadcastsNow();
-  assert.deepEqual(live.map(({ round }) => round.id), ['live0001']);
-  assert.deepEqual(soon.map(({ round }) => round.id), ['soon0001', 'soon0002']);
-  assert.deepEqual(over, { entries: [], next: null });
+test('a pasted link of the boards leads to its tournament', () => {
+  assert.equal(linkedTournament(`https://view.livechesscloud.com/#${CUP.toUpperCase()}`), CUP);
+  assert.equal(linkedTournament('Hastings'), null);
 });
 
 test('points are added up over the games that have ended', () => {
@@ -50,12 +40,13 @@ test('the clock runs for the side to move of a game still played', () => {
   assert.equal(clockNow(game('A', 'B', null), 'b', 10_000), 35_000);
   assert.equal(clockNow(game('A', 'B', null), 'w', 10_000), 60_000);
   assert.equal(clockNow(game('A', 'B', '1-0'), 'b', 10_000), 50_000);
+  assert.equal(clockNow(game('A', 'B', null, true), 'b', 10_000), 50_000, 'the boards were switched off');
   assert.equal(clockNow(game('A', 'B', null), 'b', 90_000), 0);
 });
 
 test('the addresses of rounds and games are read and written, and broken ones are refused', () => {
-  for (const path of ['/broadcasts', '/broadcasts/round001', '/broadcasts/round001/game0001']) assert.equal(routeToPath(parseRoute(path)), path);
-  for (const path of ['/broadcasts/x', '/broadcasts/round001/..%2F..', '/broadcasts/round001/game0001/more']) assert.equal(parseRoute(path).name, 'not-found');
+  for (const path of ['/broadcasts', `/broadcasts/${CUP}`, `/broadcasts/${CUP}-9`, `/broadcasts/${CUP}-9/53`]) assert.equal(routeToPath(parseRoute(path)), path);
+  for (const path of ['/broadcasts/x', '/broadcasts/round001', `/broadcasts/${CUP}-0`, `/broadcasts/${CUP}/..%2F..`, `/broadcasts/${CUP}/0`, `/broadcasts/${CUP}/1/more`]) assert.equal(parseRoute(path).name, 'not-found');
 });
 
 test('a guess is judged by the move played and by the engine', () => {
@@ -69,9 +60,8 @@ test('a guess is judged by the move played and by the engine', () => {
   assert.equal(judgeGuess('c7c5', 'e7e5', engine(line('e7e5', 900), line('c7c5', 3, 'mate'))), 'as-good');
 });
 
-test('clocks and evaluations are read from the moves, seen by the side to move', () => {
-  const { root } = parsePgn('1. e4 { [%eval 0.3] [%clk 1:02:03] } e5 { [%eval #-2] a word } *');
-  const [e4] = root.children, [e5] = e4!.children;
-  assert.deepEqual([e4!.clock, e4!.told, e4!.comment], [3723, { type: 'cp', value: -30 }, '']);
-  assert.deepEqual([e5!.clock, e5!.told, e5!.comment], [undefined, { type: 'mate', value: -2 }, 'a word']);
+test('clocks and the time each move took are read from the moves', () => {
+  const [e4] = parsePgn('1. e4 {[%clk 1:02:03][%emt 0:01:10]} e5 { a word } *').root.children, [e5] = e4!.children;
+  assert.deepEqual([e4!.clock, e4!.spent, e4!.comment], [3723, 70, '']);
+  assert.deepEqual([e5!.clock, e5!.spent, e5!.comment], [undefined, undefined, 'a word']);
 });

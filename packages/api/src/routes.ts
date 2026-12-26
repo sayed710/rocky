@@ -1,3 +1,5 @@
+import { broadcastPgn, type BroadcastService } from './broadcasts/broadcast-service.js';
+import { BroadcastMoveKinds } from './broadcasts/move-kinds.js';
 import { ReviewBatches } from './game-review/batches.js';
 import { MAX_OUTSIDE_PLIES, outsideGameForReview } from './game-review/outside-game.js';
 import type { GameReviewOutcome } from './game-review/service.js';
@@ -256,6 +258,8 @@ export interface RouteDeps {
   readonly tournamentCommentary: import('./commentary/tournament-commentary-service').TournamentCommentaryService | undefined;
   /** Optional completed-game review. Never operates on a live board. */
   readonly gameReview: import('./game-review/service').GameReviewService | undefined;
+  /** Tournaments on real boards (ADR-0200). When absent, `/v1/broadcasts` responds 503. */
+  readonly broadcasts: BroadcastService | undefined;
 }
 
 /** Narrows without a cast, so the request array reaches the service as the type it was checked to be. */
@@ -2478,6 +2482,64 @@ export function buildRouter(deps: RouteDeps): Router {
       const speed = asked === null ? undefined : parseSpeed(asked);
       const [live, finished] = await Promise.all([watch.live(speed), watch.finished(speed)]);
       return json(200, { live, finished });
+    },
+  );
+
+  // --- Tournaments on real boards (ADR-0200) ----------------------------------
+  const moveKinds = deps.gameReview ? new BroadcastMoveKinds(deps.gameReview, clock, deps.logger) : null;
+  const broadcasts = async (ctx: RequestContext): Promise<BroadcastService> => {
+    if (!deps.broadcasts) throw HttpError.unavailable('broadcasts are not configured');
+    await admit([{ key: `broadcasts:ip:${ctx.ip ?? 'unknown'}`, limit: config.rateLimit.broadcasts.perIp }]);
+    return deps.broadcasts;
+  };
+  const roundParam = pathParam('round', 'A tournament on LiveChess Cloud (UUID), or the same with `-` and the number of a round');
+  const boardParam = pathParam('game', 'The number of the board');
+  router.get(
+    '/v1/broadcasts',
+    doc({
+      summary: 'Real tournaments that can be followed: played now, then coming, then finished',
+      tags: ['broadcasts'],
+      responses: { 200: ['Broadcasts', 'Each tournament with its present round'], 429: ['Error', 'Too many requests'], 503: ['Error', 'Not configured'] },
+    }),
+    PUBLIC,
+    async (ctx) => json(200, { broadcasts: await (await broadcasts(ctx)).all() }),
+  );
+  router.get(
+    '/v1/broadcasts/:round',
+    doc({
+      summary: 'One round of a real tournament with the position on every board',
+      tags: ['broadcasts'],
+      params: [roundParam],
+      responses: { 200: ['BroadcastRoundPage', 'The round'], 404: ['Error', 'No such round'], 429: ['Error', 'Too many requests'], 503: ['Error', 'The boards did not answer'] },
+    }),
+    PUBLIC,
+    async (ctx) => json(200, await (await broadcasts(ctx)).round(ctx.params['round']!)),
+  );
+  router.get(
+    '/v1/broadcasts/:round/:game',
+    doc({
+      summary: 'The moves of one game of a real tournament, up to now',
+      tags: ['broadcasts'],
+      params: [roundParam, boardParam],
+      responses: { 200: ['BroadcastMoves', 'The game as PGN'], 404: ['Error', 'No such game'], 429: ['Error', 'Too many requests'], 503: ['Error', 'The boards did not answer'] },
+    }),
+    PUBLIC,
+    async (ctx) => json(200, { pgn: broadcastPgn(await (await broadcasts(ctx)).game(ctx.params['round']!, ctx.params['game']!)) }),
+  );
+  router.get(
+    '/v1/broadcasts/:round/:game/kinds',
+    doc({
+      summary: 'What kind of move each move of the game was. Asking sets the engine to work on those it has not judged yet',
+      tags: ['broadcasts'],
+      params: [roundParam, boardParam],
+      responses: { 200: ['BroadcastMoveKinds', 'The moves judged so far, from the first'], 404: ['Error', 'No such game'], 429: ['Error', 'Too many requests'], 503: ['Error', 'The boards did not answer, or there is no engine'] },
+    }),
+    PUBLIC,
+    async (ctx) => {
+      const service = await broadcasts(ctx);
+      if (!moveKinds) throw HttpError.unavailable('game review is not configured');
+      const { key, game } = await service.game(ctx.params['round']!, ctx.params['game']!);
+      return json(200, moveKinds.of(key, game));
     },
   );
 

@@ -48,7 +48,7 @@ describe('resolveConfig community admission', () => {
     ['forumThreadCreation', USER_AND_IP], ['forumPostCreation', USER_AND_IP], ['friendRequestRepeat', ['perPair']],
     ['playerReport', ['perUser', 'perUserDaily', 'perIp']], ['playerReportRepeat', ['perPair']],
     ['engineGame', USER_AND_IP],
-    ['guest', ['perIp']], ['playerGames', ['perIp']], ['ratingStats', ['perIp']],
+    ['guest', ['perIp']], ['playerGames', ['perIp']], ['broadcasts', ['perIp']], ['ratingStats', ['perIp']],
   ];
 
   it('defaults every community budget to its account limit with a 10-account address margin', () => {

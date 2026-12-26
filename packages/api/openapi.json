@@ -4107,6 +4107,291 @@
         ]
       }
     },
+    "/v1/broadcasts": {
+      "get": {
+        "summary": "Real tournaments that can be followed: played now, then coming, then finished",
+        "tags": [
+          "broadcasts"
+        ],
+        "operationId": "get_v1_broadcasts",
+        "responses": {
+          "200": {
+            "description": "Each tournament with its present round",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Broadcasts"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/broadcasts/{round}": {
+      "get": {
+        "summary": "One round of a real tournament with the position on every board",
+        "tags": [
+          "broadcasts"
+        ],
+        "operationId": "get_v1_broadcasts_by_round",
+        "responses": {
+          "200": {
+            "description": "The round",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BroadcastRoundPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such round",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The boards did not answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "round",
+            "in": "path",
+            "required": true,
+            "description": "A tournament on LiveChess Cloud (UUID), or the same with `-` and the number of a round",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/broadcasts/{round}/{game}": {
+      "get": {
+        "summary": "The moves of one game of a real tournament, up to now",
+        "tags": [
+          "broadcasts"
+        ],
+        "operationId": "get_v1_broadcasts_by_round_by_game",
+        "responses": {
+          "200": {
+            "description": "The game as PGN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BroadcastMoves"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such game",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The boards did not answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "round",
+            "in": "path",
+            "required": true,
+            "description": "A tournament on LiveChess Cloud (UUID), or the same with `-` and the number of a round",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "game",
+            "in": "path",
+            "required": true,
+            "description": "The number of the board",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/broadcasts/{round}/{game}/kinds": {
+      "get": {
+        "summary": "What kind of move each move of the game was. Asking sets the engine to work on those it has not judged yet",
+        "tags": [
+          "broadcasts"
+        ],
+        "operationId": "get_v1_broadcasts_by_round_by_game_kinds",
+        "responses": {
+          "200": {
+            "description": "The moves judged so far, from the first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BroadcastMoveKinds"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such game",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The boards did not answer, or there is no engine",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "round",
+            "in": "path",
+            "required": true,
+            "description": "A tournament on LiveChess Cloud (UUID), or the same with `-` and the number of a round",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "game",
+            "in": "path",
+            "required": true,
+            "description": "The number of the board",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
     "/v1/games/{id}": {
       "get": {
         "summary": "Get a game summary",
@@ -17895,6 +18180,294 @@
               "null"
             ],
             "description": "Whose clock is running: `w` or `b`."
+          }
+        }
+      },
+      "Broadcasts": {
+        "type": "object",
+        "required": [
+          "broadcasts"
+        ],
+        "properties": {
+          "broadcasts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BroadcastEntry"
+            }
+          }
+        }
+      },
+      "BroadcastEntry": {
+        "type": "object",
+        "required": [
+          "event",
+          "round"
+        ],
+        "properties": {
+          "event": {
+            "$ref": "#/components/schemas/BroadcastEvent"
+          },
+          "round": {
+            "$ref": "#/components/schemas/BroadcastRound"
+          }
+        }
+      },
+      "BroadcastEvent": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "place",
+          "country",
+          "pace",
+          "page"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "place": {
+            "type": "string"
+          },
+          "country": {
+            "type": "string",
+            "description": "Two letters, or empty."
+          },
+          "pace": {
+            "type": "string"
+          },
+          "page": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the organiser announced it."
+          }
+        }
+      },
+      "BroadcastRound": {
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "state",
+          "startsAt",
+          "boards"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "live",
+              "soon",
+              "over"
+            ]
+          },
+          "startsAt": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "When its first move was made, or the day it is for. Milliseconds since 1970."
+          },
+          "boards": {
+            "type": "integer"
+          }
+        }
+      },
+      "BroadcastPlayer": {
+        "type": "object",
+        "required": [
+          "name",
+          "title",
+          "country",
+          "clockMs"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "country": {
+            "type": "string",
+            "description": "Three letters, or empty."
+          },
+          "clockMs": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      },
+      "BroadcastGame": {
+        "type": "object",
+        "required": [
+          "id",
+          "white",
+          "black",
+          "fen",
+          "lastMove",
+          "result",
+          "over",
+          "thinkingMs"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The number of the board."
+          },
+          "white": {
+            "$ref": "#/components/schemas/BroadcastPlayer"
+          },
+          "black": {
+            "$ref": "#/components/schemas/BroadcastPlayer"
+          },
+          "fen": {
+            "type": "string"
+          },
+          "lastMove": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "In UCI."
+          },
+          "result": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "1-0",
+              "0-1",
+              "1/2-1/2",
+              null
+            ]
+          },
+          "over": {
+            "type": "boolean",
+            "description": "Nothing more will come: it ended, or its board was switched off before it did."
+          },
+          "thinkingMs": {
+            "type": "integer",
+            "description": "How long the player to move had been thinking when this was answered."
+          }
+        }
+      },
+      "BroadcastRoundPage": {
+        "type": "object",
+        "required": [
+          "event",
+          "round",
+          "rounds",
+          "games"
+        ],
+        "properties": {
+          "event": {
+            "$ref": "#/components/schemas/BroadcastEvent"
+          },
+          "round": {
+            "$ref": "#/components/schemas/BroadcastRound"
+          },
+          "rounds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BroadcastRound"
+            }
+          },
+          "games": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BroadcastGame"
+            }
+          }
+        }
+      },
+      "BroadcastMoves": {
+        "type": "object",
+        "required": [
+          "pgn"
+        ],
+        "properties": {
+          "pgn": {
+            "type": "string"
+          }
+        }
+      },
+      "BroadcastMoveKinds": {
+        "type": "object",
+        "required": [
+          "kinds",
+          "total"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer",
+            "description": "Moves played so far."
+          },
+          "kinds": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "kind",
+                "evaluation"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "brilliant",
+                    "great",
+                    "best",
+                    "excellent",
+                    "good",
+                    "book",
+                    "inaccuracy",
+                    "mistake",
+                    "miss",
+                    "blunder",
+                    "missed_win"
+                  ]
+                },
+                "evaluation": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "description": "After the move, for White. Null when the move ended the game.",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "cp",
+                        "mate"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       },

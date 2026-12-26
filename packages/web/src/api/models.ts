@@ -201,6 +201,49 @@ export interface WatchedGames {
   readonly finished: readonly WatchedGame[];
 }
 
+/** A tournament played on real boards (ADR-0200). */
+export interface BroadcastEvent {
+  readonly id: string;
+  readonly name: string;
+  readonly place: string;
+  /** Two letters, or empty. */
+  readonly country: string;
+  readonly pace: string;
+  /** Where the organiser announced it. */
+  readonly page: string | null;
+}
+export interface BroadcastRound {
+  readonly id: string;
+  readonly number: number;
+  readonly state: 'live' | 'soon' | 'over';
+  /** When its first move was made. Before that, only the day is known. */
+  readonly startsAt: number | null;
+  readonly boards: number;
+}
+export interface BroadcastEntry { readonly event: BroadcastEvent; readonly round: BroadcastRound }
+export interface BroadcastPlayer { readonly name: string; readonly title: string; readonly country: string; readonly clockMs: number | null }
+export interface BroadcastGame {
+  readonly id: string;
+  readonly white: BroadcastPlayer;
+  readonly black: BroadcastPlayer;
+  readonly fen: string;
+  readonly lastMove: string | null;
+  readonly result: '1-0' | '0-1' | '1/2-1/2' | null;
+  /** Nothing more will come, even when no result was written. */
+  readonly over: boolean;
+  /** How long the player to move had been thinking when the server answered. */
+  readonly thinkingMs: number;
+}
+export interface BroadcastRoundPage extends BroadcastEntry { readonly rounds: readonly BroadcastRound[]; readonly games: readonly BroadcastGame[] }
+export interface BroadcastMoveKinds {
+  readonly kinds: readonly {
+    readonly kind: GameReviewClassification;
+    /** After the move, for White. */
+    readonly evaluation: { readonly kind: 'cp' | 'mate'; readonly value: number } | null;
+  }[];
+  readonly total: number;
+}
+
 /** One rating pool of a player, from their rated games (ADR-0186). */
 export interface RatingStats {
   readonly games: number;

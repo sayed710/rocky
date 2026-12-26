@@ -166,6 +166,8 @@ export interface HarnessOptions {
   readonly endgameTraining?: import('../src/endgames/endgame-training-service').EndgameTrainingService;
   /** Puzzles to train with; without them the trainer answers 503. */
   readonly puzzleLibrary?: import('../src/puzzles').PuzzleLibrary;
+  /** Real tournaments; without them `/v1/broadcasts` answers 503. */
+  readonly broadcasts?: (clock: ManualClock) => import('../src/broadcasts/broadcast-service').BroadcastService;
   /** Inject completed-game review as a whole, so tests control its durable source and assessments. */
   readonly gameReview?: import('../src/game-review/service').GameReviewService;
   /**
@@ -325,6 +327,7 @@ export async function startHarness(
     ...(endgameTraining ? { endgameTraining } : {}),
     ...(harnessOptions.google ? { google: harnessOptions.google } : {}),
     ...(harnessOptions.gameReview ? { gameReview: harnessOptions.gameReview } : {}),
+    ...(harnessOptions.broadcasts ? { broadcasts: harnessOptions.broadcasts(clock) } : {}),
     ...(coach ? { coach } : {}),
     ...(studyPartner ? { studyPartner } : {}),
     ...(harnessOptions.tournamentCommentary

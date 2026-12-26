@@ -253,6 +253,10 @@ export interface RateLimitConfig {
   readonly playerGames: {
     readonly perIp: RateLimitEndpointConfig;
   };
+  /** Public: an address nobody asked about yet makes the server ask another one. */
+  readonly broadcasts: {
+    readonly perIp: RateLimitEndpointConfig;
+  };
   /** Public: works a whole rating history out. */
   readonly ratingStats: {
     readonly perIp: RateLimitEndpointConfig;
@@ -469,6 +473,10 @@ export const DEFAULT_RATE_LIMIT: RateLimitConfig = {
   playerGames: {
     perIp: { maxRequests: 120, windowMs: 60 * 1000 }, // 120 / min
   },
+  // One open page asks about ten times a minute; a chess club shares one address.
+  broadcasts: {
+    perIp: { maxRequests: 400, windowMs: 60 * 1000 }, // 400 / min
+  },
   // Up to 10,000 rows are read and summed for one answer. A person opens a pool at a time.
   ratingStats: {
     perIp: { maxRequests: 120, windowMs: 60 * 1000 }, // 120 / min
@@ -517,6 +525,7 @@ const CHECKED_RATE_LIMITS = {
   playerReportRepeat: ['perPair'],
   engineGame: USER_AND_IP,
   playerGames: ['perIp'],
+  broadcasts: ['perIp'],
   ratingStats: ['perIp'],
 } as const;
 

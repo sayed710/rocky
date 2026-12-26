@@ -94,6 +94,7 @@ import { DurableFinishedGameArchive } from './tournament/durable-finished-game';
 import type { FinishedGameArchive } from './tournament/finished-game';
 import { DurableFinishedGameReviewArchive } from './game-review/finished-game-review';
 import { createGameReview } from './game-review/composition';
+import { BroadcastService } from './broadcasts/broadcast-service';
 import {
   createTournamentCommentary,
   RepositoryPlayerHandles,
@@ -566,6 +567,7 @@ export function createPgDependencies(options: PgBootstrapOptions = {}): {
     studyPartner,
     tournamentCommentary,
     gameReview,
+    broadcasts: new BroadcastService(clock, logger),
     // Production observability (M13): structured logs to stdout, a scrape
     // registry backing GET /v1/metrics, and tracer emitting spans to logs.
     logger,
@@ -638,6 +640,8 @@ export function createPgDependencies(options: PgBootstrapOptions = {}): {
 export function createPgApiServer(options: PgBootstrapOptions = {}): {
   server: ApiServer;
   pool: Pool;
+  /** Finding the tournaments takes some seconds, which should not be the first visitor's (ADR-0200). */
+  findBroadcasts: () => void;
   shutdownAnalysis: () => Promise<void>;
 } {
   const { deps, pool, shutdownAnalysis } = createPgDependencies(options);
@@ -652,7 +656,7 @@ export function createPgApiServer(options: PgBootstrapOptions = {}): {
     subject: origin?.startsWith('https://') ? origin : 'mailto:push@localhost',
   });
   push.start();
-  return { server, pool, shutdownAnalysis: async () => {
+  return { server, pool, findBroadcasts: () => void deps.broadcasts?.all(), shutdownAnalysis: async () => {
     try { await Promise.all([deadlines.stop(), push.stop()]); }
     finally { await shutdownAnalysis(); }
   } };

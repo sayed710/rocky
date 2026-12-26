@@ -183,6 +183,7 @@ export function createApiServer(deps: ApiDependencies, options: ApiServerOptions
     studyPartner: deps.studyPartner,
     tournamentCommentary: deps.tournamentCommentary,
     gameReview: deps.gameReview,
+    broadcasts: deps.broadcasts,
   };
 
   const router = buildRouter({

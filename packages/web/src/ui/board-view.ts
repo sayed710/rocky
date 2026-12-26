@@ -274,6 +274,8 @@ export class BoardView {
   private drawVerdict(celebrate=false):void {
     if(!this.verdict)return;
     const {move,grade,color}=this.verdict;
+    this.root.querySelectorAll('.review-badge').forEach(badge=>badge.remove());
+    this.root.querySelectorAll('.review-celebrate').forEach(cell=>cell.classList.remove('review-celebrate'));
     for(const offset of [0,2]){
       const cell=this.root.querySelector<HTMLElement>('[data-square="'+move.slice(offset,offset+2)+'"]');
       if(!cell)continue;
