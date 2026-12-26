@@ -28,6 +28,7 @@ import { onReviewPreferences, reviewPreferences, setReviewPreferences, type Revi
 import { analysisPath } from './router.js';
 import { openShare } from './share-dialog.js';
 import { onStepKeys } from './step-keys.js';
+import { askTablebase, inTablebase, type TableAnswer } from './tablebase.js';
 
 export interface AnalysisPageOptions {
   readonly doc: Document;
@@ -51,6 +52,8 @@ interface KeptAnalysis {
 
 const LINE_MOVES = 12;
 const BOOK_MOVES = 6;
+/** A tablebase that did not answer is left alone for this long. */
+const TABLE_AGAIN_MS = 15_000;
 const GRADE_KEYS = {
   brilliant: 'game.review.classification.brilliant', great: 'game.review.classification.great', best: 'game.review.classification.best',
   excellent: 'game.review.classification.excellent', good: 'game.review.classification.good', book: 'game.review.classification.book',
@@ -77,6 +80,7 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
   let practice: { readonly side: string; readonly level: PracticeLevel } | null = null;
   let known = new Map<MoveNode, { readonly grade: string; readonly evaluation: Evaluation }>();
   const openings = new Map<string, OpeningExplorationResponse | null>();
+  const tables = new Map<string, TableAnswer | null>();
   /** What the board shows, so that only a real change is drawn. */
   let painted: MoveNode | null = null;
   let disposed = false;
@@ -144,6 +148,23 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
       openings.set(key, book);
       if (!disposed) draw();
     }, () => { openings.delete(key); });
+  }
+
+  /**
+   * What the endgame tablebase says. It answers any browser, so it is asked only about a position our own engine
+   * has answered: the server refuses that to a player with a live game (ADR-0184).
+   */
+  function tableOf(at: MoveNode): TableAnswer | null {
+    const { fen } = at;
+    if (!answer(at) || variantOf(at) !== 'standard' || !inTablebase(fen)) return null;
+    if (!tables.has(fen)) {
+      tables.set(fen, null);
+      askTablebase(fen).then((table) => {
+        tables.set(fen, table);
+        if (!disposed) draw();
+      }, () => { win.setTimeout(() => tables.delete(fen), TABLE_AGAIN_MS); });
+    }
+    return tables.get(fen)!;
   }
 
   function look(): void {
@@ -420,15 +441,33 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
       else board.view.setReviewSuggestion(on && arrows && !practice ? answer(node)?.lines[0]?.moves[0] ?? null : null);
     }
 
-    function drawBook(): void {
+    /** The opening book's moves, or in an endgame the tablebase's. */
+    function drawBook(engineShown: boolean): void {
       const found = usualStart(node) && !practice ? openings.get(openingKey(node)) : null;
-      const options = found?.continuations.slice(0, BOOK_MOVES) ?? [];
-      book.replaceChildren(...(options.length ? [el(doc, 'span', { dir: 'auto' }, t('Book', 'الكتاب'))] : []), ...options.map((option) => {
-        const step = el(doc, 'button', { type: 'button', ...(option.name ? { title: option.name } : {}) }, option.san ?? option.move);
-        step.addEventListener('click', () => { const at = playMove(node, option.move); if (at) go(at); });
+      const table = engineShown && !ending(node) ? tableOf(node) : null;
+      const options = table?.moves.slice(0, BOOK_MOVES).map(({ uci, san, ...result }) => ({ uci, text: `${san} ${resultMark(result)}`, name: resultText(result) }))
+        ?? found?.continuations.slice(0, BOOK_MOVES).map(({ move, san, name }) => ({ uci: move, text: san ?? move, name })) ?? [];
+      const label = table ? `${t('Tablebase', 'جداول النهايات')}: ${resultText(table)}` : t('Book', 'الكتاب');
+      book.setAttribute('aria-label', table ? t('Tablebase moves', 'نقلات جداول النهايات') : t('Opening moves', 'نقلات الافتتاح'));
+      book.replaceChildren(...(options.length ? [el(doc, 'span', { dir: 'auto' }, label)] : []), ...options.map(({ uci, text, name }) => {
+        const step = el(doc, 'button', { type: 'button', ...(name ? { title: name } : {}) }, text);
+        step.addEventListener('click', () => { const at = playMove(node, uci); if (at) go(at); });
         return step;
       }));
     }
+    type Result = Pick<TableAnswer, 'outcome' | 'mate' | 'unsure'>;
+    const whiteWins = ({ outcome }: Result): boolean => (outcome === 'win') === (node.position.turn === 'w');
+    const resultText = (result: Result): string => {
+      if (result.outcome === 'draw') return t('draw', 'تعادل');
+      const winner = whiteWins(result) ? t('White wins', 'الأبيض يفوز') : t('Black wins', 'الأسود يفوز');
+      if (result.unsure) return `${winner}${t(', unless the fifty-move rule comes first', '، ما لم تسبقه قاعدة الخمسين نقلة')}`;
+      return result.mate ? `${winner}${t(', mate in ', '، مات في ')}${result.mate}` : winner;
+    };
+    /** Written like the engine's own verdicts, for White. */
+    const resultMark = (result: Result): string => {
+      if (result.outcome === 'draw') return '½';
+      return `${whiteWins(result) ? '' : '-'}${result.mate ? `M${result.mate}` : result.unsure ? '1?' : '1'}`;
+    };
 
     draw = () => {
       const { engine: wanted, lines: shownLines, bar: showBar } = prefs();
@@ -445,7 +484,7 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
       board.setInputEnabled(outside.lent ? outside.lent.play !== null : !practice || node.position.turn === practice.side);
       drawLines(on && session() !== null);
       drawSaid();
-      drawBook();
+      drawBook(on && session() !== null);
       if (!outside.lent) bar.set(showBar && !practice && ((on && session()) || known.has(node)) ? evaluation(node) ?? { score: 0, text: '…' } : null);
       moves.replaceChildren(...moveTable(doc, rootOf(node), node, practice ? () => undefined : gradeOf, (at) => { if (!outside.follow(at)) go(at); }));
       const current = moves.querySelector<HTMLElement>('[aria-current]');

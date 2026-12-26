@@ -42,6 +42,7 @@ const STATIC_SPECS = new Set([
   'seek-creator-rating.spec.ts',
   'public-documents.spec.ts',
   'analysis-page.spec.ts',
+  'endgames.spec.ts',
   'mistakes.spec.ts',
   'puzzle-trainer.spec.ts',
   'review-position.spec.ts',

@@ -253,6 +253,30 @@ body.route-game:has(#auth:not([hidden])) .lab-main:not([hidden]){--fit:min(100vw
 .learn-main .button[hidden],.learn-main [hidden]{display:none!important}
 .learn-main a.button{display:inline-flex;align-items:center;justify-content:center;text-align:center;text-decoration:none}
 
+/* --- Endgames --- */
+.endgames{max-width:1180px;margin:0 auto;padding:16px}
+.endgames h2{margin:0 0 6px;font-size:1.5rem}
+.endgame-lead{max-width:62ch;margin:0 0 14px;color:var(--muted)}
+.endgame-start{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
+.endgame-start .button{display:inline-flex;align-items:center;min-height:46px;padding:6px 18px;font-weight:700;text-decoration:none}
+.endgame-count{color:var(--muted);font-size:.95rem;font-weight:500}
+.endgame-group{margin-block-start:28px}
+.endgame-group h3{display:flex;align-items:baseline;gap:10px;margin:0 0 12px;font-size:1.2rem}
+.endgame-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:12px;margin:0;padding:0;list-style:none}
+.endgame-cards li{display:grid}
+.endgame-card{display:flex;flex-direction:column;gap:4px;padding:10px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:inherit;text-decoration:none;content-visibility:auto;contain-intrinsic-block-size:auto 250px}
+.endgame-card:is(:hover,:focus-visible){border-color:var(--brand)}
+.endgame-card .home-position{margin-block-end:6px}
+.endgame-card strong{line-height:1.3}
+.endgame-card>span:not(.home-position){color:var(--muted);font-size:.88rem}
+.endgame-card .endgame-tick{margin-block-start:auto;padding-block-start:4px;font-weight:600}
+.endgame-card .is-clean{color:var(--review-excellent)}
+.endgame-place{color:var(--muted);font-size:.9rem}
+.endgame-idea{color:var(--muted)}
+.learn-main .rg-line:has(+ .endgame-idea){max-height:9.5rem;overflow-y:auto;scrollbar-width:thin}
+.learn-main .rg-line button:disabled{opacity:1;cursor:default}
+@media(max-width:480px){.endgame-cards{grid-template-columns:1fr 1fr}}
+
 /* The full review of a game played elsewhere takes the panel; only the moves stay beside it. */
 .lab-ask:not([hidden]){display:grid;gap:8px}
 .lab-ask .button{min-height:50px;font-size:1.05rem;font-weight:700}

@@ -681,7 +681,6 @@ test('semantic alignment and indentation rules use logical properties', () => {
     '.quiz-option-btn',
     '.notation-prefix',
     '.notation-variation',
-    '.endgame-value',
   ];
 
   for (const selector of targets) {
@@ -701,7 +700,7 @@ test('semantic alignment and indentation rules use logical properties', () => {
   for (const selector of ['.empty-inline', '.game-review-move', '.quiz-option-btn']) {
     assert.match(all.find((rule) => rule.selectors.includes(selector))!.body, /text-align\s*:\s*start/);
   }
-  for (const selector of ['.opening-value', '.puzzle-value', '.explain-value', '.coach-value', '.assess-value', '.endgame-value']) {
+  for (const selector of ['.opening-value', '.puzzle-value', '.explain-value', '.coach-value', '.assess-value']) {
     assert.match(all.find((rule) => rule.selectors.includes(selector))!.body, /text-align\s*:\s*end/);
   }
 });

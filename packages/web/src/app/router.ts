@@ -15,11 +15,14 @@
  * - `/leaderboard` → variant leaderboard
  * - `/tournaments` → tournaments list
  * - `/tournaments/{id}` → tournament detail
+ * - `/endgames`, `/endgames/{id}` → endgames to practise, and one of them
  * - `/search` → search
  * - `/password-reset` → password recovery form (optional ?token=...)
  * - `/email-verify` → email verification (optional ?token=...)
  * - `/privacy`, `/terms`, `/fair-play`, `/about` → public documents (exact paths only)
  */
+
+import { ENDGAMES } from './endgame-catalog.js';
 
 /**
  * Public, unauthenticated document pages. Each id is also its exact path segment, so parsing and
@@ -54,6 +57,7 @@ export type Route =
   | { readonly name: 'course'; readonly slug: string }
   | { readonly name: 'lesson'; readonly id: string }
   | { readonly name: 'endgames' }
+  | { readonly name: 'endgame'; readonly id: string }
   | { readonly name: 'studies' }
   | { readonly name: 'study'; readonly id: string }
   | { readonly name: 'study-chapter'; readonly id: string; readonly chapterId: string }
@@ -118,7 +122,9 @@ export function parseRoute(pathname: string): Route {
       : { name: 'not-found' };
   }
   if (segments[0] === 'endgames') {
-    return segments.length === 1 ? { name: 'endgames' } : { name: 'not-found' };
+    if (segments.length === 1) return { name: 'endgames' };
+    const endgame = segments.length === 2 && ENDGAMES.find(({ id }) => id === segments[1]);
+    return endgame ? { name: 'endgame', id: endgame.id } : { name: 'not-found' };
   }
   if (segments[0] === 'lessons') {
     if (segments.length === 2) {
@@ -200,6 +206,8 @@ export function routeToPath(route: Route): string {
       return `/lessons/${route.id}`;
     case 'endgames':
       return '/endgames';
+    case 'endgame':
+      return `/endgames/${encodeURIComponent(route.id)}`;
     case 'studies':
       return '/studies';
     case 'study':

@@ -7,7 +7,6 @@ import { renderStudyDetail } from '../../src/app/studies-view.js';
 import { renderEvidence } from '../../src/app/explain-view.js';
 import { renderCoachResult } from '../../src/app/coach-view.js';
 import { renderPuzzleResult } from '../../src/app/puzzle-view.js';
-import { renderEndgameVerdict } from '../../src/app/endgame-view.js';
 
 /** Browser-only test entry. Bundled in memory, never imported by the production app. */
 export function render(tokens: string[]) {
@@ -74,12 +73,6 @@ export function render(tokens: string[]) {
   const puzzle = document.createElement('div');
   ai.appendChild(puzzle);
   renderPuzzleResult(puzzle, document.createElement('div'), { kind: 'puzzle', fen: '', variant: 'standard', evidence: { kind: 'mate', relation: 'faster_mate', distanceGap: 2 }, bestMove: 'e2e4', comparisonMove: 'd2d4', bestEvaluation: { type: 'cp', value: 35 }, comparisonEvaluation: { type: 'cp', value: -20 }, depth: 16, solutionMove: 'e2e4', solutionLine: ['e2e4', 'e7e5'], difficulty: 'hard' }, i18n);
-  const endgame = document.createElement('div');
-  ai.appendChild(endgame);
-  renderEndgameVerdict(document, endgame, document.createElement('div'), { kind: 'terminal', id: 'endgame', move: 'e1d2', fenAfter: '', classification: 'throws_result', goalPreserved: false, terminal: { reason: 'stalemate', result: '1/2-1/2' } }, i18n);
-  const unknownEndgame = document.createElement('div');
-  ai.appendChild(unknownEndgame);
-  renderEndgameVerdict(document, unknownEndgame, document.createElement('div'), { kind: 'terminal', id: 'endgame', move: 'e1d2', fenAfter: '', classification: 'throws_result', goalPreserved: false, terminal: { reason: 'toString', result: '1/2-1/2' } }, i18n);
   return {
     text: node.textContent,
     children: [...node.querySelectorAll('bdi')].map((child) => ({ text: child.textContent, dir: child.dir, isolation: getComputedStyle(child).unicodeBidi })),

@@ -32,7 +32,6 @@ import { mountEmailVerification } from '../src/app/email-verification-mount.js';
 import { renderLessonDetail } from '../src/app/learning-view.js';
 import { mountSearch } from '../src/app/search-mount.js';
 import { mountConversation } from '../src/app/messaging-mounts.js';
-import { renderEndgamePositionRows } from '../src/app/endgame-view.js';
 import { renderChapterDetail, renderStudyDetail } from '../src/app/studies-view.js';
 import { renderTeamList } from '../src/app/teams-view.js';
 import { renderTournamentList } from '../src/app/tournament-view.js';
@@ -43,7 +42,6 @@ import { FakeTransport, json } from './support/fake-transport.js';
 import { FakeSocketFactory } from './support/fake-socket.js';
 import { MemoryTokenStore, type KeyValueStorage } from '../src/net/session.js';
 import type {
-  EndgamePosition,
   SeekView,
   StudyView,
   TeamView,
@@ -706,52 +704,6 @@ describe('XSS protection: translated strings with markup characters are rendered
 });
 
 describe('dynamic controller copy re-localization from state (renderer unit tests)', () => {
-  it('endgame position rows: preserves position data while updating labels on locale change', () => {
-    const i18n = createTestI18n();
-    const position: EndgamePosition = {
-      id: 'kq-vs-k-01',
-      type: 'KQ_vs_K',
-      name: 'Queen vs King mate',
-      fen: '7k/8/6Q1/8/8/8/8/4K3 w - - 0 1',
-      sideToMove: 'w',
-      objective: 'mate',
-      difficulty: 'beginner',
-      technique: 'Box the king, then bring the king up.',
-    };
-
-    const rowsEl = new FakeElement('div');
-    rowsEl.ownerDocument = createFakeDoc();
-
-    // 1. Initial render in English
-    renderEndgamePositionRows(rowsEl.ownerDocument as unknown as Document, rowsEl as unknown as HTMLElement, position, i18n);
-
-    // Row 0: Endgame label & position.name
-    const row0 = rowsEl.children[0]!;
-    assert.equal(row0.children[0]!.textContent, 'Endgame');
-    assert.equal(row0.children[1]!.textContent, 'Queen vs King mate');
-    assert.equal(row0.children[1]!.getAttribute('dir'), 'auto');
-
-    // Row 1: Objective & deliverCheckmate
-    const row1 = rowsEl.children[1]!;
-    assert.equal(row1.children[0]!.textContent, 'Objective');
-    assert.equal(row1.children[1]!.textContent, 'Deliver checkmate');
-
-    // 2. Change locale to Arabic
-    i18n.setLocale('ar');
-    renderEndgamePositionRows(rowsEl.ownerDocument as unknown as Document, rowsEl as unknown as HTMLElement, position, i18n);
-
-    // Row 0: Translated label, same underlying position.name
-    const arRow0 = rowsEl.children[0]!;
-    assert.equal(arRow0.children[0]!.textContent, 'نهاية اللعبة');
-    assert.equal(arRow0.children[1]!.textContent, 'Queen vs King mate');
-    assert.equal(arRow0.children[1]!.getAttribute('dir'), 'auto');
-
-    // Row 1: Translated objective
-    const arRow1 = rowsEl.children[1]!;
-    assert.equal(arRow1.children[0]!.textContent, 'الهدف');
-    assert.equal(arRow1.children[1]!.textContent, 'تحقيق كش مات');
-  });
-
   it('study detail: preserves study title/description while updating UI prose', () => {
     const i18n = createTestI18n();
     const study: StudyView = {

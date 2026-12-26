@@ -450,7 +450,7 @@ test('topology: extractPlaywrightPatterns fails closed on non-literal static exp
 
 test('topology: getPlaywrightDiscoveredFiles derives reachable files directly from Playwright CLI', () => {
   const discovered = getPlaywrightDiscoveredFiles('packages/web');
-  assert.equal(discovered.size, 50);
+  assert.equal(discovered.size, 51);
   assert.ok(discovered.has('packages/web/e2e/header-menus.spec.ts'));
   assert.ok(discovered.has('packages/web/e2e/conditional-reply.spec.ts'));
   for (const spec of ['training','direct-challenge','collection-sync']) {
@@ -473,10 +473,10 @@ test('topology: getPlaywrightDiscoveredFiles derives reachable files directly fr
   assert.ok(discovered.has('packages/web/e2e/tournament-state-filter.spec.ts'));
 });
 
-test('topology: backend-free Playwright discovers only the twenty offline specs', () => {
+test('topology: backend-free Playwright discovers only the twenty-two offline specs', () => {
   const offline = getPlaywrightDiscoveredFiles('packages/web', { backend: false });
   const full = getPlaywrightDiscoveredFiles('packages/web');
-  assert.equal(offline.size, 21);
+  assert.equal(offline.size, 22);
   assert.ok(!offline.has('packages/web/e2e/header-menus.spec.ts'));
   assert.ok(!offline.has('packages/web/e2e/guest-play.spec.ts'));
   assert.ok(offline.has('packages/web/e2e/training.spec.ts'));
@@ -485,6 +485,7 @@ test('topology: backend-free Playwright discovers only the twenty offline specs'
   assert.ok(!offline.has('packages/web/e2e/player-card.spec.ts'));
   assert.ok(offline.has('packages/web/e2e/review-position.spec.ts'));
   assert.ok(offline.has('packages/web/e2e/analysis-page.spec.ts'));
+  assert.ok(offline.has('packages/web/e2e/endgames.spec.ts'));
   assert.ok(offline.has('packages/web/e2e/mistakes.spec.ts'));
   assert.ok(offline.has('packages/web/e2e/puzzle-trainer.spec.ts'));
   assert.ok(offline.has('packages/web/e2e/service-worker-update.spec.ts'));
@@ -502,7 +503,7 @@ test('topology: backend-free Playwright discovers only the twenty offline specs'
   assert.ok(!offline.has('packages/web/e2e/illegal-move-feedback.spec.ts'));
   assert.ok(!offline.has('packages/web/e2e/board-ownership.spec.ts'));
   assert.ok(!offline.has('packages/web/e2e/conditional-reply.spec.ts'));
-  assert.equal(full.size, 50);
+  assert.equal(full.size, 51);
 });
 
 test('topology: falsification regression proves validation flags ignored test files unreachable', () => {

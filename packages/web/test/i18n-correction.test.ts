@@ -9,8 +9,6 @@ import { bootstrap } from '../src/app/bootstrap.js';
 import { mountLesson } from '../src/app/learning-mounts.js';
 import { mountStudyChapter } from '../src/app/studies-mounts.js';
 import { mountEmailVerification } from '../src/app/email-verification-mount.js';
-import { mountEndgames } from '../src/app/endgame-mount.js';
-import { getEndgameMessage } from '../src/app/endgame-view.js';
 import { mountGame } from '../src/app/game-mount.js';
 import { CreateGamePanel } from '../src/app/create-game-panel.js';
 import type { GambitClient } from '../src/api/client.js';
@@ -155,109 +153,6 @@ test('correction: create-game variant labels change without resetting selection'
     assert.equal(label.textContent, i18n.t('variant.crazyhouse'));
     assert.equal(radio.checked, true);
   } finally { panel.dispose(); }
-});
-
-for (const note of ['loading', 'judging', 'rateLimited', 'unavailable'] as const) {
-  test(`correction: endgame authentication display preserves ${note} semantic status`, async () => {
-    const { doc, elements } = documentWith(['endgame-next', 'endgame-submit', 'endgame-move', 'endgame-form', 'endgame-note', 'endgame-error', 'endgame-result', 'endgame-rows', 'endgame-position-rows']);
-    let authenticated = true;
-    let calls = 0;
-    const pending = deferred<unknown>();
-    const position = { id: 'p1', type: 'KQ_vs_K', name: 'Mate', fen: STARTING_FEN, sideToMove: 'w', objective: 'mate', difficulty: 'beginner', technique: 'Box' };
-    const client = { analysis: {
-      nextEndgame: () => { calls++; return note === 'loading' ? pending.promise : Promise.resolve(position); },
-      attemptEndgame: () => {
-        calls++;
-        if (note === 'rateLimited') throw new RateLimitError({ status: 429, code: 'rate-limited', message: 'Too many', retryable: true });
-        if (note === 'unavailable') throw new ServiceUnavailableError({ status: 503, code: 'unavailable', message: 'Unavailable', retryable: true });
-        return pending.promise;
-      },
-    } } as unknown as GambitClient;
-    const i18n = locale();
-    const mounted = mountEndgames({ doc, client, isAuthenticated: () => authenticated, i18n });
-    try {
-      elements.get('endgame-next')!.click(); await settle();
-      if (note !== 'loading') {
-        elements.get('endgame-move')!.value = 'e2e4';
-        elements.get('endgame-form')!.dispatchEvent({ type: 'submit' }); await settle();
-      }
-      assert.equal(elements.get('endgame-note')!.textContent, getEndgameMessage(note, i18n));
-      const initialCalls = calls;
-      authenticated = false; mounted.onSessionChange();
-      i18n.setLocale('ar');
-      assert.equal(elements.get('endgame-note')!.textContent, getEndgameMessage('signedOut', i18n));
-      authenticated = true; mounted.onSessionChange();
-      assert.equal(elements.get('endgame-note')!.textContent, getEndgameMessage(note, i18n));
-      i18n.setLocale('en');
-      assert.equal(elements.get('endgame-note')!.textContent, getEndgameMessage(note, i18n));
-      assert.equal(calls, initialCalls, 'authentication and locale replay must not restart the request');
-      if (note === 'loading') {
-        pending.resolve(position); await settle();
-        assert.equal(elements.get('endgame-note')!.textContent, getEndgameMessage('yourMove', i18n));
-      } else if (note === 'judging') {
-        pending.resolve({ kind: 'terminal', id: 'p1', move: 'e2e4', fenAfter: STARTING_FEN, terminal: { reason: 'checkmate', result: '1-0' } }); await settle();
-        assert.equal(elements.get('endgame-note')!.hidden, true);
-      }
-    } finally { mounted.dispose(); }
-  });
-}
-
-for (const outcome of ['terminal', 'judged', 'failed'] as const) {
-  test(`correction: endgame sign-out overrides ${outcome} presentation and relocalizes`, async () => {
-    const { doc, elements } = documentWith(['endgame-next', 'endgame-submit', 'endgame-move', 'endgame-form', 'endgame-note', 'endgame-error', 'endgame-result', 'endgame-rows', 'endgame-position-rows']);
-    let authenticated = true;
-    const client = { analysis: {
-      nextEndgame: async () => ({ id: 'p1', type: 'KQ_vs_K', name: 'Mate', fen: STARTING_FEN, sideToMove: 'w', objective: 'mate', difficulty: 'beginner', technique: 'Box' }),
-      attemptEndgame: async () => {
-        if (outcome === 'failed') throw new Error('move failed');
-        return outcome === 'terminal'
-          ? { kind: 'terminal', id: 'p1', move: 'e2e4', fenAfter: STARTING_FEN, terminal: { reason: 'checkmate', result: '1-0' } }
-          : { kind: 'judged', id: 'p1', move: 'e2e4', fenAfter: STARTING_FEN, classification: 'acceptable', goalPreserved: true, evalBefore: { type: 'cp', value: 50 }, evalAfter: { type: 'cp', value: 50 }, loss: { kind: 'centipawns', value: 0 }, betterMove: 'e2e4', bestLine: [], depth: 16 };
-      },
-    } } as unknown as GambitClient;
-    const i18n = locale();
-    const mounted = mountEndgames({ doc, client, isAuthenticated: () => authenticated, i18n });
-    try {
-      elements.get('endgame-next')!.click(); await settle();
-      elements.get('endgame-move')!.value = 'e2e4';
-      elements.get('endgame-form')!.dispatchEvent({ type: 'submit' }); await settle();
-      if (outcome === 'judged') assert.equal(elements.get('endgame-note')!.textContent, i18n.t('learning.endgames.msgYourMove'));
-      authenticated = false;
-      mounted.onSessionChange();
-      assert.equal(elements.get('endgame-note')!.textContent, i18n.t('learning.endgames.msgSignedOut'));
-      assert.equal(elements.get('endgame-submit')!.disabled, true);
-      i18n.setLocale('ar');
-      assert.equal(elements.get('endgame-note')!.textContent, i18n.t('learning.endgames.msgSignedOut'));
-      authenticated = true;
-      mounted.onSessionChange();
-      assert.doesNotMatch(elements.get('endgame-note')!.textContent, /Sign in|AR Sign in/);
-      if (outcome === 'terminal') assert.equal(elements.get('endgame-note')!.hidden, true);
-      if (outcome === 'failed') assert.equal(elements.get('endgame-error')!.hidden, false);
-    } finally { mounted.dispose(); }
-  });
-}
-
-test('correction: final endgame verdict never revives judging on locale change', async () => {
-  const { doc, elements } = documentWith(['endgame-next', 'endgame-submit', 'endgame-move', 'endgame-form', 'endgame-note', 'endgame-error', 'endgame-result', 'endgame-rows', 'endgame-position-rows', 'endgame-board']);
-  const response = deferred<unknown>();
-  const client = { analysis: {
-    nextEndgame: async () => ({ id: 'p1', type: 'KQ_vs_K', name: 'Mate', fen: STARTING_FEN, sideToMove: 'w', objective: 'mate', difficulty: 'beginner', technique: 'Box' }),
-    attemptEndgame: () => response.promise,
-  } } as unknown as GambitClient;
-  const i18n = locale();
-  const mounted = mountEndgames({ doc, client, isAuthenticated: () => true, i18n });
-  try {
-    elements.get('endgame-next')!.click(); await settle();
-    elements.get('endgame-move')!.value = 'e2e4';
-    elements.get('endgame-form')!.dispatchEvent({ type: 'submit' });
-    assert.match(elements.get('endgame-note')!.textContent, /Checking/);
-    response.resolve({ kind: 'terminal', id: 'p1', move: 'e2e4', fenAfter: STARTING_FEN, classification: 'optimal', goalPreserved: true, terminal: { reason: 'checkmate', result: '1-0' } });
-    await settle();
-    i18n.setLocale('ar');
-    assert.doesNotMatch(elements.get('endgame-note')!.textContent, /Checking/);
-    assert.equal(elements.get('endgame-result')!.hidden, false);
-    assert.equal(elements.get('endgame-note')!.hidden, true, 'verdict owns final presentation');
-  } finally { mounted.dispose(); }
 });
 
 const GAME_IDS = ['board', 'status', 'flip', 'analysis', 'analysis-run', 'analysis-lines', 'analysis-note', 'analysis-error', 'analysis-results', 'analysis-reached', 'analysis-limits', ...['assess', 'opening', 'puzzle', 'coach'].flatMap((p) => [p, `${p}-run`, `${p}-note`, `${p}-error`, `${p}-rows`, `${p}-result`])];
