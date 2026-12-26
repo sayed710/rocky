@@ -27,6 +27,10 @@ test('every line is legal, ends with a move of the player, and is named and expl
     assert.deepEqual(parseRoute(routeToPath({ name: 'opening', id })), { name: 'opening', id });
   }
   assert.equal(OPENING_GROUPS[0]!.name[1], 'الأبيض مع \u20661.e4\u2069', 'a numbered move reads from left to right');
+  for (const [name, move] of [['Declined with 2…Bc5', '2…Bc5'], ['With an early …Qb6', '…Qb6']]) {
+    const line = OPENINGS.flatMap(({ lines }) => lines).find((l) => l.name[0] === name);
+    assert.ok(line?.name[1].includes(`\u2066${move}\u2069`), name);
+  }
   assert.deepEqual(parseRoute('/openings/nothing'), { name: 'not-found' });
 });
 

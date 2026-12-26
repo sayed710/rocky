@@ -91,9 +91,9 @@ export function mountOpeningTrainer({ doc, root: page, i18n, opening }: OpeningT
       advance();
       return;
     }
-    clean = false;
     wrongs++;
     const other = otherLine(opening, lines[at]!, ply, san);
+    if (!other) clean = false;
     message = () => (other
       ? t(`${ltr(san)} is good too: it is the line “${word(other.name)}”. Here another move is asked for.`, `${ltr(san)} جيدة أيضًا: إنها خط «${word(other.name)}». المطلوب هنا نقلة أخرى.`)
       : t(`${ltr(san)} is not the move of this line. Try another.`, `${ltr(san)} ليست نقلة هذا الخط. جرّب غيرها.`));

@@ -45,6 +45,23 @@ test('a line is shown, then played from memory, and the next one follows', async
   await expect(page.locator('.endgame-card', { hasText: 'Vienna Game' })).toContainText('1/3');
 });
 
+test('a good move of another line costs nothing', async ({ page }) => {
+  await start(page);
+  await page.goto('/openings/italian');
+  await page.getByRole('button', { name: 'Play it from memory' }).click();
+  const quiet = [['e2', 'e4'], ['g1', 'f3'], ['f1', 'c4'], ['c2', 'c3'], ['d2', 'd3'], ['e1', 'g1'], ['f1', 'e1']] as const;
+  for (const [i, [from, to]] of quiet.entries()) {
+    await expect(page.locator('.rg-line button')).toHaveCount(2 * i);
+    await expect(said(page)).toContainText('Your move');
+    if (to === 'd3') {
+      await play(page, 'd2', 'd4');
+      await expect(said(page)).toContainText('is good too');
+    }
+    await play(page, from, to);
+  }
+  await expect(said(page)).toContainText('all from memory');
+});
+
 test('a wrong move is put back, a move of another line is called good, and help is remembered', async ({ page }) => {
   await start(page);
   await page.goto('/openings/italian');

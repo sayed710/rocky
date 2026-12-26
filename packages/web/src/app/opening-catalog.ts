@@ -15,7 +15,7 @@ export interface OpeningGroup { readonly name: Words; readonly openings: readonl
 
 type Row = readonly [id: string, name: Words, idea: Words, lines: readonly (readonly [name: Words, moves: string, idea: Words])[]];
 /** A numbered move inside Arabic would be drawn the wrong way round: e4.1. */
-const words = ([en, ar]: Words): Words => [en, ar.replace(/\d+\.\S*\w/g, '\u2066$&\u2069')];
+const words = ([en, ar]: Words): Words => [en, ar.replace(/\d*[.…][A-Za-z]\S*\w/g, '\u2066$&\u2069')];
 const group = (side: 'w' | 'b', name: Words, rows: readonly Row[]): OpeningGroup => ({
   name: words(name), openings: rows.map(([id, title, idea, lines]) => ({
     id, side, name: words(title), idea: words(idea), lines: lines.map(([line, moves, why]) => ({ name: words(line), moves: moves.split(' '), idea: words(why) })),

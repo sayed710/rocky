@@ -36,6 +36,7 @@ export function mountPracticeList(options: PracticeListOptions) {
       const parts = cards.flatMap((card) => card.parts);
       return `\u2066${parts.filter((part) => solved.has(part)).length}/${parts.length}\u2069`;
     };
+    const begun = all.some(({ parts }) => parts.some((part) => solved.has(part)));
     const next = all.find(({ parts }) => parts.some((part) => !solved.has(part))) ?? all[0]!;
     const link = (card: PracticeCard, cls: string, ...inside: (Node | string)[]): HTMLElement =>
       el(doc, 'a', { class: cls, href: `/${practice}/${card.id}`, 'data-route': route }, ...inside);
@@ -49,7 +50,7 @@ export function mountPracticeList(options: PracticeListOptions) {
     root.replaceChildren(
       el(doc, 'p', { class: 'endgame-lead' }, word(options.lead)),
       el(doc, 'div', { class: 'endgame-start' },
-        link(next, 'button primary', `${solved.size ? word(['Go on', 'أكمل']) : word(['Start', 'ابدأ'])}: ${word(next.name)}`),
+        link(next, 'button primary', `${begun ? word(['Go on', 'أكمل']) : word(['Start', 'ابدأ'])}: ${word(next.name)}`),
         el(doc, 'span', { class: 'endgame-count' }, `${word(options.counted)} ${count(all)}`)),
       ...groups.map(({ name, cards }) => el(doc, 'section', { class: 'endgame-group' },
         el(doc, 'h3', {}, word(name), el(doc, 'span', { class: 'endgame-count' }, count(cards))),
