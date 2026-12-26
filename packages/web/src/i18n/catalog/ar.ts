@@ -506,6 +506,8 @@ export const arMessages = {
   "learning.navCourses": "الدورات",
   "learning.navOpenings": "تدريب الافتتاحيات",
   "learning.navEndgames": "تدريب النهايات",
+  'training.title': 'تدريب اليوم',
+  'training.about': 'خطة قصيرة كل يوم، مبنية على ما تحتاجه أنت.',
   'insights.title': 'تحليل مبارياتي',
   'insights.about': 'أي افتتاح يخسّرك نقاطًا، وأي خطأ تكرره، ومتى تلعب أفضل.',
   'broadcasts.title': 'بطولات العالم مباشرة',

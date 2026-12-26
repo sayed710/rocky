@@ -15,6 +15,7 @@ import { moveAudio } from './move-sounds.js';
 import { lineMotif, lineSteps, motifSentence, type LineStep } from './review-tactics.js';
 import { legalTargets } from './review-walk.js';
 import { analysisPath } from './router.js';
+import { didExercise } from './training-day.js';
 
 export interface MistakesPageOptions {
   readonly doc: Document;
@@ -127,6 +128,7 @@ export function mountMistakesPage({ doc, root: page, client, i18n, restored, ses
     if (answered || !card) return;
     answered = true;
     const { id } = card, user = owner;
+    didExercise(doc.defaultView!, 'mistakes', id);
     set = { ...set, due: Math.max(0, set.due - 1) };
     saving = client.mistakes.answer(id, right).then((schedule) => {
       if (disposed || owner !== user) return;

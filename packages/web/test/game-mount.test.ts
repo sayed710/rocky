@@ -287,6 +287,7 @@ for (const scenario of [
 
     const clipboardWrites: string[] = [];
     const defaultView = {
+      dispatchEvent: () => true,
       location: { href: 'https://chess.test/game/share-matrix' },
       navigator: {
         clipboard: {
@@ -377,6 +378,7 @@ test('mountGame isolates single-page remount lifecycle, deferred completion, and
   let currentWritePromise: Promise<void> | null = writePromiseA;
 
   const defaultView = {
+      dispatchEvent: () => true,
     location: { href: 'https://chess.test/game/game-a' },
     navigator: {
       clipboard: {

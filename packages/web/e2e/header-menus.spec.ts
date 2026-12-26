@@ -8,7 +8,7 @@ test('hover shortcuts open a puzzle and keyboard navigation switches leaderboard
   await page.locator('.nav [data-route=courses]').hover();
   const lessons=page.locator('#shortcuts-courses');
   await expect(lessons).toBeVisible();
-  await lessons.locator('button').first().click();
+  await lessons.getByRole('button',{name:'Daily puzzle'}).click();
   await expect(page.locator('#training-panel')).toBeVisible();
   await page.keyboard.press('Escape');
   const scores=page.locator('.nav [data-route=leaderboard]');
@@ -44,7 +44,7 @@ test.describe('touch shortcuts',()=>{
       const r=el.getBoundingClientRect();
       return r.x>=0 && r.y>=0 && r.right<=innerWidth && r.bottom<=innerHeight;
     })).toBeTruthy();
-    await expect(panel.locator('button').first()).toHaveText(/لغز اليوم/);
+    await expect(panel.locator('button').first()).toHaveText(/تدريب اليوم/);
     await page.tap('.nav [data-route=courses]');
     await expect(panel).toBeHidden();
     await expect(page).toHaveURL(/\/courses$/);

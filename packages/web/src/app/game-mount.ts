@@ -5,6 +5,7 @@
  * metadata/clock/status indicators, and player action controls (draw, resign,
  * abort, claim flag) for `/game/:id` routes.
  */
+import { didExercise } from './training-day.js';
 import { dateLocale } from '../i18n/metadata.js';
 import type { App } from './composition.js';
 import type { GambitClient } from '../api/client.js';
@@ -380,6 +381,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   });
   let gameReviewCapabilities: unknown = null;
   let gameOver = false;
+  let seenLive = false;
   let gameRouteActive = true;
   const focusButton = doc.getElementById('focus-game');
   const blindfoldButton = doc.getElementById('blindfold-game');
@@ -1605,6 +1607,8 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
     isGamePlayer = state.isPlayer;
     isHumanGame = state.isHumanGame;
     canReview = state.canReview;
+    if (!state.isOver) seenLive = true;
+    else if (seenLive && !gameOver && state.isPlayer && doc.defaultView) didExercise(doc.defaultView, 'game', deps.gameId);
     gameOver = state.isOver;
     syncReply();
     renderFocus();

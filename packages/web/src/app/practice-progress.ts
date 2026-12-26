@@ -1,3 +1,5 @@
+import { didExercise } from './training-day.js';
+
 /** What is practised, and the name under which this browser keeps it. */
 export type Practice = 'endgames' | 'openings';
 /** Solved with help or a move taken back, or without. */
@@ -14,6 +16,7 @@ export function solvedIn(win: Window, practice: Practice): ReadonlyMap<string, S
 }
 
 export function rememberSolved(win: Window, practice: Practice, id: string, how: Solved): void {
+  didExercise(win, practice, id);
   const solved = solvedIn(win, practice);
   if ((solved.get(id) ?? 0) >= how) return;
   try { win.localStorage.setItem(`morphy.${practice}`, JSON.stringify(Object.fromEntries([...solved, [id, how]]))); } catch { /* It counts for this visit only. */ }

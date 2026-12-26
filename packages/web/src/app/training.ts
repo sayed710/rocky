@@ -12,13 +12,15 @@ import { puzzleNote } from './puzzle-notes.js';
 import { loadPuzzles, motifs, puzzleQueue, solutionText, type Puzzle } from './puzzle-library.js';
 import { lessonId, lessons } from './lessons.js';
 import { mountPuzzleRace } from './puzzle-race.js';
+import { trainingLink } from './training-bar.js';
+import { didExercise } from './training-day.js';
 
 type Player = {userId:string;handle:string}|null;
 
 export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
   const hub=doc.getElementById('training-hub');
   const dialog=doc.getElementById('training-panel') as HTMLDialogElement|null;
-  if(!hub||!dialog)return {puzzles(){},session(_p:Player){},dispose(){}};
+  if(!hub||!dialog)return {puzzles(){},daily:{open(){},solved:()=>Promise.resolve(false)},session(_p:Player){},dispose(){}};
   const t=(ar:string,en:string)=>i18n.locale==='ar'?ar:en;
   const el=<K extends keyof HTMLElementTagNameMap>(tag:K,text='',cls='')=>{
     const node=doc.createElement(tag);node.textContent=text;node.className=cls;return node;
@@ -944,6 +946,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
       if(!owner&&day===calendar.now){
         save('streak',String(streak(days,calendar.now)));save('day',String(day));
       }
+      if(day===calendar.now&&doc.defaultView)didExercise(doc.defaultView,'daily','solved');
       feedback.textContent='✓';
       note.textContent=day===calendar.now?t('أحسنت، حللت لغز اليوم','Daily puzzle solved'):t('أحسنت، حللت لغزًا سابقًا','Past puzzle solved');
       showDates();scoreline();
@@ -1059,7 +1062,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     rail.append(el('h3',t('تمارين وأدوات','Training tools')),grid);
     const layout=el('div','','home-studio');
     layout.append(featured,rail);
-    hub!.append(layout);
+    hub!.append(...(doc.defaultView?[trainingLink(doc,doc.defaultView,i18n.locale==='ar')]:[]),layout);
     if(catalog){
       catalog.replaceChildren(button(t('مكتبة الألغاز','Puzzle library'),launchLibrary),
         button(t('دروس تفاعلية','Guided lessons')+' · '+lessons.length,()=>practice('lessons',t('دروس تفاعلية','Guided lessons'))));
@@ -1099,6 +1102,14 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
   render();
   return {
     puzzles(){activePage=true;void library(true);},
+    daily:{
+      open(){void openDaily();},
+      async solved():Promise<boolean>{
+        if(!player)return Number(read('day'))===today();
+        const data=await api.users.daily();
+        return data.days.some(entry=>entry.day===data.today);
+      },
+    },
     session(p:Player){
       if(player?.userId!==p?.userId){
         verifiedDay=undefined;
