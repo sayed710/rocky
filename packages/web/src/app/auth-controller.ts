@@ -354,6 +354,12 @@ export class AuthController {
     }
   }
 
+  /** Create the account of someone back from Google (ADR-0189). Its own dialog says why when that is refused. */
+  async registerWithGoogle(handle: string): Promise<void> {
+    const { user } = await this.client.auth.registerWithGoogle(handle);
+    if (!this.disposed) this.adoptSession(user);
+  }
+
   /** Start playing without an account. Returns the guest's session on success. */
   async playAsGuest(): Promise<AuthSession | null> {
     if (this.disposed || this.pendingOperations > 0) return null;

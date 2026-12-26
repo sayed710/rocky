@@ -43,6 +43,7 @@ const backendSpecs = [
   'game-screen.spec.ts',
   'game-vs-bot.spec.ts',
   'game-vs-human.spec.ts',
+  'google-sign-in.spec.ts',
   'guest-play.spec.ts',
   'header-menus.spec.ts',
   'illegal-move-feedback.spec.ts',

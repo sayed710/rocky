@@ -47,6 +47,7 @@ export * from './auth/password';
 export * from './auth/tokens';
 export * from './auth/refresh';
 export * from './auth/service';
+export * from './auth/google';
 
 export * from './ports/chess960';
 export * from './ports/clock';

@@ -124,6 +124,15 @@ spec:
                   name: {{ include "gambit.secretName" $ }}
                   key: RESEND_API_KEY
             {{- end }}
+            {{- with $.Values.google.clientId }}
+            - name: GOOGLE_CLIENT_ID
+              value: {{ . | quote }}
+            - name: GOOGLE_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "gambit.secretName" $ }}
+                  key: GOOGLE_CLIENT_SECRET
+            {{- end }}
             - name: PORT
               valueFrom:
                 configMapKeyRef:

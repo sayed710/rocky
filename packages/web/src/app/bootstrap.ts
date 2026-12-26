@@ -587,7 +587,7 @@ export function bootstrap(
   const authGoogleEl = doc.getElementById('auth-google');
   if (authGoogleEl) void loadCapabilities(app.api).then((flags) => { authGoogleEl.hidden = !googleEnabled(flags); });
   if (googleOutcome === 'name') {
-    void restorePromise.then(() => openChooseName(doc, app.i18n.locale === 'ar', (handle) => app.api.auth.registerWithGoogle(handle)));
+    void restorePromise.then(() => openChooseName(doc, app.i18n.locale === 'ar', (handle) => auth.registerWithGoogle(handle)));
   } else if (googleOutcome) {
     void restorePromise.then((session) => {
       if (googleOutcome === 'in' && session) return;

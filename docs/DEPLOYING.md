@@ -84,11 +84,13 @@ helm install gambit deploy/helm/gambit \
 | `email.from` | `""` | Required plain sender address on a Resend-verified domain |
 | `email.publicWebOrigin` | `""` | Required HTTPS origin that must be trusted for fragment identity links |
 | `email.timeoutMs` | `5000` | Bounded provider timeout in milliseconds |
+| `google.clientId` | `""` | Client ID for sign-in with Google (ADR-0189). Empty leaves it off. The Secret then needs `GOOGLE_CLIENT_SECRET` |
 | `secrets.externalSecrets.enabled` | `false` | Enable External Secrets Operator integration (ADR-0044) |
 | `secrets.externalSecrets.secretStore.name` | `""` | SecretStore / ClusterSecretStore name |
 | `secrets.externalSecrets.secretStore.kind` | `SecretStore` | SecretStore or ClusterSecretStore |
 | `secrets.externalSecrets.accessTokenSecret.key` | `""` | Backing store key for ACCESS_TOKEN_SECRET |
 | `secrets.externalSecrets.resendApiKey.key` | `""` | Backing store key for RESEND_API_KEY |
+| `secrets.externalSecrets.googleClientSecret.key` | `""` | Backing store key for GOOGLE_CLIENT_SECRET, when `google.clientId` is set |
 | `secrets.externalSecrets.postgresPassword.key` | `""` | Backing store key for POSTGRES_PASSWORD |
 | `web.ingress.enabled` | `true` | Enable Ingress for the web service |
 | `web.ingress.host` | `gambit.local` | Ingress hostname |

@@ -2,6 +2,7 @@ import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { GoogleSignIn, resolveGoogleConfig } from '../src/auth/google';
+import { DEFAULT_RATE_LIMIT } from '../src/config';
 import { startHarness, type Harness } from './helpers';
 
 const SITE = 'https://chess.test';
@@ -126,7 +127,7 @@ test('an answer that was not meant for this browser, this site or now is refused
   const person = { sub: 'g-6', email: 'eve@gmail.com' };
   let claims: Claims = person;
   const { google, seen, wait } = fakeGoogle(() => claims);
-  const h = await startHarness({}, { google });
+  const h = await startHarness({ rateLimit: { ...DEFAULT_RATE_LIMIT, enabled: false } }, { google });
   const failed = `${SITE}/?google=failed`;
   try {
     assert.equal((await visitGoogle(h, seen, 'another-state')).to, failed);
