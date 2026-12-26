@@ -319,14 +319,14 @@ describe('mount subscription, state preservation, dynamic relocalization, and di
       const handleEl = elements.get('profile-handle')!;
       const ratingsEl = elements.get('profile-ratings')!;
       assert.equal(handleEl.textContent, 'MagnusCarlsen');
-      assert.ok(ratingsEl.textContent.includes('Standard · Blitz: 2882 (RD 32)'));
+      assert.ok(ratingsEl.textContent.includes('Standard · Blitz2882 (RD 32)'));
 
       // 4. call i18n.setLocale('ar')
       // 5. DO NOT manually invoke renderer
       i18n.setLocale('ar');
 
       // 6. assert client-owned prose changed
-      assert.ok(ratingsEl.textContent.includes('قياسي · خاطف: 2882 (RD 32)'));
+      assert.ok(ratingsEl.textContent.includes('قياسي · خاطف2882 (RD 32)'));
 
       // 7. assert live user/server data is unchanged
       assert.equal(handleEl.textContent, 'MagnusCarlsen');
@@ -337,8 +337,9 @@ describe('mount subscription, state preservation, dynamic relocalization, and di
       // 9. change locale again
       i18n.setLocale('en');
 
-      // 10. assert the disposed mount no longer reacts
-      assert.ok(ratingsEl.textContent.includes('قياسي · خاطف: 2882 (RD 32)'));
+      // 10. after dispose the ratings are cleared and the new locale does not draw them again
+      assert.equal(ratingsEl.textContent, '');
+      assert.equal(handleEl.textContent, 'MagnusCarlsen');
     } finally {
       mounted.profile.dispose();
     }

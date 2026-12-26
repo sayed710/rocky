@@ -22,6 +22,7 @@
     <link rel="stylesheet" href="/src/style.css" />
     <link rel="stylesheet" href="/src/morphy.css" />
     <link rel="stylesheet" href="/src/review-summary.css" />
+    <link rel="stylesheet" href="/src/rating-stats.css" />
     <link rel="stylesheet" href="/src/game-screen.css" />
     <link rel="stylesheet" href="/src/review.css" />
   </head>
@@ -508,6 +509,7 @@
       <h2 id="profile-handle">Profile</h2>
       <div id="public-player-card"></div>
       <div id="profile-ratings" class="ratings" aria-label="Ratings" data-i18n-aria-label="profile.ratingsAria"></div>
+      <section id="rating-stats" class="rating-stats" aria-labelledby="rating-stats-title" hidden></section>
       <div id="social-actions" class="social-actions"></div>
 
       <!-- Hidden until a load succeeds: a deployment without ACHIEVEMENTS_ENABLED answers 503 on

@@ -286,6 +286,21 @@ export interface RatingRow {
   readonly updatedAt: Date;
 }
 
+/** One rated game as the player whose history is read saw it. */
+export interface RatedGameRow {
+  readonly gameId: string;
+  readonly at: Date;
+  readonly white: boolean;
+  /** 1 for a win, 0.5 for a draw, 0 for a loss. */
+  readonly score: number;
+  /** After the game. */
+  readonly rating: number;
+  readonly opponentId: string;
+  /** Before the game. */
+  readonly opponentRating: number;
+  readonly termination: Termination | null;
+}
+
 /**
  * Read-only: ratings change only through the rating applier (`PgRatingsApplier`), which applies each
  * rated result exactly once from the event log.
@@ -297,6 +312,8 @@ export interface RatingsRepository {
   /** Every pool the player has a rating in, by variant and then fastest speed first. */
   listForUser(userId: string): Promise<RatingRow[]>;
   leaderboard(variant: Variant, speed: Speed, limit: number): Promise<RatingRow[]>;
+  /** The latest `limit` rated games of one pool, oldest first. */
+  ratedGames(userId: string, variant: Variant, speed: Speed, limit: number): Promise<RatedGameRow[]>;
 }
 
 // --- Games projection ------------------------------------------------------

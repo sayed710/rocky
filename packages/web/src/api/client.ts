@@ -58,6 +58,8 @@ import type {
   RatingView,
   RegisterRequest,
   SeekView,
+  GameRecord,
+  RatingStats,
   SearchMode,
   SearchResults,
   SelfUser,
@@ -689,7 +691,11 @@ export class UsersApi {
     });
   }
 
-  record(handle:string,opponent?:string):Promise<{wins:number;draws:number;losses:number}> {
+  ratingStats(handle: string, variant: Variant, speed: Speed): Promise<RatingStats> {
+    return this.execute<RatingStats>({ method: 'GET', path: `/v1/users/${encodeURIComponent(handle)}/ratings/${variant}/${speed}` });
+  }
+
+  record(handle:string,opponent?:string):Promise<GameRecord> {
     return this.execute({method:'GET',path:`/v1/users/${encodeURIComponent(handle)}/record`,
       ...(opponent?{query:{opponent}}:{})});
   }

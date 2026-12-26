@@ -20,8 +20,9 @@ import {
   appendPanelRow,
 } from './render-helpers.js';
 import type { RowAction } from './render-helpers.js';
+import { mountRatings } from './rating-stats.js';
 import { getSpeedLabel, getVariantLabel } from './variant-labels.js';
-import { applyAutoDirection, applyLtrIsolation, createLtrElement } from '../i18n/bidi.js';
+import { applyAutoDirection, createLtrElement } from '../i18n/bidi.js';
 import type { I18nManager } from '../i18n/manager.js';
 
 /**
@@ -416,29 +417,7 @@ export function mountProfile(deps: ProfileMountDependencies): MountedProfile {
 
   mountFilterControls();
 
-  const renderProfileRatings = (p: UserProfile): void => {
-    if (!ratingsEl) return;
-    if (p.ratings.length === 0) {
-      renderEmpty(ratingsEl, {
-        title: i18n.t('profile.ratings.emptyTitle'),
-        body: i18n.t('profile.ratings.emptyBody'),
-        inline: true,
-      });
-    } else {
-      ratingsEl.innerHTML = '';
-      for (const r of p.ratings) {
-        const row = doc.createElement('div');
-        row.className = 'rating-row';
-        const labelSpan = doc.createElement('span');
-        labelSpan.textContent = `${getVariantLabel(r.variant, i18n)} · ${getSpeedLabel(r.speed, i18n)}: `;
-        const statsSpan = doc.createElement('span');
-        statsSpan.textContent = `${Math.round(r.rating)} (RD ${Math.round(r.rd)})`;
-        applyLtrIsolation(statsSpan);
-        row.append(labelSpan, statsSpan);
-        ratingsEl.appendChild(row);
-      }
-    }
-  };
+  const ratings = ratingsEl ? mountRatings({ doc, host: ratingsEl, client, i18n }) : null;
 
   const renderProfileGames = (games: readonly GameSummary[]): void => {
     if (!gamesEl) return;
@@ -848,7 +827,7 @@ export function mountProfile(deps: ProfileMountDependencies): MountedProfile {
     if (!routeActive) return;
     translateCard?.(i18n.locale==='ar');
     updateFilterLocale();
-    if (lastProfile) renderProfileRatings(lastProfile);
+    ratings?.relocalize();
     if (lastGames) renderProfileGames(lastGames);
     if (lastConnections) renderConnectionsView(lastConnections);
     if (lastRelationship) drawSocialActions();
@@ -873,6 +852,7 @@ export function mountProfile(deps: ProfileMountDependencies): MountedProfile {
     onDispose: () => {
       if (!routeActive) return;
       routeActive = false;
+      ratings?.clear();
       cardEl?.replaceChildren();
       clearAnnouncement();
       if (filterSelectEl) {
@@ -923,7 +903,7 @@ export function mountProfile(deps: ProfileMountDependencies): MountedProfile {
         // Keyed by id, not handle: both achievements routes take a player id, and this is the
         // first point on the page where one is known.
         loadAchievementsFor(p.user.id);
-        renderProfileRatings(p);
+        ratings?.render(p);
       },
       onGames: (games) => {
         if (!routeActive) return;
@@ -980,7 +960,7 @@ export function mountProfile(deps: ProfileMountDependencies): MountedProfile {
       lastPasskeys = null;
       lastSessions = null;
       if (handleEl) handleEl.textContent = '';
-      if (ratingsEl) ratingsEl.innerHTML = '';
+      ratings?.clear();
       if (gamesEl) gamesEl.innerHTML = '';
       if (profileErrorEl) profileErrorEl.textContent = '';
       if (shouldRecoverFocus && filterSelectEl) {
