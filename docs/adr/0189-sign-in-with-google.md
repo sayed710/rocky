@@ -16,7 +16,7 @@ chess sites let them in with it.
    `SameSite=Lax`, because the browser must bring it back from another site. Nothing is stored for a visit that is
    given up.
 3. The ID token comes straight from Google over TLS, so its signature is not checked again (OpenID Connect Core 3.1.3.7).
-   Its issuer, audience, nonce, expiry and `email_verified` are.
+   Its issuer, audience, nonce, expiry and verified-address claim are.
 4. A player is known by Google's `sub`, which never changes, in `google_accounts`. The address is not used for that.
 5. An existing account with the same address is joined only when its address is verified here and Google runs the
    mailbox: a `gmail.com` address, or one with the `hd` claim. Elsewhere an address can pass to another person while
