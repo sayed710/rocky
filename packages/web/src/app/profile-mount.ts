@@ -945,6 +945,10 @@ export function mountProfile(deps: ProfileMountDependencies): MountedProfile {
   let onSessionChange: (session: AuthSession | null) => void;
 
   if (handle) {
+    if (handleEl) {
+      handleEl.textContent = handle;
+      applyAutoDirection(handleEl);
+    }
     void profile.load(handle);
     // Another player's profile: the page itself does not change when the
     // viewer's session does, but who they are to this player does — so the

@@ -10,7 +10,7 @@ import type { AuthSession } from './auth-controller.js';
 export interface GuestPanel {
   /** Whether the sign-in card is on the page: opened from the header, or there from the start. */
   readonly open: boolean;
-  /** Open the card for a guest who asked for something that needs an account. Returns what to tell them. */
+  /** Open a closed card for somebody who asked for something that needs an account. Returns what to tell them. */
   accountNeeded(): string;
   /** Who is here. Null once the saved sign-in was tried and there was none, and after signing out. */
   session(session: AuthSession | null): void;
@@ -86,7 +86,7 @@ export function mountGuest(doc: Document, i18n: I18nManager, options: {
   return {
     get open() { return options.hasCard && (joining || (!account && options.startsOpen)); },
     accountNeeded: () => {
-      if (account?.guest && !joining) open(true);
+      if (join && !join.hidden && !joining) open(true);
       return i18n.t('auth.guest.accountNeeded');
     },
     session: (session) => {

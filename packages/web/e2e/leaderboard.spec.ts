@@ -37,6 +37,16 @@ test.describe('Leaderboard view', () => {
       });
     });
 
+    // The overview: the first few of every time control. Only blitz has any.
+    await page.route('**/v1/leaderboard/*/*?limit=5', async (route) => {
+      const [variant, speed] = new URL(route.request().url()).pathname.split('/').slice(-2);
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(speed === 'blitz' ? [{ userId: 'u1', variant, speed, rating: 1600, rd: 45 }] : []),
+      });
+    });
+
     await page.route('**/v1/leaderboard/atomic/blitz?limit=100', async (route) => {
       await route.fulfill({
         status: 200,
@@ -67,23 +77,34 @@ test.describe('Leaderboard view', () => {
     });
   });
 
-  test('no pool is loaded until a time control is chosen', async ({ page }) => {
+  test('until a time control is chosen, the first few of every one are shown', async ({ page }) => {
     const requested: string[] = [];
     page.on('request', (request) => {
       if (request.url().includes('/v1/leaderboard/')) requested.push(request.url());
     });
     await page.goto('/leaderboard');
     const results = page.locator('#leaderboard-results');
-    await expect(results).toHaveAttribute('role', 'status');
-    await expect(results).toContainText('Choose a time control');
+    const tops = results.locator('.leaderboard-top');
+    const blitz = tops.filter({ has: page.getByRole('link', { name: 'Blitz', exact: true }) });
+    await expect(tops.getByRole('heading')).toHaveText(['UltraBullet', 'Bullet', 'Blitz', 'Rapid', 'Classical', 'Correspondence']);
+    await expect(blitz).toContainText('alice');
+    await expect(tops.nth(0)).toContainText('No ranked players');
     await expect(page.locator('#leaderboard-speed-select')).toHaveValue('');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+
     await page.locator('#leaderboard-variant-select').selectOption('atomic');
-    await expect(results).toContainText('Choose a time control');
-    expect(requested).toEqual([]);
+    await expect(blitz.getByRole('link', { name: 'Blitz' })).toHaveAttribute('href', '/leaderboard?variant=atomic&speed=blitz');
+    expect(requested.filter((url) => url.endsWith('?limit=5'))).toHaveLength(requested.length);
 
     await page.locator('#leaderboard-speed-select').selectOption('blitz');
+    await expect(tops).toHaveCount(0);
     await expect(results).toContainText('No leaderboard entries');
-    expect(requested.map((url) => new URL(url).pathname)).toEqual(['/v1/leaderboard/atomic/blitz']);
+    expect(requested.at(-1)).toMatch(/\/v1\/leaderboard\/atomic\/blitz\?limit=100$/);
+
+    await page.locator('#leaderboard-speed-select').selectOption('');
+    await expect(tops).toHaveCount(6);
+    await blitz.getByRole('link', { name: 'Blitz' }).click();
+    await expect(page.locator('#leaderboard-speed-select')).toHaveValue('blitz');
   });
 
   test('each pool label stays with a touch-sized selector at 320px', async ({ page }) => {
@@ -245,7 +266,7 @@ test.describe('Leaderboard view', () => {
     expect(new URL(requested[2]!).pathname).toBe('/v1/leaderboard/standard/blitz');
   });
 
-  test('bare, partial, duplicate, and invalid queries do not trigger unexpected fetches', async ({ page }) => {
+  test('bare, partial, duplicate, and invalid queries show the overview of the variant they name', async ({ page }) => {
     const requested: string[] = [];
     page.on('request', (request) => {
       if (request.url().includes('/v1/leaderboard/')) requested.push(request.url());
@@ -260,14 +281,13 @@ test.describe('Leaderboard view', () => {
 
     for (const { url, variant, speed } of testCases) {
       await page.goto(url);
-      const results = page.locator('#leaderboard-results');
-      await expect(results).toHaveAttribute('role', 'status');
-      await expect(results).toContainText('Choose a time control');
+      await expect(page.locator('#leaderboard-results .leaderboard-top')).toHaveCount(6);
       await expect(page.locator('#leaderboard-variant-select')).toHaveValue(variant);
       await expect(page.locator('#leaderboard-speed-select')).toHaveValue(speed);
+      const pools = requested.splice(0).map((address) => new URL(address));
+      expect(pools).toHaveLength(6);
+      expect(pools.every((pool) => pool.pathname.includes(`/${variant}/`) && pool.search === '?limit=5')).toBe(true);
     }
-
-    expect(requested).toEqual([]);
   });
 
   test('native controls preserve focus and history across selection, locale change, and back navigation', async ({ page }) => {
@@ -293,7 +313,7 @@ test.describe('Leaderboard view', () => {
     await page.keyboard.press('Enter');
     await expect(variantSelect).toBeFocused();
     await expect(variantSelect).toHaveValue('atomic');
-    expect(requested).toEqual([]);
+    expect(requested.every((url) => url.endsWith('?limit=5'))).toBe(true);
     await expect(page).toHaveURL(/\/leaderboard\?(?=.*keep=1)(?=.*variant=atomic).*#pool$/);
     expect(new URL(page.url()).searchParams.get('speed')).toBeNull();
 

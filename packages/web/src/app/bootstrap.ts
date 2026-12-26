@@ -595,6 +595,11 @@ export function bootstrap(
   // for the access token asynchronously via httpOnly refresh cookie.
   const googleOutcome = takeGoogleOutcome(doc);
   const restorePromise = auth.restore(googleOutcome === 'in');
+  // A signed-out visitor is told how to join, but only once the saved sign-in has been tried.
+  void restorePromise.then(() => {
+    if (currentAuthSession === null) guest.session(null);
+    if (memberOf(currentAuthSession) === null) void seasons?.session(null);
+  });
   const authGoogleEl = doc.getElementById('auth-google');
   if (authGoogleEl) void loadCapabilities(app.api).then((flags) => { authGoogleEl.hidden = !googleEnabled(flags); });
   if (googleOutcome === 'name') {
@@ -602,17 +607,12 @@ export function bootstrap(
   } else if (googleOutcome) {
     void restorePromise.then((session) => {
       if (googleOutcome === 'in' && session) return;
-      // A guest has the card closed, and it is the card that says what went wrong.
+      // The card may be closed, and it is the card that says what went wrong.
       guest.accountNeeded();
       currentAuthError = { key: googleOutcome === 'taken' ? 'auth.error.googleTaken' : 'auth.error.googleFailed' };
       if (authErrorEl) authErrorEl.textContent = app.i18n.t(currentAuthError.key);
     });
   }
-  // A signed-out visitor is told how to join, but only once the saved sign-in has been tried.
-  void restorePromise.then(() => {
-    if (currentAuthSession === null) guest.session(null);
-    if (memberOf(currentAuthSession) === null) void seasons?.session(null);
-  });
 
   // --- Determine route & game params ---
   const gameId = deps?.gameId ?? (route.name === 'game' ? route.gameId : null);

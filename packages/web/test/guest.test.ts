@@ -72,6 +72,18 @@ test('a sign-in link opens a card that is closed, and any other link is left alo
   assert.equal(page.main.listeners['click']?.length ?? 0, 0);
 });
 
+test('something that needs an account opens a closed card, for a visitor as for a guest', () => {
+  for (const who of [null, guest]) {
+    const page = setup();
+    page.panel.session(who);
+    assert.equal(page.panel.open, false);
+    page.panel.accountNeeded();
+    assert.equal(page.panel.open, true);
+    page.panel.accountNeeded();
+    assert.equal(page.toggles(), 1, 'an open card stays open');
+  }
+});
+
 test('a page without the card offers no way to it', () => {
   const page = setup({ hasCard: false, startsOpen: true });
   page.panel.session(null);
