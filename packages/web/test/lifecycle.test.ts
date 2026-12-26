@@ -38,6 +38,7 @@ function createMockBootstrapped(
     forum: disposables.forum as Bootstrapped['forum'],
     learning: disposables.learning as Bootstrapped['learning'],
     endgames: disposables.endgames as Bootstrapped['endgames'],
+    openings: disposables.openings as Bootstrapped['openings'],
     watch: disposables.watch as Bootstrapped['watch'],
     studies: disposables.studies as Bootstrapped['studies'],
     passkeys: disposables.passkeys as Bootstrapped['passkeys'],

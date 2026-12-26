@@ -7,7 +7,7 @@ import { el } from './dom.js';
 import { ENDGAME_GROUPS, ENDGAMES, type Endgame } from './endgame-catalog.js';
 import { goalText } from './endgame-list.js';
 import { after, clearlyWon, keeps, otherSideMove, placement } from './endgame-play.js';
-import { rememberEndgame } from './endgame-progress.js';
+import { rememberSolved } from './practice-progress.js';
 import { moveAudio } from './move-sounds.js';
 import { lineSteps, type LineStep } from './review-tactics.js';
 import { legalTargets } from './review-walk.js';
@@ -201,7 +201,7 @@ export function mountEndgameTrainer({ doc, root: page, i18n, endgame }: EndgameT
   function finish(): void {
     turn++;
     state = 'done';
-    rememberEndgame(win, endgame.id, clean ? 2 : 1);
+    rememberSolved(win, 'endgames', endgame.id, clean ? 2 : 1);
     draw();
   }
 

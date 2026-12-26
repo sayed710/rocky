@@ -15,6 +15,7 @@ const menus: Record<string, Item[]> = {
     ['♗','دروس تفاعلية','Guided lessons','/','[data-practice=lessons]'],
     ['♜','مات في نقلتين','Mate in two','/','[data-practice=tactics]'],
     ['◷','تحدّي السرعة','Puzzle sprint','/','[data-practice=three]'],
+    ['♘','تدريب الافتتاحيات','Opening trainer','/openings'],
     ['♔','تدريب النهايات','Endgame trainer','/endgames'],
     ['↺','تعلّم من أخطائك','Learn from your mistakes','/mistakes'],
     ['⌕','رقعة التحليل','Analysis board','/analysis'],
