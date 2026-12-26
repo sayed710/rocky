@@ -21,6 +21,7 @@ import type {
   NewSession,
   NewUser,
   RatedGameRow,
+  SeatRatings,
   RatingRow,
   RatingsRepository,
   Role,
@@ -455,6 +456,12 @@ export class InMemoryRatingsRepository implements RatingsRepository {
 
   async ratedGames(userId: string, variant: Variant, speed: Speed, limit: number): Promise<RatedGameRow[]> {
     return (this.rated.get(ratingKey(userId, variant, speed)) ?? []).slice(-limit);
+  }
+
+  /** Test seeding only. */
+  readonly seatRatings = new Map<string, SeatRatings>();
+  async ratingsBefore(gameIds: readonly string[]): Promise<ReadonlyMap<string, SeatRatings>> {
+    return new Map([...this.seatRatings].filter(([id]) => gameIds.includes(id)));
   }
 
   /** Test seeding only: production ratings change solely through the event-log rating applier. */

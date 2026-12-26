@@ -723,6 +723,8 @@ test('GET /v1/users/:handle/games?pgn=true adds the moves of finished games, and
     const full = await list('?pgn=true&limit=30');
     assert.equal(full[GAME_ID], await (await fetch(`${h.baseUrl}/v1/games/${GAME_ID}/export.pgn`)).text());
     assert.deepEqual([full[LOST_ID], full[LIVE_ID]], [null, null]);
+    h.repos.ratings.seatRatings.set(GAME_ID, { white: 1500.4, black: 1612.7 });
+    assert.match((await list('?pgn=true'))[GAME_ID]!, /\[WhiteElo "1500"\]\n\[BlackElo "1613"\]/);
   } finally {
     await h.close();
   }

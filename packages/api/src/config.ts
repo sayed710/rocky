@@ -257,6 +257,10 @@ export interface RateLimitConfig {
   readonly broadcasts: {
     readonly perIp: RateLimitEndpointConfig;
   };
+  /** Public: replays up to thirty finished games for one answer. */
+  readonly gameMoves: {
+    readonly perIp: RateLimitEndpointConfig;
+  };
   /** Public: works a whole rating history out. */
   readonly ratingStats: {
     readonly perIp: RateLimitEndpointConfig;
@@ -477,6 +481,10 @@ export const DEFAULT_RATE_LIMIT: RateLimitConfig = {
   broadcasts: {
     perIp: { maxRequests: 600, windowMs: 60 * 1000 }, // 600 / min
   },
+  // A thousand games, the most a page studies, are 34 requests one after the other.
+  gameMoves: {
+    perIp: { maxRequests: 100, windowMs: 60 * 1000 }, // 100 / min
+  },
   // Up to 10,000 rows are read and summed for one answer. A person opens a pool at a time.
   ratingStats: {
     perIp: { maxRequests: 120, windowMs: 60 * 1000 }, // 120 / min
@@ -526,6 +534,7 @@ const CHECKED_RATE_LIMITS = {
   engineGame: USER_AND_IP,
   playerGames: ['perIp'],
   broadcasts: ['perIp'],
+  gameMoves: ['perIp'],
   ratingStats: ['perIp'],
 } as const;
 

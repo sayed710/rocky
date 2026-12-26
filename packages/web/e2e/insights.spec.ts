@@ -133,6 +133,16 @@ test('games of this site are read at once, and with none another site is offered
   expect(asked[0]).toContain('pgn=true');
 });
 
+test('games of this site go away with the account they belong to', async ({ page }) => {
+  const own = GAMES.map(({ pgn, createdAt }, i) => ({ id: `g${i}`, whiteId: i < 24 ? 'other' : 'fan', variant: 'standard', speed: 'blitz', startedAt: new Date(createdAt).toISOString(), endedAt: null, termination: 'resignation', opponentHandle: 'rival', pgn: pgn.replace(/\[(White|Black)Elo[^\n]*\n/g, '') }));
+  await open(page, { own: own.slice(0, 29) });
+  await expect(page.getByRole('heading', { name: 'fan: 29 games' })).toBeVisible();
+  await expect(page.locator('.in-told li').first()).toContainText('fewer than you usually make');
+  await page.evaluate(() => (document.getElementById('auth-logout') as HTMLElement).click());
+  await expect(page.locator('.in-found')).toBeHidden();
+  await expect(page.getByLabel('Username there')).toBeVisible();
+});
+
 test('a guest gets everything but the engine, and is told why', async ({ page }) => {
   await open(page, { signedIn: false });
   await study(page);
