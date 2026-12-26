@@ -29,7 +29,11 @@ export function mountSolo({ doc, root: page, i18n, mode }: SoloOptions) {
   const rush = mode === 'rush';
   page.classList.toggle('is-rush', rush);
   const sounds = moveAudio(win);
-  const today = localDay();
+  /** The day of the board. A link from a friend may name another one, a day ahead at most: theirs may have begun already. */
+  let day = localDay();
+  const asked = Number(new URLSearchParams(win.location.search).get('day'));
+  const lent = mode === 'today' && Number.isInteger(asked) && asked > 0 && asked <= day + 1 && asked !== day;
+  if (lent) day = asked;
   /** The boards since the start, the first one as it was given. */
   let trail: readonly SoloBoard[] = [];
   let last: Capture | null = null;
@@ -58,7 +62,7 @@ export function mountSolo({ doc, root: page, i18n, mode }: SoloOptions) {
   const board = (): SoloBoard => trail.at(-1)!;
   const cleared = (): boolean => countPieces(board()) === 1;
   const stuck = (): boolean => !cleared() && captures(board()).length === 0;
-  const playing = (): boolean => (!rush || ends !== null) && !cleared();
+  const playing = (): boolean => (!rush || (ends !== null && win.performance.now() < ends)) && !cleared();
   const nameOf = (square: number): string => { const { role } = pieceAt(board(), square)!; return NAMES[role][ar() ? 0 : 1]; };
 
   function put(next: SoloBoard): void {
@@ -87,7 +91,7 @@ export function mountSolo({ doc, root: page, i18n, mode }: SoloOptions) {
   }
   function settle(): void {
     if (mode === 'levels') clearedLevel(win, level, helped);
-    if (mode === 'today') clearedDay(win, today);
+    if (mode === 'today' && !lent) clearedDay(win, day);
     if (!rush) return;
     solved++;
     rushed(win, solved);
@@ -134,7 +138,9 @@ export function mountSolo({ doc, root: page, i18n, mode }: SoloOptions) {
     draw();
   }
   function skip(): void {
-    ends! -= SKIP_MS;
+    tick();
+    if (ends === null) return;
+    ends -= SKIP_MS;
     seed++;
     put(rushBoard(seed, solved));
     draw();
@@ -142,7 +148,7 @@ export function mountSolo({ doc, root: page, i18n, mode }: SoloOptions) {
   }
 
   function share(): void {
-    const link = win.location.origin + (mode === 'today' ? '/solo/today' : `/solo?level=${level}`);
+    const link = win.location.origin + (mode === 'today' ? `/solo/today?day=${day}` : `/solo?level=${level}`);
     void Promise.resolve(win.navigator.clipboard?.writeText(link) ?? Promise.reject(new Error('no clipboard'))).then(
       () => { copied = t('The link is copied. Your friend gets the same board.', 'نُسخ الرابط. ستظهر لصديقك اللوحة نفسها.'); },
       () => { copied = link; },
@@ -215,7 +221,7 @@ export function mountSolo({ doc, root: page, i18n, mode }: SoloOptions) {
       if (copied) return [title.textContent ?? '', copied];
       if (rush && finished) return [t(`${solved} cleared`, `أنهيت ${solved}`), solved > toBeat ? t('A new best!', 'رقم جديد لك!') : t(`Your best is ${toBeat}.`, `أفضل نتيجة لك ${toBeat}.`)];
       if (rush && ends === null) return [t('Ready?', 'جاهز؟'), t('Clear as many boards as you can in three minutes. They grow as you go.', 'أنهِ أكبر عدد من اللوحات في ثلاث دقائق. وتكبر كلما تقدمت.')];
-      if (cleared()) return [t('Cleared!', 'أنهيتها!'), rush ? t('The next one is coming.', 'التالية في الطريق.') : mode === 'today' ? t('A new board comes tomorrow.', 'لوحة جديدة غدًا.')
+      if (cleared()) return [t('Cleared!', 'أنهيتها!'), rush ? t('The next one is coming.', 'التالية في الطريق.') : lent ? t('That was the board your friend sent.', 'هذه هي اللوحة التي أرسلها صديقك.') : mode === 'today' ? t('A new board comes tomorrow.', 'لوحة جديدة غدًا.')
         : helped ? t('With a hint this time. Try it later without one.', 'بمساعدة هذه المرة. جرّبها لاحقًا وحدك.') : t('All by yourself.', 'وحدك دون أي مساعدة.')];
       const pieces = countPieces(board());
       if (hopeless) return [t('This cannot be cleared any more', 'لم يعد لها حل من هنا'), t('One of the last moves closed the way.', 'إحدى النقلات الأخيرة أغلقت الطريق.')];
@@ -253,7 +259,7 @@ export function mountSolo({ doc, root: page, i18n, mode }: SoloOptions) {
       const known = readSolo(win), done = cleared(), moved = trail.length > 1;
       drawClock();
       const pieces = String(countPieces(board()));
-      const values = rush ? [null, String(solved), String(known.rush)] : mode === 'levels' ? [String(level), pieces, String(known.done.size)] : [String(daysRunning(known, today)), pieces, String(known.days.size)];
+      const values = rush ? [null, String(solved), String(known.rush)] : mode === 'levels' ? [String(level), pieces, String(known.done.size)] : [String(daysRunning(known, localDay())), pieces, String(known.days.size)];
       values.forEach((value, i) => { if (value !== null) figures[i]![1].textContent = value; });
       const [head, words] = told();
       title.textContent = head;
@@ -288,8 +294,16 @@ export function mountSolo({ doc, root: page, i18n, mode }: SoloOptions) {
     const asked = Number(new URLSearchParams(win.location.search).get('level'));
     level = Number.isInteger(asked) && asked >= 1 && asked <= MOST_LEVELS ? asked : openLevel(readSolo(win));
     put(levelBoard(level));
-  } else put(mode === 'today' ? dayBoard(today) : rushBoard(0, 6));
+  } else put(mode === 'today' ? dayBoard(day) : rushBoard(0, 6));
   build();
+  /** A page left open over midnight gets the new board, unless this one has been begun. */
+  const wake = (): void => {
+    if (doc.hidden || mode !== 'today' || lent || day === localDay() || (trail.length > 1 && !cleared())) return;
+    day = localDay();
+    put(dayBoard(day));
+    draw();
+  };
+  doc.addEventListener('visibilitychange', wake);
   const offLocale = i18n.onLocaleChange(() => { tearDown(); copied = ''; build(); });
 
   return {
@@ -297,6 +311,7 @@ export function mountSolo({ doc, root: page, i18n, mode }: SoloOptions) {
       win.clearTimeout(timer);
       win.clearInterval(clock);
       ends = null;
+      doc.removeEventListener('visibilitychange', wake);
       offLocale();
       sounds.close();
       tearDown();

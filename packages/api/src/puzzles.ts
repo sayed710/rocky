@@ -21,7 +21,7 @@ export type PuzzleDifficulty = keyof typeof PUZZLE_DIFFICULTIES;
 const REACH = [75, 150, 300, 600, 4000] as const;
 const RECENT = 30;
 /** The latest answers that the picture of a player is made from. */
-const STUDIED = 5000;
+const STUDIED = 20_000;
 const MISSED = 100;
 const DAY_MS = 86_400_000;
 const TURNS = 5;

@@ -80,6 +80,7 @@ test('a run goes on by itself, survives a reload, allows one skip, and ends at t
   await move(page, wrongMove(RUN[3]!));
   await expect(said(page)).toContainText('You solved 2 in a row');
   await expect(said(page)).toContainText('was not the move');
+  await expect(said(page)).toContainText('A new best!');
   await expect(said(page)).toContainText('You beat your friend’s 1.');
   await expect(page.locator('.puzzle-ladder li')).toHaveCount(4);
   await expect(page.locator('.puzzle-ladder .is-skipped')).toHaveCount(1);

@@ -19,6 +19,7 @@ test('a run climbs from easy to hard, never repeats, and is the same for the sam
   assert.equal(run.length, RUN_LENGTH);
   assert.equal(new Set(run.map(([id]) => id)).size, RUN_LENGTH);
   run.forEach(([, , , rating], place) => assert.ok(Math.abs(rating - levelOf(place)) <= 200, `${place}: ${rating} for ${levelOf(place)}`));
+  for (const seed of ['k3f9a', '1', 'zzz', 'abc12']) runOf(ROWS, seed).reduce((before, puzzle) => { assert.ok(puzzle[3] >= before[3], 'never easier than the one before'); return puzzle; });
   assert.ok(run[0]![3] < 500 && run[20]![3] > 1000 && run[RUN_LENGTH - 1]![3] > 2600);
   assert.deepEqual(runOf(ROWS, 'k3f9a'), run);
   assert.notDeepEqual(runOf(ROWS, 'k3f9b').slice(0, 5), run.slice(0, 5));
@@ -35,10 +36,10 @@ test('a run is sent as a link, and a broken link is no run', () => {
 
 test('an open run and the best one are remembered, and nonsense in their place is ignored', () => {
   const win = fakeWindow(), run = { seed: 'abc', solved: 4, skippedAt: 2, beat: null };
-  saveStreaks(win, { best: 9, run });
-  assert.deepEqual(readStreaks(win), { best: 9, run });
+  saveStreaks(win, { best: 9, before: 7, run });
+  assert.deepEqual(readStreaks(win), { best: 9, before: 7, run });
   assert.equal(placeOf(run), 5);
-  for (const text of ['no', '{"best":-1,"run":{"seed":"A B"}}', '{"run":null}', 'null']) assert.deepEqual(readStreaks(fakeWindow({ 'morphy.streak': text })), { best: 0, run: null });
+  for (const text of ['no', '{"best":-1,"run":{"seed":"A B"}}', '{"run":null}', 'null']) assert.deepEqual(readStreaks(fakeWindow({ 'morphy.streak': text })), { best: 0, before: 0, run: null });
 });
 
 test('puzzles are remembered for each player, the latest try counts, and old records are still read', () => {
