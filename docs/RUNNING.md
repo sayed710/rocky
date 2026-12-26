@@ -88,7 +88,7 @@ the host by the primary Compose file.
 
 **Play vs Computer** needs two things, and without either the lobby still offers the mode while the
 opponent never moves: `ENGINE_BOT=1`, and an engine binary at `STOCKFISH_PATH`. The gateway image
-ships a pinned Stockfish 16 at `/usr/local/bin/stockfish`, and both Compose and the Helm chart
+ships a pinned Stockfish 19 at `/usr/local/bin/stockfish`, and both Compose and the Helm chart
 (`gateway.engineBot.enabled`, default `true`) set `ENGINE_BOT`, so either gives you a working
 opponent. With `ENGINE_BOT` unset nothing is logged; with it set but `STOCKFISH_PATH` unset the
 gateway logs `ENGINE_BOT requires an engine binary (set STOCKFISH_PATH)` at startup; with a path to
@@ -99,8 +99,8 @@ docker compose logs gateway | grep "EngineBotMover is enabled"
 ```
 
 **On an arm64 workstation** (Apple Silicon, ARM Linux) the `api` and `gateway` services build as
-`linux/amd64` under emulation, which Compose is configured for. Stockfish release `sf_16` publishes
-no arm64 build, so the alternative would be no engine at all. Expect the first build and the engine
+`linux/amd64` under emulation, which Compose is configured for: the images pin
+the amd64 build of Stockfish 19. Expect the first build and the engine
 itself to be slower than native; everything works, and nothing about the published production images
 changes — they have always been amd64. Docker Desktop users on Apple Silicon should enable Rosetta
 (*Settings → General → Use Rosetta for x86/amd64 emulation*), which makes the difference small.

@@ -22,7 +22,7 @@ const workflow = (digest = DIGEST, release = 'sf_16') =>
     '        env:',
     `          STOCKFISH_SHA256: ${digest}`,
     '        run: |',
-    `          curl -sSL --fail -o /tmp/stockfish.tar https://github.com/official-stockfish/Stockfish/releases/download/${release}/stockfish-ubuntu-x86-64.tar`,
+    `          curl -sSL --fail -o /tmp/stockfish.tar.gz https://github.com/official-stockfish/Stockfish/releases/download/${release}/stockfish-linux-x86-64-universal.tar.gz`,
     '      - name: Install Fairy-Stockfish',
     '        env:',
     `          FAIRY_SHA256: ${FAIRY}`,
@@ -34,17 +34,17 @@ const dockerfile = (digest = DIGEST, release = 'sf_16') =>
   [
     'FROM node:22-slim AS stockfish',
     'RUN set -eux; \\',
-    `    curl -sSL --fail -o /tmp/stockfish.tar https://github.com/official-stockfish/Stockfish/releases/download/${release}/stockfish-ubuntu-x86-64.tar; \\`,
-    `    echo "${digest}  /tmp/stockfish.tar" | sha256sum --check --strict -`,
+    `    curl -sSL --fail -o /tmp/stockfish.tar.gz https://github.com/official-stockfish/Stockfish/releases/download/${release}/stockfish-linux-x86-64-universal.tar.gz; \\`,
+    `    echo "${digest}  /tmp/stockfish.tar.gz" | sha256sum --check --strict -`,
   ].join('\n');
 
 const adr = (digest = DIGEST, release = 'sf_16') =>
   [
     '| release | asset | SHA-256 |',
     '| --- | --- | --- |',
-    `| \`${release}\` | \`stockfish-ubuntu-x86-64.tar\` | \`${digest}\` |`,
+    `| \`${release}\` | \`stockfish-linux-x86-64-universal.tar.gz\` | \`${digest}\` |`,
     '',
-    'The executable it contains, `stockfish/stockfish-ubuntu-x86-64`, is',
+    'The executable it contains, `stockfish/stockfish-linux-x86-64-universal`, is',
     `\`${BINARY}\`; recorded for identification but not separately checked.`,
   ].join('\n');
 
@@ -94,10 +94,10 @@ test('a release bumped while the digest goes stale is caught', () => {
 });
 
 test('a differently-built asset of the same release is caught', () => {
-  // `-avx2` and `-modern` are the same size as the baseline build, so only the name and the digest
-  // separate them. Both are compared.
-  const avx2 = dockerfile().replace(/stockfish-ubuntu-x86-64\.tar/g, 'stockfish-ubuntu-x86-64-avx2.tar');
-  const differences = comparePins(pin('ci', workflow()), pin('api', avx2));
+  // One release carries a build per processor family under similar names. The name and the digest
+  // are both compared.
+  const arm64 = dockerfile().replace(/stockfish-linux-x86-64-universal\.tar\.gz/g, 'stockfish-linux-arm64-universal.tar.gz');
+  const differences = comparePins(pin('ci', workflow()), pin('api', arm64));
   assert.ok(differences.some((d) => /asset/.test(d)), `expected an asset difference, got ${differences}`);
 });
 
@@ -114,7 +114,7 @@ test("the ADR's binary digest is not mistaken for the archive's", () => {
 test('a location with no pin at all fails loudly rather than being skipped', () => {
   assert.throws(() => pin('empty', 'nothing to see here'), /names no Stockfish release/);
   assert.throws(
-    () => pin('nodigest', 'downloads sf_16 stockfish-ubuntu-x86-64.tar somehow'),
+    () => pin('nodigest', 'downloads sf_16 stockfish-linux-x86-64-universal.tar.gz somehow'),
     /names no Stockfish archive SHA-256/,
   );
 });
@@ -122,7 +122,7 @@ test('a location with no pin at all fails loudly rather than being skipped', () 
 test('two conflicting digests inside one file fail rather than the first one winning', () => {
   // A half-finished edit inside a single file is a disagreement too, and reporting only the first
   // match would hide it.
-  const half = `${dockerfile()}\n    echo "${OTHER}  /tmp/stockfish.tar"`;
+  const half = `${dockerfile()}\n    echo "${OTHER}  /tmp/stockfish.tar.gz"`;
   assert.throws(() => pin('half-edited', half), /conflicting digests/);
 });
 
@@ -139,7 +139,7 @@ test('a future upgrade is not blocked by the ADR keeping its history', () => {
     '',
     '| release | asset | SHA-256 |',
     '| --- | --- | --- |',
-    `| \`sf_17\` | \`stockfish-ubuntu-x86-64.tar\` | \`${OTHER}\` |`,
+    `| \`sf_17\` | \`stockfish-linux-x86-64-universal.tar.gz\` | \`${OTHER}\` |`,
     '',
     'Superseding the `sf_16` pin described above; `sf_16` remains named for the record.',
   ].join('\n');
@@ -158,8 +158,8 @@ test('a superseded pin row left above the current one is rejected, not silently 
   const bothRows = [
     '| release | asset | SHA-256 |',
     '| --- | --- | --- |',
-    `| \`sf_16\` | \`stockfish-ubuntu-x86-64.tar\` | \`${DIGEST}\` |`,
-    `| \`sf_17\` | \`stockfish-ubuntu-x86-64.tar\` | \`${OTHER}\` |`,
+    `| \`sf_16\` | \`stockfish-linux-x86-64-universal.tar.gz\` | \`${DIGEST}\` |`,
+    `| \`sf_17\` | \`stockfish-linux-x86-64-universal.tar.gz\` | \`${OTHER}\` |`,
   ].join('\n');
 
   const scope = PIN_LOCATIONS.find((l) => l.label === 'ADR-0121').scope;
@@ -174,11 +174,11 @@ test('a pin row repeated verbatim is not a disagreement', () => {
   // that states the same pin twice has not drifted, and failing it would be a guard crying wolf
   // over a documentation edit.
   const repeated = [
-    `| \`sf_16\` | \`stockfish-ubuntu-x86-64.tar\` | \`${DIGEST}\` |`,
+    `| \`sf_16\` | \`stockfish-linux-x86-64-universal.tar.gz\` | \`${DIGEST}\` |`,
     '',
     'Restated in the amendment below:',
     '',
-    `| \`sf_16\` | \`stockfish-ubuntu-x86-64.tar\` | \`${DIGEST}\` |`,
+    `| \`sf_16\` | \`stockfish-linux-x86-64-universal.tar.gz\` | \`${DIGEST}\` |`,
   ].join('\n');
 
   const scope = PIN_LOCATIONS.find((l) => l.label === 'ADR-0121').scope;

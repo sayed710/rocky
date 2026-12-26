@@ -21,8 +21,53 @@ const MAX_FEN_LENGTH = 200;
 // variant extension characters `[` `]` `~` (Crazyhouse) and `+` (Three-Check / promoted).
 const ALLOWED = /^[pnbrqkPNBRQK1-8/wbKQkqA-Ha-h0-9\-~+[\] ]+$/;
 
+/** The rule sets Stockfish itself plays; every other variant goes to Fairy-Stockfish. */
+const STOCKFISH_VARIANTS: ReadonlySet<string> = new Set(['standard', 'chess', 'chess960']);
+/** Stockfish's own limits (`Position::set`, release `sf_19`). */
+const MAX_HALFMOVE_CLOCK = 32_767;
+const MAX_FULLMOVE_NUMBER = 100_000;
+
+/**
+ * Whether Stockfish 19 plays this position.
+ *
+ * Older releases searched an impossible position anyway. This one prints `CRITICAL ERROR` and ends
+ * its process, and the pool counts a lost process as an engine failure: a handful of requests for
+ * one bad position would open the breaker and stop analysis for everybody. So the position is turned
+ * away here, where every caller of the engine passes. See ADR-0193.
+ *
+ * Whether the side that just moved is in check needs move rules, and stays with the authoritative
+ * validator.
+ */
+function stockfishPlays(fields: readonly string[]): boolean {
+  const [board = '', side, castling = '-', enPassant = '-', halfmove = '0', fullmove = '1'] = fields;
+  const ranks = board.split('/');
+  return ranks.length === 8
+    && ranks.every((rank) => /^[pnbrqkPNBRQK1-8]+$/.test(rank) && squaresIn(rank) === 8)
+    && !/p/i.test(`${ranks[0]}${ranks[7]}`)
+    && ['PNBRQK', 'pnbrqk'].every((letters) => isPossibleArmy(board, letters))
+    && /^(?:-|[KQA-Hkqa-h]{1,4})$/.test(castling)
+    && (enPassant === '-' || (side === 'w' ? /^[a-h]6$/ : /^[a-h]3$/).test(enPassant))
+    && isCounter(halfmove, MAX_HALFMOVE_CLOCK)
+    && isCounter(fullmove, MAX_FULLMOVE_NUMBER);
+}
+
+/** One king, and no more extra pieces than there are missing pawns to have become them. */
+function isPossibleArmy(board: string, letters: string): boolean {
+  const [pawns, knights, bishops, rooks, queens, kings] = [...letters].map((piece) => board.split(piece).length - 1);
+  const promoted = Math.max(knights - 2, 0) + Math.max(bishops - 2, 0) + Math.max(rooks - 2, 0) + Math.max(queens - 1, 0);
+  return kings === 1 && pawns + promoted <= 8;
+}
+
+function squaresIn(rank: string): number {
+  return [...rank].reduce((squares, ch) => squares + (Number(ch) || 1), 0);
+}
+
+function isCounter(text: string, max: number): boolean {
+  return /^\d+$/.test(text) && Number(text) <= max;
+}
+
 export class StructuralFenValidator implements FenValidator {
-  validate(fen: string, _variant: string): void {
+  validate(fen: string, variant: string): void {
     if (typeof fen !== 'string' || fen.length === 0) {
       throw new InvalidFenError('FEN must be a non-empty string.');
     }
@@ -50,6 +95,9 @@ export class StructuralFenValidator implements FenValidator {
 
     // Remaining fields (castling, en passant, clocks, variant counters) are optional and
     // already constrained by the allowlist; the authoritative validator refines them.
+    if (STOCKFISH_VARIANTS.has(variant) && !stockfishPlays(fields)) {
+      throw new InvalidFenError('Invalid FEN position.');
+    }
   }
 
   private validatePlacement(placement: string): void {

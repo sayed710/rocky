@@ -57,7 +57,7 @@ export const PIN_LOCATIONS = [
 /** The release tag, as it appears in a download URL or as a bare `sf_NN` in prose. */
 const RELEASE = /\bsf_(\d+(?:\.\d+)?)\b/g;
 /** The asset filename, wherever it is named. */
-const ASSET = /\bstockfish-ubuntu-x86-64(?:-[a-z0-9]+)?\.tar\b/g;
+const ASSET = /\bstockfish-(?:linux|ubuntu)-[a-z0-9-]+\.tar(?:\.gz)?\b/g;
 /** A SHA-256, anywhere. */
 const DIGEST = /\b[0-9a-f]{64}\b/g;
 

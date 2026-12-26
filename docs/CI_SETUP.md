@@ -36,7 +36,7 @@ ADR-0121 is additionally guarded in seconds by
 - **production image build (`docker-images`)** — builds the three published
   container images (`Dockerfile.api`, `Dockerfile.gateway`, `Dockerfile.web`)
   when image recipes or dependencies change. Inspects the runtime containers as
-  `USER node` to assert that pinned Stockfish 16 executes, dynamic libraries
+  `USER node` to assert that pinned Stockfish 19 executes, dynamic libraries
   resolve (`ldd`), and licenses are present. For the web image, verifies that
   `envsubst` renders a valid nginx upstream configuration without stripping
   built-in nginx variables.
@@ -45,7 +45,7 @@ ADR-0121 is additionally guarded in seconds by
   tests (concurrency and security controls) against a real PostgreSQL 16
   service container with `pgvector`.
 - **analysis smoke (`analysis-smoke`)** — validates real engine boundaries and
-  durable analysis caching by testing against pinned, checksummed Stockfish 16
+  durable analysis caching by testing against pinned, checksummed Stockfish 19
   and Fairy-Stockfish 14 binaries alongside a real PostgreSQL service container.
 - **gateway service (`gateway-service`)** — compiles, typechecks, and tests the
   deployable `services/gateway` (isolated from the root workspace) with

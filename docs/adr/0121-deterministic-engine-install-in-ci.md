@@ -11,6 +11,8 @@ for Fairy-Stockfish to the other real engine the same job runs. ADR-0120 keeps i
 that pin exists for a Three-Check behavioural reason; this one exists for a CI reliability and
 supply-chain reason, and the two should not be read as the same decision.
 
+The pinned release moved to `sf_19` in [ADR-0193](0193-stockfish-19.md).
+
 ## Context
 
 `analysis smoke (real Stockfish + Fairy-Stockfish)` is the only job that runs a real engine binary.
@@ -51,7 +53,12 @@ Install Stockfish the way Fairy-Stockfish is already installed.
 
 | release | asset | SHA-256 |
 | --- | --- | --- |
-| `sf_16` | `stockfish-ubuntu-x86-64.tar` | `efca1c60ec11fd9628425f3ee40644ad1618535ddf881c16385a86f7fc9e0983` |
+| `sf_19` | `stockfish-linux-x86-64-universal.tar.gz` | `9defc0d4e55d49c65a6d042f3e571a39fcea499ade6dbe741b53b8c65e03611f` |
+
+The table states the current pin, and the parity guard reads it. As accepted, this decision pinned
+`sf_16`, asset `stockfish-ubuntu-x86-64.tar`, SHA-256
+`efca1c60ec11fd9628425f3ee40644ad1618535ddf881c16385a86f7fc9e0983`. The rest of this record describes
+that artefact.
 
 The digest is of the **downloaded archive**, which is the object crossing the trust boundary. The
 executable it contains, `stockfish/stockfish-ubuntu-x86-64`, is

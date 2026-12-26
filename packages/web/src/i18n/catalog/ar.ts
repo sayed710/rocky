@@ -411,7 +411,7 @@ export const arMessages = {
   "game.analysis.unauthenticated": "سجّل الدخول لتحليل الوضعيات.",
   "game.analysis.activeGame": "التحليل غير متاح أثناء خوض مباراة مباشرة ضد لاعب بشري.",
   "game.analysis.unsupportedVariant": "لا يتوفر محرّك لهذا النوع من الشطرنج على هذا الخادم.",
-  "game.analysis.rejected": "تعذّر تحليل هذه الوضعية.",
+  "game.analysis.rejected": "لا يستطيع المحرّك تحليل هذه الوضعية. راجع عدد القطع والبيادق لدى كل طرف.",
   "game.analysis.failed": "فشل التحليل. حاول مجددًا.",
   "game.analysis.reachedDepth": "بلغ العمق {depth} · {time}",
   "game.analysis.limits": "الحدود: العمق {depth} · {movetime} · {lines}",
