@@ -21,6 +21,7 @@ export * from './in-memory-study-partner';
 export * from './player-reports';
 export * from './mistakes';
 export * from './puzzle-ratings';
+export * from './notifications';
 export * from './in-memory-player-reports';
 export * from './search-backfill';
 

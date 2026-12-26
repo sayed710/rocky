@@ -3,6 +3,8 @@ import { MAX_OUTSIDE_PLIES, outsideGameForReview } from './game-review/outside-g
 import type { GameReviewOutcome } from './game-review/service.js';
 import { mistakeCards, nextBox } from './mistakes.js';
 import { PUZZLE_DIFFICULTIES, PuzzleTrainer, type PuzzleDifficulty } from './puzzles.js';
+import { pushText } from './notifications/text.js';
+import { isPushEndpoint, isPushKey, vapidKeys } from './notifications/web-push.js';
 /**
  * @packageDocumentation
  * The route table. Each route couples its OpenAPI contract, its auth policy, and
@@ -23,6 +25,8 @@ import {
   PLAYER_REPORT_STATUSES,
   PlayerLockUnavailableError,
   ConcurrencyError,
+  SEEK_TTL_MS,
+  type NewNotification,
   type RatingRow,
   type TournamentsRepository,
 } from '@chess-platform/persistence';
@@ -254,6 +258,8 @@ const PUBLIC: AuthPolicy = { required: false };
 const AUTHED: AuthPolicy = { required: true };
 /** Cards handed out together; the page asks again when they run out. */
 const MISTAKES_AT_ONCE = 20;
+/** As many as the bell shows. */
+const NOTIFICATIONS_SHOWN = 30;
 /** Signed in, or playing as a guest. */
 const PLAYER: AuthPolicy = { required: true, guests: true };
 const ADMIN: AuthPolicy = { required: true, anyRole: ['admin'] };
@@ -2020,6 +2026,11 @@ export function buildRouter(deps: RouteDeps): Router {
         minRating: minRating ?? null,
         maxRating: maxRating ?? null,
       });
+      if (target) {
+        await notify(ctx, {
+          userId: target.id, kind: 'challenge', subject: seek.id, actorId: identity.userId, expiresAt: new Date(clock.now() + SEEK_TTL_MS),
+        });
+      }
       return json(201, seekView({ ...seek, creatorHandle: seek.creatorHandle ?? identity.handle }, creatorRating));
     },
   );
@@ -2045,6 +2056,7 @@ export function buildRouter(deps: RouteDeps): Router {
       }
       const removed = await repos.seeks.remove(seek.id);
       if (!removed) throw HttpError.notFound('seek not found or already accepted');
+      if (seek.recipientId) await tell(ctx, repos.notifications.remove(seek.recipientId, 'challenge', seek.id));
       return noContent();
     },
   );
@@ -2186,6 +2198,7 @@ export function buildRouter(deps: RouteDeps): Router {
       });
 
       if (!updatedSeek) throw HttpError.notFound('seek not found or already accepted');
+      if (seek.recipientId) await tell(ctx, repos.notifications.remove(seek.recipientId, 'challenge', seek.id));
       const creatorHandle = updatedSeek.creatorHandle ?? seek.creatorHandle ?? (await repos.users.findById(seek.creatorId))?.handle ?? null;
       return json(200, seekView({ ...updatedSeek, creatorHandle }, creatorRating));
     },
@@ -2391,6 +2404,86 @@ export function buildRouter(deps: RouteDeps): Router {
     PLAYER,
     async (ctx) => {
       await repos.mistakes.remove(requireAuth(ctx).userId, parseUuid(ctx.params['id']!, 'id'));
+      return noContent();
+    },
+  );
+
+  // --- Notifications (ADR-0185) --------------------------------------------
+  const pushKey = vapidKeys(config.accessTokenSecret).publicKey;
+
+  /** What happened has happened. Failing to say so must not make it look undone. */
+  const tell = async (ctx: RequestContext, change: Promise<void>): Promise<void> => {
+    try {
+      await change;
+    } catch (error) {
+      ctx.logger.error('a notification was not kept', { err: error instanceof Error ? error.stack ?? error.message : String(error) });
+    }
+  };
+  const notify = (ctx: RequestContext, news: Omit<NewNotification, 'at'>): Promise<void> =>
+    tell(ctx, repos.notifications.put({ ...news, at: new Date(clock.now()) }));
+
+  router.get(
+    '/v1/me/notifications',
+    doc({
+      summary: 'What the caller should know about: daily games, challenges, messages and followers',
+      tags: ['users'],
+      security: 'bearer',
+      params: [{ name: 'lang', in: 'query', required: false, description: 'Language of the texts.', schema: { type: 'string', enum: ['en', 'ar'] } }],
+      responses: { 200: ['NotificationList', 'The latest ones, newest first'], 401: ['Error', 'Authentication required'] },
+    }),
+    PLAYER,
+    async (ctx) => {
+      const entries = await repos.notifications.list(requireAuth(ctx).userId, new Date(clock.now()), NOTIFICATIONS_SHOWN);
+      const actors = await repos.users.findByIds([...new Set(entries.flatMap((entry) => entry.actorId ?? []))]);
+      const handles = new Map(actors.map((user) => [user.id, user.handle]));
+      return json(200, {
+        items: entries.map((entry) => {
+          const { title, body, url } = pushText(entry, handles.get(entry.actorId ?? '') ?? null, ctx.query.get('lang') ?? 'en');
+          return { id: entry.id, kind: entry.kind, subject: entry.subject, title, body, url, at: entry.createdAt.toISOString(), read: entry.readAt !== null };
+        }),
+        pushKey,
+      }, { 'Cache-Control': 'private, no-store' });
+    },
+  );
+
+  router.post(
+    '/v1/me/notifications/read',
+    doc({
+      summary: 'Mark notifications read: all of them, or those about one subject',
+      tags: ['users'],
+      security: 'bearer',
+      requestSchema: 'NotificationsRead',
+      responses: { 204: [undefined, 'Marked'], 401: ['Error', 'Authentication required'] },
+    }),
+    PLAYER,
+    async (ctx) => {
+      const { subject } = strictObject(ctx.body, ['subject']);
+      await repos.notifications.markRead(requireAuth(ctx).userId, new Date(clock.now()),
+        subject === undefined ? undefined : parseUuid(String(subject), 'subject'));
+      return noContent();
+    },
+  );
+
+  router.post(
+    '/v1/me/push',
+    doc({
+      summary: 'Send the notifications of the caller to this browser as well',
+      description: 'A browser that unsubscribes needs no call here: its push service says so at the next notification.',
+      tags: ['users'],
+      security: 'bearer',
+      requestSchema: 'PushSubscription',
+      responses: { 204: [undefined, 'Kept'], 401: ['Error', 'Authentication required'], 422: ['Error', 'Not a subscription of a known push service'] },
+    }),
+    PLAYER,
+    async (ctx) => {
+      const body = strictObject(ctx.body, ['endpoint', 'p256dh', 'auth', 'locale']);
+      const endpoint = reqString(body, 'endpoint');
+      const p256dh = reqString(body, 'p256dh');
+      const secret = reqString(body, 'auth');
+      const locale = oneOf(reqString(body, 'locale'), ['en', 'ar'], 'locale');
+      if (!isPushEndpoint(endpoint)) throw HttpError.validation('unknown push service', { endpoint: 'must belong to a browser push service' });
+      if (!isPushKey(p256dh, secret)) throw HttpError.validation('invalid push keys', { p256dh: 'must be the keys of a push subscription' });
+      await repos.notifications.subscribe({ endpoint, userId: requireAuth(ctx).userId, p256dh, auth: secret, locale }, new Date(clock.now()));
       return noContent();
     },
   );
@@ -3747,6 +3840,7 @@ export function buildRouter(deps: RouteDeps): Router {
           { key: `social-initiate:ip:${ctx.ip ?? 'unknown'}`, limit: config.rateLimit.socialInitiation.perIp },
         ]);
         const edge = await repo.follow(actorId, targetId, new Date(clock.now()));
+        await notify(ctx, { userId: targetId, kind: 'follow', subject: actorId, actorId });
         return json(200, followEdgeView(edge));
       } catch (err) {
         mapSocialError(err);
@@ -4258,6 +4352,8 @@ export function buildRouter(deps: RouteDeps): Router {
       const msgId = ids.next();
       try {
         const msg = await repo.sendMessage(msgId, convId, actorId, messageText, new Date(clock.now()));
+        await tell(ctx, repo.getConversation(convId, actorId).then(({ participantA, participantB }) =>
+          notify(ctx, { userId: participantA === actorId ? participantB : participantA, kind: 'message', subject: convId, actorId })));
         return json(201, messageView(msg));
       } catch (err) {
         mapMessagingError(err);
@@ -4352,6 +4448,7 @@ export function buildRouter(deps: RouteDeps): Router {
       const convId = parseUuid(ctx.params['id']!, 'id');
       try {
         const readState = await repo.markAsRead(convId, actorId, new Date(clock.now()));
+        await tell(ctx, repos.notifications.markRead(actorId, new Date(clock.now()), convId));
         return json(200, conversationReadStateView(readState));
       } catch (err) {
         mapMessagingError(err);

@@ -12,6 +12,8 @@ import {postgresRaces} from './pg-races';
 import { filePuzzleLibrary } from './puzzles';
 import { ArenaService } from './tournament/arena.service';
 import { ArenaDeadlineWorker } from './tournament/arena-deadline-worker';
+import { vapidKeys } from './notifications/web-push';
+import { PushWorker } from './notifications/worker';
 import { uuidv7 } from '@chess-platform/persistence';
 import type { EventStore, TournamentsRepository } from '@chess-platform/persistence';
 import { CorePositionReader } from './studies/position-reader';
@@ -42,6 +44,7 @@ import {
   PgStudyPartnerRepository,
   PgMistakesRepository,
   PgPuzzleRatingsRepository,
+  PgNotificationsRepository,
   PgPlayerReportsRepository,
   missingMigrations,
 } from '@chess-platform/persistence/pg';
@@ -221,6 +224,7 @@ export function createPgRepositories(
     playerReports: new PgPlayerReportsRepository(pool),
     mistakes: new PgMistakesRepository(pool),
     puzzleRatings: new PgPuzzleRatingsRepository(pool),
+    notifications: new PgNotificationsRepository(pool),
     puzzleLibrary: filePuzzleLibrary(),
   };
 }
@@ -638,8 +642,15 @@ export function createPgApiServer(options: PgBootstrapOptions = {}): {
   const arenas = new ArenaService(deps.tournamentRepo, deps.gameLauncher, undefined, deps.logger);
   const deadlines = new ArenaDeadlineWorker(deps.tournamentRepo, arenas, { logger: deps.logger, metrics: deps.metrics });
   deadlines.start();
+  const origin = process.env['PUBLIC_WEB_ORIGIN'];
+  const push = new PushWorker({
+    notifications: deps.repos.notifications, users: deps.repos.users, clock: deps.clock,
+    logger: deps.logger ?? new JsonLogger({ service: 'api' }), keys: vapidKeys(deps.config.accessTokenSecret),
+    subject: origin?.startsWith('https://') ? origin : 'mailto:push@localhost',
+  });
+  push.start();
   return { server, pool, shutdownAnalysis: async () => {
-    try { await deadlines.stop(); }
+    try { await Promise.all([deadlines.stop(), push.stop()]); }
     finally { await shutdownAnalysis(); }
   } };
 }

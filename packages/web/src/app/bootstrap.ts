@@ -4,6 +4,7 @@ import { mountCreateButton } from './page-actions.js';
 import { mountPlayerTools } from './player-tools.js';
 import { boardStudio } from './board-studio.js';
 import { mountTraining } from './training.js';
+import { mountNotifications } from './notifications.js';
 /**
  * DOM entry for the composition root: build the application graph, mount the
  * active route view, and return the wired handles. It is invoked from
@@ -311,6 +312,7 @@ export function bootstrap(
   const authLogoutEl = doc.getElementById('auth-logout');
   const tools = mountPlayerTools(doc, app.api, () => app.i18n.locale);
   const training = mountTraining(doc, app.api, app.i18n);
+  const bell = mountNotifications({ doc, client: app.api, i18n: app.i18n });
   const seasons=route.name==='tournament'||route.name==='tournaments'
     ?mountSeasons(doc,app.api,app.i18n,route.name==='tournament'?route.id:null):null;
   const create = route.name === 'teams' || route.name === 'studies' ? mountCreateButton(doc, app.api, app.i18n, route.name) : null;
@@ -415,6 +417,7 @@ export function bootstrap(
       unsubAuthLocale();
       tools.dispose();
       training.dispose();
+      bell.dispose();
       guest.dispose();
       app.api.onAccountNeeded = null;
       seasons?.dispose();
@@ -481,6 +484,7 @@ export function bootstrap(
         create?.session(member?.userId ?? null);
         tools.session(member?.userId);
         training.session(member);
+        bell.session(session?.userId ?? null);
         if (session !== null) {
           currentAuthError = null;
           if (authErrorEl) authErrorEl.textContent = '';

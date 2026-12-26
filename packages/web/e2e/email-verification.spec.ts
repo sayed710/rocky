@@ -239,6 +239,8 @@ test.describe('Email verification web UI', () => {
     let registerBody: unknown = null;
     let logoutCalls = 0;
 
+    // The bell asks as soon as somebody signs in, and a real server would turn these made-up tokens away.
+    await page.route('**/v1/me/notifications*', (route) => route.fulfill({ json: { items: [], pushKey: '' } }));
     // Routed explicitly. Without it the sign-out clicks below reach a backend that is not running,
     // and the test passes only because `AuthController.logout` clears local state in a `finally`
     // whatever the server said — i.e. it would prove the failure path, not the intended sequence,

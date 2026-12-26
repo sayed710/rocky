@@ -115,3 +115,23 @@ self.addEventListener('fetch', (event) => {
     );
   }
 });
+
+// Notifications (ADR-0185). The server writes the words, in the language the page had when it subscribed.
+self.addEventListener('push', (event) => {
+  const news = event.data?.json();
+  if (!news) return;
+  event.waitUntil(self.registration.showNotification(news.title, {
+    body: news.body, tag: news.tag, renotify: true, lang: news.lang, dir: news.dir, icon: '/icon-192.png', badge: '/icon-192.png', data: { url: news.url },
+  }));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = new URL(event.notification.data?.url ?? '/', self.location.origin);
+  if (url.origin !== self.location.origin) return;
+  // A page that shows it comes forward. Any other keeps what is on it, which may be a game in progress.
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((pages) => {
+    const open = pages.find((page) => new URL(page.url).pathname === url.pathname);
+    return open ? open.focus() : self.clients.openWindow(url.href);
+  }));
+});
