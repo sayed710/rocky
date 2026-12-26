@@ -20,7 +20,7 @@ function required(env: Environment, name: string): string {
   return value;
 }
 
-function publicWebOrigin(raw: string, production: boolean): string {
+export function publicWebOrigin(raw: string, production: boolean): string {
   let url: URL;
   try {
     url = new URL(raw);

@@ -421,6 +421,16 @@ export class AuthApi {
     });
   }
 
+  /** Create the account of someone Google has just sent back, under the name they chose, and adopt the session. */
+  async registerWithGoogle(handle: string, expectedGeneration = this.session.captureGeneration()): Promise<AuthResponse> {
+    return this.cookieCoordinator.run(async (cookieOrder) => {
+      this.session.assertGeneration(expectedGeneration);
+      const auth = await this.execute<AuthResponse>({ method: 'POST', path: '/v1/auth/google/register', body: { handle }, credentials: 'include' });
+      await this.adoptOrRevokeStale(auth, expectedGeneration, cookieOrder);
+      return auth;
+    });
+  }
+
   /**
    * Authenticate with handle and password and adopt the returned session locally.
    *

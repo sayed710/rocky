@@ -390,6 +390,7 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
           'puzzleGeneration',
           'openingExplorer',
           'endgameTrainer',
+          'google',
           'coach',
           'studyPartner',
           'tournamentCommentary',
@@ -411,6 +412,7 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
           puzzleGeneration: { type: 'boolean' },
           openingExplorer: { type: 'boolean' },
           endgameTrainer: { type: 'boolean' },
+          google: { type: 'boolean' },
           coach: { type: 'boolean' },
           studyPartner: { type: 'boolean' },
           tournamentCommentary: { type: 'boolean' },
@@ -783,10 +785,19 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
     additionalProperties: false,
   },
 
+  GoogleRegisterRequest: {
+    type: 'object',
+    required: ['handle'],
+    properties: { handle: { type: 'string', minLength: 3, maxLength: 30, description: 'Alphanumeric, _ and -.' } },
+    additionalProperties: false,
+  },
+
   DeleteAccountRequest: {
     type: 'object',
     required: ['password'],
-    properties: { password: { type: 'string', maxLength: 1024 } },
+    properties: {
+      password: { type: 'string', maxLength: 1024 },
+    },
     additionalProperties: false,
   },
 

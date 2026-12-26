@@ -306,6 +306,13 @@ email:
   publicWebOrigin: ""
   timeoutMs: "5000"
 
+# --- Sign-in with Google (ADR-0189) ---
+# Off while clientId is empty. Create a "Web application" OAuth client in the Google Cloud console, with
+# <email.publicWebOrigin>/v1/auth/google/callback as its redirect URI. Its secret goes into the Secret
+# as GOOGLE_CLIENT_SECRET.
+google:
+  clientId: ""
+
 # --- Secrets ---
 # ACCESS_TOKEN_SECRET and POSTGRES_PASSWORD are never defaulted. Rendering
 # fails until explicit values or an existing Secret are supplied.
@@ -345,6 +352,10 @@ secrets:
       key: ""
       property: ""
     resendApiKey:
+      key: ""
+      property: ""
+    # Only read when google.clientId is set.
+    googleClientSecret:
       key: ""
       property: ""
 

@@ -122,6 +122,7 @@ function sourceValues(): SourceValues {
     puzzleGeneration: variantAware(),
     openingExploration: present(),
     endgameTraining: present(),
+    google: present(),
     coach: present(),
     studyPartner: present(),
     tournamentCommentary: present(),

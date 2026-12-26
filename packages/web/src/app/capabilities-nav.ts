@@ -78,6 +78,11 @@ export function leelaEnabled(payload: unknown): boolean {
   return capabilityFlags(payload)?.['leela'] === true;
 }
 
+/** Whether the site can send a visitor to Google to sign in. */
+export function googleEnabled(payload: unknown): boolean {
+  return capabilityFlags(payload)?.['google'] === true;
+}
+
 /**
  * Whether this deployment serves keyword search at all.
  *

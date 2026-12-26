@@ -212,6 +212,105 @@
         }
       }
     },
+    "/v1/auth/google": {
+      "get": {
+        "summary": "Go to Google to sign in. For a browser to open, not for a script to fetch",
+        "tags": [
+          "auth"
+        ],
+        "operationId": "get_v1_auth_google",
+        "responses": {
+          "302": {
+            "description": "To Google's sign-in page"
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/google/callback": {
+      "get": {
+        "summary": "Where Google sends the browser back to",
+        "tags": [
+          "auth"
+        ],
+        "operationId": "get_v1_auth_google_callback",
+        "responses": {
+          "302": {
+            "description": "To the site, with `?google=` `in`, `name`, `taken` or `failed`"
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/google/register": {
+      "post": {
+        "summary": "Choose a name after signing in with Google for the first time",
+        "tags": [
+          "auth"
+        ],
+        "operationId": "post_v1_auth_google_register",
+        "responses": {
+          "201": {
+            "description": "Account created, with a verified address and no password",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Handle taken, or `details.reason` = `google_taken` or `google_expired`: sign in with Google again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleRegisterRequest"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/auth/guest": {
       "post": {
         "summary": "Start playing without an account",
@@ -542,7 +641,7 @@
             }
           },
           "403": {
-            "description": "`details.reason` = `wrong_password`",
+            "description": "`details.reason` = `wrong_password`, or `no_password`: set one with a password reset first",
             "content": {
               "application/json": {
                 "schema": {
@@ -16973,6 +17072,7 @@
               "puzzleGeneration",
               "openingExplorer",
               "endgameTrainer",
+              "google",
               "coach",
               "studyPartner",
               "tournamentCommentary",
@@ -17022,6 +17122,9 @@
                 "type": "boolean"
               },
               "endgameTrainer": {
+                "type": "boolean"
+              },
+              "google": {
                 "type": "boolean"
               },
               "coach": {
@@ -18160,6 +18263,21 @@
               "black_win",
               "draw"
             ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "GoogleRegisterRequest": {
+        "type": "object",
+        "required": [
+          "handle"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 30,
+            "description": "Alphanumeric, _ and -."
           }
         },
         "additionalProperties": false

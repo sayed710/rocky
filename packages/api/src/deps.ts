@@ -156,6 +156,8 @@ export interface ApiDependencies {
    * and the bundled database is not empty.
    */
   readonly endgameTraining?: import('./endgames/endgame-training-service').EndgameTrainingService;
+  /** Optional sign-in with Google (ADR-0189). When absent, its routes respond 503. */
+  readonly google?: import('./auth/google').GoogleSignIn;
   /**
    * Coaching over the other feature services (ADR-0129).
    *

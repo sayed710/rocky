@@ -215,7 +215,7 @@ select :is(option,optgroup){background-color:var(--bg);color:var(--fg)}
   column-gap:5%;align-content:center;
 }
 #app-main:has(#lobby:not([hidden])) #auth::before{
-  content:"";grid-area:1/2/10/3;
+  content:"";grid-area:1/2/11/3;
   background:url('/morphy/players.webp') center/contain no-repeat;
   min-height:clamp(300px,32vw,430px);
 }
@@ -223,6 +223,8 @@ select :is(option,optgroup){background-color:var(--bg);color:var(--fg)}
 #app-main:has(#auth:not([hidden])) .morphy-intro{display:none}
 #auth input{min-height:42px;border-radius:8px}
 #auth-guest{justify-self:stretch;width:100%;min-height:46px;margin-block-end:20px;font-weight:700;border-radius:8px}
+#auth-google{box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:46px;margin-block-start:10px;border-radius:8px}
+#auth-google[hidden]{display:none}
 #auth .auth-actions{gap:10px}
 #auth .auth-actions button{min-height:44px}
 #auth .auth-actions #auth-submit{flex:1}

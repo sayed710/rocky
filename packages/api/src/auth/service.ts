@@ -37,6 +37,7 @@ import type { Clock } from '../ports/clock';
 import type { IdGenerator } from '../ports/ids';
 import type { Repositories } from '../deps';
 import { GUEST_HANDLE_PREFIX } from '../domain';
+import type { GooglePerson } from './google';
 import { generateRefreshToken, hashRefreshToken } from './refresh';
 import type { AccessTokenService } from './tokens';
 import type { PasswordHasher } from './password';
@@ -332,6 +333,51 @@ export class AuthService {
   }
 
   /**
+   * Start a session for someone Google vouches for.
+   *
+   * An account with the same address is joined to Google only when both sides are sure of the owner: the address is
+   * verified here, and Google itself runs the mailbox. Otherwise whoever holds a recycled address would walk into
+   * someone else's account.
+   */
+  async signInWithGoogle(person: GooglePerson, meta: RequestMeta): Promise<AuthResult | 'newcomer' | 'taken'> {
+    let user = await this.repos.users.findByGoogle(person.subject);
+    if (!user) {
+      user = await this.repos.users.findByEmail(person.email);
+      if (!user) return 'newcomer';
+      if (!user.emailVerifiedAt || !person.ownsEmail || !(await this.repos.users.linkGoogle(user.id, person.subject))) return 'taken';
+      await this.audit(meta, user.id, 'auth.google.link', user.id);
+    }
+    const roles = await this.repos.users.rolesOf(user.id);
+    const tokens = await this.startSession(user, roles, meta);
+    await this.audit(meta, user.id, 'auth.login.google', user.id);
+    return { user, roles, tokens };
+  }
+
+  /** Create the account of a newcomer from Google under the name they chose. A guest keeps their games, as in {@link register}. */
+  async registerWithGoogle(person: GooglePerson, handle: string, meta: RequestMeta, refreshToken?: string): Promise<AuthResult> {
+    if (await this.repos.users.findByHandle(handle)) throw HttpError.conflict('handle is already taken', { handle: 'taken' });
+    const guestId = refreshToken ? await this.guestHolding(refreshToken) : null;
+    const account = { id: this.ids.next(), handle, email: person.email, emailHash: emailHash(person.email) };
+    let user: UserRow;
+    try {
+      user = await this.repos.users.createWithGoogle(account, person.subject, guestId, person.ownsEmail);
+    } catch (error) {
+      if (await this.repos.users.findByHandle(handle)) throw HttpError.conflict('handle is already taken', { handle: 'taken' });
+      // The other tab was faster, or the address went to another account meanwhile: signing in again sorts it out.
+      if (await this.repos.users.findByEmail(person.email)) throw HttpError.conflict('this Google account is already in use', { reason: 'google_taken' });
+      // A name that belonged to a deleted account is refused by the database alone.
+      if (error instanceof DuplicateUserError) throw HttpError.conflict('handle is already taken', { handle: 'taken' });
+      throw error;
+    }
+    if (user.id === guestId) await this.revokeAllForUser(user.id, this.clock.now());
+    if (!person.ownsEmail) await this.issueEmailVerification(user.id, person.email, undefined, meta);
+    const roles: Role[] = ['user'];
+    const tokens = await this.startSession(user, roles, meta);
+    await this.audit(meta, user.id, 'auth.register.google', user.id);
+    return { user, roles, tokens };
+  }
+
+  /**
    * Verify credentials and start a session.
    *
    * With `stepUp` — decided by the caller, once a handle has had too many recent failures — a
@@ -553,13 +599,16 @@ export class AuthService {
 
   /**
    * Delete the caller's account for good. The password is asked for again, because an open browser is not proof that its
-   * owner wants this. A wrong one is a 403: a 401 would tell the client that its session is over.
+   * owner wants this. A wrong one is a 403: a 401 would tell the client that its session is over. Someone who has only
+   * signed in with Google has none, and sets one by email first: nothing that the open browser shows may stand in for it.
    */
   async deleteAccount(userId: string, password: string, meta: RequestMeta): Promise<void> {
     const stored = await this.repos.users.getPasswordHash(userId);
     if (!stored || !(await this.hasher.verify(password, stored))) {
       await this.audit(meta, userId, 'auth.delete.fail', userId);
-      throw new HttpError(403, 'forbidden', 'wrong password', { reason: 'wrong_password' });
+      throw stored
+        ? new HttpError(403, 'forbidden', 'wrong password', { reason: 'wrong_password' })
+        : new HttpError(403, 'forbidden', 'set a password first', { reason: 'no_password' });
     }
     const outcome = await this.repos.users.deleteAccount(userId);
     if (outcome === 'missing') throw HttpError.notFound('Account not found');

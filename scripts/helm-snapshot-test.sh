@@ -96,6 +96,7 @@ helm template "$CHART_DIR" \
 # Production delivery accepts a Secret reference, never an inline provider credential.
 helm template "$CHART_DIR" \
   --set secrets.existingSecret=test-production-secrets \
+  --set google.clientId=test-google-client \
   "${HELM_PRODUCTION_EMAIL[@]}" \
   > "$TMPDIR/production-email.yaml" 2>/dev/null
 
@@ -194,6 +195,9 @@ check "API ACCESS_TOKEN_SECRET from Secret" "$([ "$API_SECRET_REF" = 'release-na
 
 API_RESEND_REF=$(yq '. | select(.kind=="Deployment" and .metadata.name | test("api")) | .spec.template.spec.containers[] | select(.name=="api") | .env[] | select(.name=="RESEND_API_KEY") | .valueFrom.secretKeyRef.name' "$TMPDIR/production-email.yaml" 2>/dev/null || echo "")
 check "Production API RESEND_API_KEY from existing Secret" "$([ "$API_RESEND_REF" = 'test-production-secrets' ] && echo 0 || echo 1)"
+
+API_GOOGLE_REF=$(yq '. | select(.kind=="Deployment" and .metadata.name | test("api")) | .spec.template.spec.containers[] | select(.name=="api") | .env[] | select(.name=="GOOGLE_CLIENT_SECRET") | .valueFrom.secretKeyRef.name' "$TMPDIR/production-email.yaml" 2>/dev/null || echo "")
+check "API GOOGLE_CLIENT_SECRET from existing Secret, only when Google is set up" "$([ "$API_GOOGLE_REF" = 'test-production-secrets' ] && ! grep -q GOOGLE_ "$TMPDIR/default.yaml" && echo 0 || echo 1)"
 
 API_EMAIL_PROVIDER=$(yq '. | select(.kind=="Deployment" and .metadata.name | test("api")) | .spec.template.spec.containers[] | select(.name=="api") | .env[] | select(.name=="EMAIL_PROVIDER") | .valueFrom.configMapKeyRef.key' "$TMPDIR/production-email.yaml" 2>/dev/null || echo "")
 API_PUBLIC_ORIGIN=$(yq '. | select(.kind=="Deployment" and .metadata.name | test("api")) | .spec.template.spec.containers[] | select(.name=="api") | .env[] | select(.name=="PUBLIC_WEB_ORIGIN") | .valueFrom.configMapKeyRef.key' "$TMPDIR/production-email.yaml" 2>/dev/null || echo "")

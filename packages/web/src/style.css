@@ -1026,6 +1026,11 @@ a.button.primary:active {
 .delete-form p {
   margin: 0;
 }
+.delete-no-password {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
 .ratings {
   display: flex;
   flex-direction: column;

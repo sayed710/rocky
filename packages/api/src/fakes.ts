@@ -81,6 +81,8 @@ export class InMemoryUsersRepository implements UsersRepository {
   private readonly passwords = new Map<string, string>();
   private readonly roles = new Map<string, Set<Role>>();
   private readonly retired = new Set<string>();
+  /** Google subject to user id. */
+  private readonly google = new Map<string, string>();
 
   constructor(private readonly clock: Clock = systemClock) {}
 
@@ -119,6 +121,29 @@ export class InMemoryUsersRepository implements UsersRepository {
     return row;
   }
 
+  async findByGoogle(subject: string): Promise<UserRow | null> {
+    return this.byId.get(this.google.get(subject) ?? '') ?? null;
+  }
+
+  async linkGoogle(userId: string, subject: string): Promise<boolean> {
+    if (this.google.has(subject) || [...this.google.values()].includes(userId)) return false;
+    this.google.set(subject, userId);
+    return true;
+  }
+
+  async createWithGoogle(user: NewUser, subject: string, guestId: string | null, ownsEmail: boolean): Promise<UserRow> {
+    if (this.google.has(subject) || this.hasHandle(user.handle) || (user.email && this.hasEmail(user.email))) throw new DuplicateUserError();
+    const guest = guestId !== null && this.roles.get(guestId)?.has('guest') ? this.byId.get(guestId) : undefined;
+    const row: UserRow = {
+      ...(guest ?? this.insert(user)), handle: user.handle, email: user.email ?? null, emailHash: user.emailHash ?? null,
+      emailVerifiedAt: ownsEmail ? new Date(this.clock.now()) : null,
+    };
+    this.byId.set(row.id, row);
+    this.roles.set(row.id, new Set(['user']));
+    this.google.set(subject, row.id);
+    return row;
+  }
+
   /** What stops a deletion, for tests: teams and tournaments live in other fakes. */
   deletionBlock: AccountDeletion | null = null;
 
@@ -132,6 +157,7 @@ export class InMemoryUsersRepository implements UsersRepository {
       email: null, emailHash: null, emailVerifiedAt: null, country: null, flags: { ...user.flags, deleted: true },
     });
     this.passwords.delete(userId);
+    for (const [subject, id] of this.google) if (id === userId) this.google.delete(subject);
     this.roles.delete(userId);
     this.daily.delete(userId);
     for (const kind of ['stars', 'library', 'profile']) this.collections.delete(userId + '/' + kind);
