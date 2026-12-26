@@ -876,7 +876,7 @@ export const arMessages = {
   "profile.achievements.summary": "{unlocked} من {total} · {points}",
   "learning.studies.emptyStudies": "لم يُعثر على دراسات",
   "learning.studies.emptyStudiesBody": "تحفظ الدراسة وضعياتك وتفريعاتك وملاحظاتك في فصول، لك وحدك أو للمشاركة. ويمكن حفظ أي تحليل كدراسة.",
-  "learning.studies.emptyStudiesAction": "افتح لوحة التحليل",
+  "learning.studies.emptyStudiesAction": "افتح رقعة التحليل",
   "learning.studies.noDescription": "لا يوجد وصف.",
   "learning.studies.emptyChapters": "لا توجد فصول في هذه الدراسة.",
   "learning.studies.emptyMoves": "لا توجد نقلات في هذا الفصل.",
