@@ -77,6 +77,8 @@ import { mountBroadcastGame } from './broadcast-game.js';
 import { mountBroadcastList } from './broadcast-list.js';
 import { mountBroadcastRound } from './broadcast-round.js';
 import { mountInsightPage } from './insight-page.js';
+import { mountTrainingBar } from './training-bar.js';
+import { mountTrainingPage } from './training-page.js';
 import { mountMistakesPage } from './mistakes-page.js';
 import { mountPuzzleTrainer } from './puzzle-trainer.js';
 import { mountPublicDocument, type MountedPublicDocument } from './public-document.js';
@@ -108,6 +110,7 @@ export interface BootstrappedDisposables {
   readonly endgames: { dispose(): void } | null;
   readonly openings: { dispose(): void } | null;
   readonly insights: { dispose(): void } | null;
+  readonly training: { dispose(): void } | null;
   readonly broadcasts: { dispose(): void } | null;
   readonly watch: { dispose(): void } | null;
   readonly studies: StudiesController | null;
@@ -155,6 +158,7 @@ function createBootstrapped(
     endgames: null,
     openings: null,
     insights: null,
+    training: null,
     broadcasts: null,
     watch: null,
     studies: null,
@@ -334,6 +338,7 @@ export function bootstrap(
   const authLogoutEl = doc.getElementById('auth-logout');
   const tools = mountPlayerTools(doc, app.api, () => app.i18n.locale);
   const training = mountTraining(doc, app.api, app.i18n);
+  let offTrainingBar = (): void => {};
   const bell = mountNotifications({ doc, client: app.api, i18n: app.i18n });
   const seasons=route.name==='tournament'||route.name==='tournaments'
     ?mountSeasons(doc,app.api,app.i18n,route.name==='tournament'?route.id:null):null;
@@ -439,6 +444,7 @@ export function bootstrap(
       unsubAuthLocale();
       tools.dispose();
       training.dispose();
+      offTrainingBar();
       bell.dispose();
       guest.dispose();
       app.api.onAccountNeeded = null;
@@ -632,6 +638,8 @@ export function bootstrap(
   training.session(memberOf(auth.currentSession));
 
   applyRouteSurface(doc, route);
+  const appMain = doc.getElementById('app-main');
+  if (appMain) offTrainingBar = mountTrainingBar(doc, appMain, app.i18n, route);
   if (route.name === 'puzzle-library') {
     training.puzzles();
     return createBootstrapped(app, auth, theme, shellLocalization, {});
@@ -903,6 +911,14 @@ export function bootstrap(
     const insights = mountInsightPage({ doc, root: insightPage, client: app.api, i18n: app.i18n, restored: restorePromise, session: () => auth.currentSession });
     gameSessionHandler = insights.onSessionChange;
     return createBootstrapped(app, auth, theme, shellLocalization, { insights });
+  }
+
+  // --- Today's training (/training) ---
+  const trainingPage = doc.getElementById('training-page');
+  if (trainingPage && route.name === 'training') {
+    const today = mountTrainingPage({ doc, root: trainingPage, client: app.api, i18n: app.i18n, restored: restorePromise, session: () => auth.currentSession, daily: training.daily });
+    gameSessionHandler = today.onSessionChange;
+    return createBootstrapped(app, auth, theme, shellLocalization, { training: today });
   }
 
   // --- Real tournaments (/broadcasts, /broadcasts/:round, /broadcasts/:round/:game) ---

@@ -13,6 +13,7 @@ import { puzzleNote } from './puzzle-notes.js';
 import { lineSteps, type LineStep } from './review-tactics.js';
 import { legalTargets } from './review-walk.js';
 import { analysisPath } from './router.js';
+import { didExercise } from './training-day.js';
 
 export interface PuzzleTrainerOptions {
   readonly doc: Document;
@@ -127,6 +128,7 @@ export function mountPuzzleTrainer({ doc, root: page, client, i18n, restored, se
   function settle(solved: boolean): void {
     if (answered !== null || !task) return;
     answered = solved;
+    didExercise(win, 'puzzles', task.puzzle.id);
     save();
   }
 

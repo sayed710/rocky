@@ -34,4 +34,4 @@ export const numbered = (moves: readonly string[]): string =>
   moves.map((san, ply) => (ply % 2 ? san : `${ply / 2 + 1}.${san}`)).join(' ');
 
 /** The name under which a line is remembered. */
-export const lineKey = (opening: Opening, line: OpeningLine): string => `${opening.id}/${line.name[0]}`;
+export const lineKey = (opening: Pick<Opening, 'id'>, line: OpeningLine): string => `${opening.id}/${line.name[0]}`;

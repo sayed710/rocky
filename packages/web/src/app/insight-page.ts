@@ -8,12 +8,13 @@ import { accountName, IMPORT_SITES, ImportError } from './game-import.js';
 import { bestOpening, branches, facts, findings, habits, milestones, openingToFix, openingsOf, tally, type PlayedOpening, type Tally } from './insight-facts.js';
 import { positionKey, readGames, type GameSource, type Pace, type StudiedGame } from './insight-games.js';
 import { miniBoard } from './mini-board.js';
-import { mistakesAmong, rememberInsights, SLIPS_CHECKED, type Slip } from './insight-slips.js';
+import { mistakesAmong, rememberedInsights, rememberInsights, SLIPS_CHECKED, type Slip } from './insight-slips.js';
 import { factWords, findingWords, gamesWord, PACE_NAMES, percent, pointsWord } from './insight-words.js';
 import { moveAudio } from './move-sounds.js';
 import { arabicFamily, loadOpeningNames, type NameOpening } from './opening-names.js';
 import { positionEngine } from './position-engine.js';
 import { goTo } from './router.js';
+import { didExercise, readTraining, slipId, slipsOfTheDay } from './training-day.js';
 
 export interface InsightPageOptions {
   readonly doc: Document;
@@ -61,6 +62,10 @@ export function mountInsightPage({ doc, root, client, i18n, restored, session }:
   let path: string[] = [];
   let white = true;
   let practising: { readonly at: number; readonly state: 'asking' | 'solved' | 'shown'; readonly tried: string } | null = null;
+
+  /** Sent here by today's training for some of the mistakes found before, and nothing else. */
+  const kept = new URLSearchParams(win.location.search).has('practise') ? rememberedInsights(win)?.slips : undefined;
+  const lesson = kept?.length ? slipsOfTheDay(kept, readTraining(win).today) : [];
 
   const shown = (): readonly StudiedGame[] => (pace ? games.filter((game) => game.pace === pace) : games);
   const engine = positionEngine((body) => client.analysis.analyse(body), () => checkSlips());
@@ -297,7 +302,7 @@ export function mountInsightPage({ doc, root, client, i18n, restored, session }:
     const boardEl = el(doc, 'section', { id: 'insight-board', 'aria-label': t('Chess board', 'رقعة الشطرنج') });
     const feedback = el(doc, 'p', { class: 'error lab-illegal', role: 'status' });
     benchSide = el(doc, 'div', { class: 'in-side' });
-    bench.replaceChildren(el(doc, 'h3', {}, t('Your games on the board', 'مبارياتك على الرقعة')), el(doc, 'div', { class: 'in-board' }, el(doc, 'div', {}, boardEl, feedback), benchSide));
+    bench.replaceChildren(el(doc, 'h3', {}, lesson.length ? t('Mistakes you repeat', 'أخطاء تكررها') : t('Your games on the board', 'مبارياتك على الرقعة')), el(doc, 'div', { class: 'in-board' }, el(doc, 'div', {}, boardEl, feedback), benchSide));
     board = mountBoard({ boardEl, feedbackEl: feedback }, {
       i18n, onMove: played,
       oracle: { setPosition: () => {}, destinations: (from) => {
@@ -313,7 +318,7 @@ export function mountInsightPage({ doc, root, client, i18n, restored, session }:
     if (practising) {
       if (practising.state !== 'asking') return;
       const right = slips![practising.at]!.accepted.includes(uci);
-      if (right) void sounds.play(san);
+      if (right) { void sounds.play(san); didExercise(win, 'slips', slipId(slips![practising.at]!)); }
       practising = { ...practising, state: right ? 'solved' : 'asking', tried: uci };
       drawBench();
       return;
@@ -443,12 +448,12 @@ export function mountInsightPage({ doc, root, client, i18n, restored, session }:
     benchSide.replaceChildren(el(doc, 'h4', {}, t(`Mistake ${at + 1} of ${slips!.length}`, `الخطأ ${at + 1} من ${slips!.length}`)), el(doc, 'p', { class: 'in-name', role: 'status' }, text),
       el(doc, 'p', { class: 'in-path', dir: 'ltr' }, slip.line),
       el(doc, 'div', { class: 'in-back' },
-        ...(over ? (last ? [] : [button(t('Next', 'التالي'), () => practise(at + 1), 'button primary')]) : [button(t('Show the move', 'اعرض النقلة'), () => { practising = { at, state: 'shown', tried: '' }; drawBench(); })]),
-        button(over && last ? t('Finish', 'إنهاء') : t('Stop', 'توقّف'), () => { practising = null; drawBench(); }, over && last ? 'button primary' : 'button')));
+        ...(over ? (last ? [] : [button(t('Next', 'التالي'), () => practise(at + 1), 'button primary')]) : [button(t('Show the move', 'اعرض النقلة'), () => { practising = { at, state: 'shown', tried: '' }; didExercise(win, 'slips', slipId(slip)); drawBench(); })]),
+        button(over && last ? t('Finish', 'إنهاء') : t('Stop', 'توقّف'), () => { if (lesson.length) { goTo(win, '/training'); return; } practising = null; drawBench(); }, over && last ? 'button primary' : 'button')));
   }
 
   const signedIn = (): void => {
-    if (disposed) return;
+    if (disposed || lesson.length) return;
     // Another player's games go away with their account, also those still on their way.
     if (studied && asked.source === 'morphy' && owner !== (session()?.userId ?? null)) {
       run++;
@@ -464,10 +469,19 @@ export function mountInsightPage({ doc, root, client, i18n, restored, session }:
     if (!studied && asked.source === 'morphy' && session()) { asked = { ...asked, name: session()!.handle }; void study(); }
   };
   drawForm();
+  if (lesson.length) {
+    form.hidden = true;
+    found.replaceChildren(bench);
+    found.hidden = false;
+    slips = lesson;
+    practising = { at: 0, state: 'asking', tried: '' };
+    drawBench();
+  }
   void restored.then(signedIn, signedIn);
   const offLocale = i18n.onLocaleChange(() => {
     drawForm();
     status.textContent = '';
+    if (lesson.length) { buildBench(); drawBench(); return; }
     if (!games.length) return;
     buildBench();
     draw();

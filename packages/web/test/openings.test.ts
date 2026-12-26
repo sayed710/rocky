@@ -46,7 +46,7 @@ test('an opening is shown where its lines part, and a move of another line is kn
 
 test('what was learned without help is kept, and nothing broken is read', () => {
   const kept = new Map<string, string>();
-  const win = { localStorage: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); } } } as unknown as Window;
+  const win = { localStorage: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); } }, dispatchEvent: () => true } as unknown as Window;
   rememberSolved(win, 'openings', 'a', 2);
   rememberSolved(win, 'openings', 'a', 1);
   rememberSolved(win, 'openings', 'b', 1);

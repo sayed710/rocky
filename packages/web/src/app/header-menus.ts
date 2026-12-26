@@ -10,6 +10,7 @@ const menus: Record<string, Item[]> = {
     ['⚔','البطولات','Tournaments','/tournaments'],
   ],
   courses: [
+    ['✓','تدريب اليوم','Today’s training','/training'],
     ['✦','لغز اليوم','Daily puzzle','/','[data-practice=daily]'],
     ['✦','ألغاز على مستواك','Puzzles at your level','/puzzles'],
     ['✦','مكتبة الألغاز','Puzzle library','/puzzles/library'],
