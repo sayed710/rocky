@@ -355,7 +355,8 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
         case 'active-game': return t('Off while you have a live game', 'متوقف ما دامت لديك مباراة جارية');
         case 'unauthenticated': return t('Sign in to use the engine', 'سجّل الدخول لاستخدام المحرك');
         case 'unsupported-variant': return t('No engine for this variant', 'لا يوجد محرك لهذا النوع');
-        case 'unavailable': case 'rejected': case 'failed':
+        case 'rejected': return i18n.t('game.analysis.rejected');
+        case 'unavailable': case 'failed':
           return deep ? '' : t('The engine did not answer. Switch it off and on to retry.', 'لم يستجب المحرك. أوقفه ثم شغّله من جديد.');
         default: return deep ? t(`Depth ${ltr(String(deep))}`, `عمق ${ltr(String(deep))}`) : t('Thinking…', 'يفكّر…');
       }

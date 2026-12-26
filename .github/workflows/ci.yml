@@ -295,11 +295,11 @@ jobs:
               cat /tmp/ldd.txt
               ! grep -q "not found" /tmp/ldd.txt
               printf "uci\nquit\n" | "$STOCKFISH_PATH" > /tmp/uci.txt
-              grep -q "id name Stockfish 16" /tmp/uci.txt
+              grep -q "id name Stockfish 19" /tmp/uci.txt
               test -s /usr/local/share/stockfish/Copying.txt
               test -d /usr/local/share/stockfish/src
 
-              # ADR-0121 claims the 41.6 MB archive never reaches a shipped layer. That was true by
+              # ADR-0121 claims the 81.4 MB archive never reaches a shipped layer. That was true by
               # construction — the runtime stage copies two paths out of the artefact stage and the
               # tar is in neither — but nothing asserted it, and a later `COPY --from=stockfish
               # /out/ ...` widened by one character would ship it silently.
@@ -310,7 +310,7 @@ jobs:
               # empty result below is evidence rather than an absence of evidence.
               find / -xdev -type f -name "stockfish" > /tmp/found.txt 2>/dev/null || true
               grep -qx "/usr/local/bin/stockfish" /tmp/found.txt
-              find / -xdev -type f -name "stockfish*.tar" > /tmp/tars.txt 2>/dev/null || true
+              find / -xdev -type f -name "stockfish*.tar*" > /tmp/tars.txt 2>/dev/null || true
               cat /tmp/tars.txt
               ! test -s /tmp/tars.txt
             '
@@ -550,30 +550,26 @@ jobs:
       # hand - 92 minutes of Actions time in total, to install a dependency for a ten-second test.
       # The Fairy step below has never shown that tail, so this copies its model exactly.
       #
-      # `sf_16` is the same version the mirror was serving (`stockfish 16-1build1`), so the engine
-      # under test does not change; only how it arrives does. The plain `x86-64` asset is the
-      # baseline build - the `-modern` and `-avx2` assets need instruction sets a hosted runner is
-      # not guaranteed to have, and all three are byte-for-byte the same *size*, so the digest below
-      # is what actually tells them apart. The archive member name is the second guard on that:
-      # `-modern` and `-avx2` ship their binary under their own name, so asking for this one by
-      # path fails rather than silently yielding a CPU-specific build.
+      # The `universal` asset runs on any x86-64 processor and picks the instructions the machine
+      # has (ADR-0193). Asking the archive for that member by exact path fails if another build ever
+      # takes its place.
       #
       # Checksum before extraction, extraction before chmod, chmod before execution. The digest is
       # pinned here and was computed from the release asset independently, never from the bytes
-      # being verified. GitHub publishes no digest of its own for this asset (`digest: null`) and a
-      # release asset is replaceable, so the pin is the whole integrity story.
+      # being verified. It matches the digest GitHub shows for the asset, but a release asset is
+      # replaceable and that digest would change with it, so the pin is what is trusted.
       - name: Install Stockfish
         env:
-          STOCKFISH_SHA256: efca1c60ec11fd9628425f3ee40644ad1618535ddf881c16385a86f7fc9e0983
+          STOCKFISH_SHA256: 9defc0d4e55d49c65a6d042f3e571a39fcea499ade6dbe741b53b8c65e03611f
         run: |
           set -euo pipefail
-          curl -sSL --fail --retry 3 -o /tmp/stockfish.tar \
-            https://github.com/official-stockfish/Stockfish/releases/download/sf_16/stockfish-ubuntu-x86-64.tar
-          echo "${STOCKFISH_SHA256}  /tmp/stockfish.tar" | sha256sum --check --strict -
+          curl -sSL --fail --retry 3 -o /tmp/stockfish.tar.gz \
+            https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-linux-x86-64-universal.tar.gz
+          echo "${STOCKFISH_SHA256}  /tmp/stockfish.tar.gz" | sha256sum --check --strict -
           # One member, by exact path. `tar` exits non-zero when it is not in the archive, so a
           # changed layout fails here rather than leaving a later step to find nothing.
-          tar -xf /tmp/stockfish.tar -C /tmp --strip-components=1 stockfish/stockfish-ubuntu-x86-64
-          mv /tmp/stockfish-ubuntu-x86-64 /tmp/stockfish
+          tar -xzf /tmp/stockfish.tar.gz -C /tmp --strip-components=1 stockfish/stockfish-linux-x86-64-universal
+          mv /tmp/stockfish-linux-x86-64-universal /tmp/stockfish
           chmod +x /tmp/stockfish
 
       # Fairy-Stockfish is the engine every variant routes to, and Debian does not package it.
@@ -618,7 +614,7 @@ jobs:
           # silently dropped the one proof it was extended to carry.
           test -n "${DATABASE_URL}"
           printf "uci\nquit\n" | /tmp/stockfish | tee /tmp/stockfish-uci.txt > /dev/null
-          grep -q "id name Stockfish 16" /tmp/stockfish-uci.txt
+          grep -q "id name Stockfish 19" /tmp/stockfish-uci.txt
           printf "uci\nquit\n" | /tmp/fairy-stockfish | tee /tmp/fairy-uci.txt > /dev/null
           grep -q "id name Fairy-Stockfish 14" /tmp/fairy-uci.txt
           grep -q "var 3check" /tmp/fairy-uci.txt

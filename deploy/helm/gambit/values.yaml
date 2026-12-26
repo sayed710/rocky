@@ -112,13 +112,14 @@ api:
   # that the compose api runs.
   migrate:
     enabled: true
+  # Memory: Stockfish 19 needs about 263 MB, and about 52 MB for each further process (ADR-0193).
   resources:
     requests:
       cpu: 100m
-      memory: 128Mi
+      memory: 256Mi
     limits:
       cpu: 500m
-      memory: 512Mi
+      memory: 1Gi
 
 # --- Gateway service ---
 # M14 inc 5: replicas defaults to 2. Single-owner authority with command
@@ -164,13 +165,14 @@ gateway:
       limits:
         cpu: 300m
         memory: 512Mi
+  # Memory: Stockfish 19 needs about 263 MB, and about 52 MB for each further process (ADR-0193).
   resources:
     requests:
       cpu: 100m
-      memory: 128Mi
+      memory: 256Mi
     limits:
       cpu: 500m
-      memory: 512Mi
+      memory: 1Gi
 
 # --- Trust worker (ADR-0152) ---
 # The one host of bot-timing and engine anti-cheat analysis of finished games:

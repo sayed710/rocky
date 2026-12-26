@@ -28,6 +28,28 @@ const skip = available ? false : 'set STOCKFISH_PATH to a real Stockfish binary 
 
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
+/**
+ * Stockfish 19 ends its process when it is handed an impossible position, and the pool counts a lost
+ * process towards its breaker (ADR-0193). Six of them, one more than the breaker allows, must be
+ * turned away before the engine and leave the next request answered.
+ */
+test('real Stockfish: impossible positions do not take analysis down', { skip }, async () => {
+  const composed = createAnalysisFromEnv(process.env);
+  assert.ok(composed !== undefined, 'STOCKFISH_PATH is set, so a composition must be built');
+  try {
+    for (let i = 0; i < 6; i += 1) {
+      await assert.rejects(
+        composed.service.analyze({ fen: `rnbqkbnr/pppppppp/8/8/8/Q7/PPPPPPPP/1NBQKBNR w Kkq - 0 ${i + 1}`, variant: 'standard', movetimeMs: 100 }),
+        (err: unknown) => (err as { status?: number }).status === 422,
+      );
+    }
+    const outcome = await composed.service.analyze({ fen: START_FEN, variant: 'standard', movetimeMs: 100 });
+    assert.ok((outcome.lines[0]?.principalVariation.length ?? 0) > 0);
+  } finally {
+    await composed.shutdown({ deadlineMs: 5_000 });
+  }
+});
+
 test('real Stockfish: the production composition analyses the opening position', { skip }, async () => {
   const composed = createAnalysisFromEnv(process.env);
   assert.ok(composed !== undefined, 'STOCKFISH_PATH is set, so a composition must be built');

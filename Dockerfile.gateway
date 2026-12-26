@@ -1,12 +1,9 @@
 # --- Stockfish artefact stage ---
 #
-# Production previously ran whatever `apt-get install stockfish` resolved to. On Debian bookworm
-# that is `stockfish 15.1-4`, while CI has been proving the engine boundary against Stockfish 16
-# since ADR-0121 — so the engine serving production was a version no test had ever exercised, and
-# it would have moved to 17 on its own the day `node:22-slim` follows Debian to trixie. Pinning the
-# same upstream artefact CI pins makes the two agree and stops the base image deciding for us.
+# The same upstream artefact CI pins (ADR-0121, ADR-0193), so production runs the engine the tests
+# run. `apt-get install stockfish` would follow whatever the base image's Debian release carries.
 #
-# A separate stage, so the 41.6 MB archive never exists in the runtime image: only the binary and
+# A separate stage, so the 81.4 MB archive never exists in the runtime image: only the binary and
 # its licence material are copied out. The stage depends on nothing but the pin, so application
 # changes never re-download it, and changing the pin invalidates this stage alone.
 #
@@ -19,12 +16,7 @@
 # whose whole purpose is having it already. The stage is discarded, so its size does not ship.
 FROM buildpack-deps:bookworm-curl AS stockfish
 
-# Stated, because it is a real constraint and it used to be satisfied for free.
-#
-# Release `sf_16` publishes no linux/arm64 asset at all — `stockfish-ubuntu-x86-64.tar` and its
-# `-modern`/`-avx2` siblings are the only Linux builds, and the Android ones are not it. Debian's
-# package, which this replaces, resolved per-architecture, so `docker compose up --build` used to
-# work on an arm64 workstation and now cannot. Production is unaffected: `release.yml` sets no
+# One architecture on purpose: the pin is one artefact with one digest, and `release.yml` sets no
 # `platforms:`, so the published images have always been the runner's linux/amd64.
 #
 # Failing here with a sentence beats failing four steps later with `exec format error` on a binary
@@ -32,37 +24,35 @@ FROM buildpack-deps:bookworm-curl AS stockfish
 ARG TARGETARCH
 RUN set -eu; \
     if [ "${TARGETARCH:-amd64}" != "amd64" ]; then \
-      echo "Stockfish ${STOCKFISH_RELEASE:-sf_16} publishes no linux/${TARGETARCH} build;" >&2; \
-      echo "these images target linux/amd64. Build with --platform=linux/amd64." >&2; \
+      echo "These images pin the linux/amd64 Stockfish build, not linux/${TARGETARCH}." >&2; \
+      echo "Build with --platform=linux/amd64." >&2; \
       exit 1; \
     fi
 
 # Checksum before extraction, extraction before chmod, chmod before execution. The digest is of the
 # archive, which is the object crossing the trust boundary, and is pinned here rather than computed
-# from the bytes being checked. GitHub publishes no digest for this asset and a release asset is
-# replaceable, so this literal is the whole integrity story. Kept identical to `.github/workflows/
+# from the bytes being checked. A release asset is replaceable, and the digest GitHub shows would
+# change with it, so this literal is what is trusted. Kept identical to `.github/workflows/
 # ci.yml` and ADR-0121; `scripts/check-engine-pin-parity.mjs` fails if the four ever disagree.
 #
-# The plain `x86-64` asset is the baseline build. The `-modern` and `-avx2` assets of the same
-# release need instruction sets a production host is not guaranteed to have, and all three are
-# byte-for-byte the same size — so the digest is what tells them apart, and asking for the member
-# by exact path is the second guard on that.
+# The `universal` asset runs on any x86-64 processor and picks the instructions the host has, so
+# nothing here depends on which machine production runs on.
 RUN set -eux; \
-    curl -sSL --fail --retry 3 -o /tmp/stockfish.tar \
-      https://github.com/official-stockfish/Stockfish/releases/download/sf_16/stockfish-ubuntu-x86-64.tar; \
-    echo "efca1c60ec11fd9628425f3ee40644ad1618535ddf881c16385a86f7fc9e0983  /tmp/stockfish.tar" \
+    curl -sSL --fail --retry 3 -o /tmp/stockfish.tar.gz \
+      https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-linux-x86-64-universal.tar.gz; \
+    echo "9defc0d4e55d49c65a6d042f3e571a39fcea499ade6dbe741b53b8c65e03611f  /tmp/stockfish.tar.gz" \
       | sha256sum --check --strict -; \
     mkdir -p /out/bin /out/share/stockfish; \
-    tar -xf /tmp/stockfish.tar -C /tmp --strip-components=1 \
-      stockfish/stockfish-ubuntu-x86-64 \
+    tar -xzf /tmp/stockfish.tar.gz -C /tmp --strip-components=1 \
+      stockfish/stockfish-linux-x86-64-universal \
       stockfish/Copying.txt \
       stockfish/AUTHORS \
       stockfish/README.md \
       stockfish/src; \
-    mv /tmp/stockfish-ubuntu-x86-64 /out/bin/stockfish; \
+    mv /tmp/stockfish-linux-x86-64-universal /out/bin/stockfish; \
     chmod +x /out/bin/stockfish; \
     mv /tmp/Copying.txt /tmp/AUTHORS /tmp/README.md /tmp/src /out/share/stockfish/; \
-    rm -rf /tmp/stockfish.tar
+    rm -f /tmp/stockfish.tar.gz
 
 # --- Build stage ---
 FROM node:22-slim AS builder
@@ -101,7 +91,7 @@ WORKDIR /app
 # the upstream archive ships. These images are published to GHCR, which is distribution rather than
 # the mere use CI makes of the same binary, and the Debian package this replaces carried its own
 # licence material. Keeping `Copying.txt`, `AUTHORS`, `README.md` and `src/` with the binary costs
-# about 0.7 MB and keeps that association explicit rather than dropped on the floor.
+# about 1.1 MB and keeps that association explicit rather than dropped on the floor.
 COPY --from=stockfish /out/bin/stockfish /usr/local/bin/stockfish
 COPY --from=stockfish /out/share/stockfish/ /usr/local/share/stockfish/
 ENV STOCKFISH_PATH=/usr/local/bin/stockfish
@@ -120,7 +110,7 @@ ENV STOCKFISH_PATH=/usr/local/bin/stockfish
 RUN set -eux; \
     ldd "$STOCKFISH_PATH" | tee /tmp/ldd.txt; \
     ! grep -q "not found" /tmp/ldd.txt; \
-    printf "uci\nquit\n" | "$STOCKFISH_PATH" | grep -q "id name Stockfish 16"; \
+    printf "uci\nquit\n" | "$STOCKFISH_PATH" | grep -q "id name Stockfish 19"; \
     rm -f /tmp/ldd.txt
 
 COPY --from=builder --chown=node:node /app/package.json /app/package-lock.json ./
