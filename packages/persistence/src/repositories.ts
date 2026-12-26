@@ -38,6 +38,15 @@ export interface NewUser {
   readonly country?: string | null;
 }
 
+/** How the name of a deleted account starts. Nobody can register one like it. */
+export const DELETED_HANDLE_PREFIX = 'deleted-';
+
+/**
+ * What stops a deletion: a game with another person, a tournament that is not over, or a team whose other members
+ * would lose its owner. `missing`: there is no such account.
+ */
+export type AccountDeletion = 'deleted' | 'active_human_game' | 'in_tournament' | 'owns_team' | 'missing';
+
 export interface UsersRepository {
   dailyHistory(userId:string):Promise<{day:number;onTime:boolean}[]>;
   solveDaily(userId:string,day:number,onTime:boolean):Promise<void>;
@@ -52,6 +61,11 @@ export interface UsersRepository {
   createGuest(user: NewUser): Promise<UserRow>;
   /** Atomically turn a guest into the account described, under the same id. Null when it is no guest. */
   upgradeGuest(user: NewUser, secretHash: string): Promise<UserRow | null>;
+  /**
+   * Atomically delete everything that is about this account alone and take its name, address and ways to sign in away.
+   * Its id stays, so the games of its opponents still have two players. `findByHandle` no longer finds it.
+   */
+  deleteAccount(userId: string): Promise<AccountDeletion>;
   findById(id: string): Promise<UserRow | null>;
   /**
    * Resolve many users in one round trip. Rows come back in an unspecified order and ids that

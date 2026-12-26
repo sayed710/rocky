@@ -156,4 +156,28 @@ test.describe('Account security — active sessions', () => {
     await expect(page.locator('#profile-handle')).toContainText(handle, { timeout: 15_000 });
     await expect(page.locator('#passkeys-self')).toBeHidden();
   });
+
+  test('an account can be deleted from the profile, and its name is gone', async ({ page, context, request }) => {
+    const { handle } = await accountWithTwoSessions(request, context, page);
+    await page.goto('/profile');
+    await page.getByRole('button', { name: 'Delete account…' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Delete your account' });
+    await expect(dialog.getByLabel('Your password')).toBeFocused();
+
+    await dialog.getByLabel('Your password').fill('not the password');
+    await dialog.getByRole('button', { name: 'Delete my account' }).click();
+    await expect(dialog.getByRole('alert')).toHaveText('That password is wrong. Try again.');
+
+    await dialog.getByLabel('Your password').fill(PASSWORD);
+    await dialog.getByRole('button', { name: 'Delete my account' }).click();
+    await expect(dialog.getByRole('status')).toContainText('Your account is deleted');
+    await expect(page.locator('#auth-logout')).toBeHidden();
+    expect((await request.get(`/v1/users/${handle}`)).status()).toBe(404);
+    expect((await request.post('/v1/auth/login', { data: { handle, password: PASSWORD } })).status()).toBe(401);
+
+    await dialog.getByRole('link', { name: 'Go to the home page' }).click();
+    await expect(page).toHaveURL('/');
+    await page.reload();
+    await expect(page.locator('#auth-logout')).toBeHidden();
+  });
 });

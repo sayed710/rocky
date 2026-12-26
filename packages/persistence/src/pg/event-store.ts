@@ -327,32 +327,8 @@ export class PostgresEventStore implements EventStore {
   }
 
   /** Read active participation from durable creation and ending events, not projections. */
-  async findActiveGamesByPlayer(userId: string): Promise<ActiveGameRecord[]> {
-    const res = await this.pool.query<ActiveGameRow>(
-      `SELECT created.game_id, created.event_version, created.payload
-       FROM game_events AS created
-       WHERE created.seq = 0
-         AND created.type = 'GameCreated'
-         AND (
-           created.payload->'players' @> jsonb_build_object('white', $1::text)
-           OR created.payload->'players' @> jsonb_build_object('black', $1::text)
-         )
-         AND NOT EXISTS (
-           SELECT 1
-           FROM game_events AS ended
-           WHERE ended.game_id = created.game_id
-             AND ended.type = 'GameEnded'
-         )
-       ORDER BY created.server_ts DESC, created.game_id DESC`,
-      [userId],
-    );
-    return res.rows.map((row) => {
-      const event = upcast('GameCreated', Number(row.event_version), row.payload);
-      if (event.type !== 'GameCreated') {
-        throw new PersistenceError(`game ${row.game_id} starts with a non-GameCreated payload`);
-      }
-      return { gameId: row.game_id, players: { ...event.players } };
-    });
+  findActiveGamesByPlayer(userId: string): Promise<ActiveGameRecord[]> {
+    return activeGamesOf(this.pool, userId);
   }
 
   /** Hold a session advisory lock through response commitment without occupying the query pool or pinning waiting clients. */
@@ -410,6 +386,34 @@ export class PostgresEventStore implements EventStore {
   }
 }
 
+export async function activeGamesOf(db: Pick<PoolClient, 'query'>, userId: string): Promise<ActiveGameRecord[]> {
+  const res = await db.query<ActiveGameRow>(
+    `SELECT created.game_id, created.event_version, created.payload
+     FROM game_events AS created
+     WHERE created.seq = 0
+       AND created.type = 'GameCreated'
+       AND (
+         created.payload->'players' @> jsonb_build_object('white', $1::text)
+         OR created.payload->'players' @> jsonb_build_object('black', $1::text)
+       )
+       AND NOT EXISTS (
+         SELECT 1
+         FROM game_events AS ended
+         WHERE ended.game_id = created.game_id
+           AND ended.type = 'GameEnded'
+       )
+     ORDER BY created.server_ts DESC, created.game_id DESC`,
+    [userId],
+  );
+  return res.rows.map((row) => {
+    const event = upcast('GameCreated', Number(row.event_version), row.payload);
+    if (event.type !== 'GameCreated') {
+      throw new PersistenceError(`game ${row.game_id} starts with a non-GameCreated payload`);
+    }
+    return { gameId: row.game_id, players: { ...event.players } };
+  });
+}
+
 /** Serialize human-game creation against assistance response commitment for both participants. */
 export async function lockGameCreationPlayers(
   client: PoolClient,
@@ -418,7 +422,7 @@ export async function lockGameCreationPlayers(
   await lockPlayers(client,humanGamePlayerIds(events));
 }
 
-async function lockPlayers(client:PoolClient,players:readonly string[]){
+export async function lockPlayers(client:PoolClient,players:readonly string[]){
 
   if (players.length === 0) return;
   await client.query("SET LOCAL lock_timeout = '500ms'");
