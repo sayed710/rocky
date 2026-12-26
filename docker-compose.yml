@@ -58,6 +58,10 @@ services:
       # Helm deployments require Resend and fail startup when its configuration is missing.
       NODE_ENV: development
       EMAIL_PROVIDER: console
+      # Optional sign-in with Google (ADR-0189); empty values leave it off.
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      PUBLIC_WEB_ORIGIN: ${PUBLIC_WEB_ORIGIN:-http://localhost:${WEB_PORT:-3000}}
       # The Compose stack is served over localhost HTTP. The API otherwise defaults to Secure and
       # rejects this opt-out unless NODE_ENV is exactly development.
       REFRESH_COOKIE_SECURE: "false"

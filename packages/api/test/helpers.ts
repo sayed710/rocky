@@ -160,6 +160,8 @@ export interface HarnessOptions {
   readonly withoutEndgameTraining?: boolean;
   /** Compose no Coach, so `POST /v1/coach` answers 503 and `capabilities.coach` is false. */
   readonly withoutCoach?: boolean;
+  /** Sign-in with Google; without it its routes answer 503. */
+  readonly google?: import('../src/auth/google').GoogleSignIn;
   /** Inject an optional endgame training service. */
   readonly endgameTraining?: import('../src/endgames/endgame-training-service').EndgameTrainingService;
   /** Puzzles to train with; without them the trainer answers 503. */
@@ -321,6 +323,7 @@ export async function startHarness(
     ...(harnessOptions.puzzleGeneration ? { puzzleGeneration: harnessOptions.puzzleGeneration } : {}),
     ...(openingExploration ? { openingExploration } : {}),
     ...(endgameTraining ? { endgameTraining } : {}),
+    ...(harnessOptions.google ? { google: harnessOptions.google } : {}),
     ...(harnessOptions.gameReview ? { gameReview: harnessOptions.gameReview } : {}),
     ...(coach ? { coach } : {}),
     ...(studyPartner ? { studyPartner } : {}),

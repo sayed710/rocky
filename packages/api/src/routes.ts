@@ -39,6 +39,7 @@ import { gameSummariesWithPlayers } from './game-summary-players';
 import { WatchService } from './watch';
 import { seekViews } from './seek-views';
 import type { RequestMeta } from './auth/service';
+import { GOOGLE_COOKIE_TTL_SEC } from './auth/google';
 import { EMAIL_ADDRESS_PATTERN } from './email/address.js';
 import type { Repositories } from './deps';
 import { Game, GameError, classifySpeed, isHumanGamePlayers } from '@chess-platform/game';
@@ -56,6 +57,9 @@ import type { AuthPolicy } from './http/router';
 import {
   buildRefreshCookie,
   clearRefreshCookie,
+  buildGoogleCookie,
+  GOOGLE_COOKIE_NAME,
+  googleVisitCookieName,
   parseCookies,
   REFRESH_COOKIE_NAME,
 } from './http/cookie';
@@ -233,6 +237,7 @@ export interface RouteDeps {
    * Borrows the analysis subsystem; composes no AI provider.
    */
   readonly endgameTraining: import('./endgames/endgame-training-service').EndgameTrainingService | undefined;
+  readonly google: import('./auth/google').GoogleSignIn | undefined;
   /**
    * Optional Coach orchestrator (ADR-0129). Absent means `POST /v1/coach` answers 503.
    *
@@ -510,16 +515,7 @@ export function buildRouter(deps: RouteDeps): Router {
 
       const body = strictObject(ctx.body, ['handle', 'password', 'email', 'refreshToken']);
       if (body['refreshToken'] !== undefined) reqString(body, 'refreshToken');
-      const handle = reqString(body, 'handle', { trim: true, pattern: HANDLE_PATTERN });
-      // Engine bot handles are seeded by migration 0021 and must stay unclaimable: a human holding
-      // one turns that migration into a unique violation that blocks the deploy. `handle` is CITEXT
-      // in the schema, so the reservation is case-insensitive here too.
-      if (BOT_ACCOUNTS.some((bot) => bot.handle.toLowerCase() === handle.toLowerCase())) {
-        throw HttpError.conflict('handle is reserved');
-      }
-      if ([GUEST_HANDLE_PREFIX, DELETED_HANDLE_PREFIX].some((prefix) => handle.toLowerCase().startsWith(prefix.toLowerCase()))) {
-        throw HttpError.conflict('handle is reserved');
-      }
+      const handle = newHandle(body);
       const password = reqString(body, 'password', { min: 8, max: 1024 });
       // Required (audit P1-1): a password account's verified email is its step-up proof.
       const email = reqString(body, 'email', { max: 320, trim: true, pattern: EMAIL_ADDRESS_PATTERN });
@@ -528,6 +524,77 @@ export function buildRouter(deps: RouteDeps): Router {
         user: selfUser(result.user, result.roles),
         tokens: result.tokens,
       }, {
+        'Set-Cookie': buildRefreshCookie(result.tokens.refreshToken, refreshTokenTtlSec, cookieOpts),
+      });
+    },
+  );
+
+  const googleSignIn = (): NonNullable<typeof deps.google> => {
+    if (!deps.google) throw HttpError.unavailable('sign-in with Google is not set up here');
+    return deps.google;
+  };
+  const goTo = (url: string, cookie: string | null): HandlerResult =>
+    ({ status: 302, headers: { Location: url, 'Cache-Control': 'no-store', ...(cookie !== null && { 'Set-Cookie': cookie }) } });
+  const googleCookie = (ctx: RequestContext, name: string): string | undefined =>
+    parseCookies(headerString(ctx.headers['cookie']))[name];
+
+  router.get(
+    '/v1/auth/google',
+    doc({
+      summary: 'Go to Google to sign in. For a browser to open, not for a script to fetch',
+      tags: ['auth'],
+      responses: { 302: [undefined, "To Google's sign-in page"] },
+    }),
+    PUBLIC,
+    () => {
+      const { url, state, cookie } = googleSignIn().start();
+      return goTo(url, buildGoogleCookie(googleVisitCookieName(state), cookie, GOOGLE_COOKIE_TTL_SEC, cookieOpts));
+    },
+  );
+
+  router.get(
+    '/v1/auth/google/callback',
+    doc({
+      summary: 'Where Google sends the browser back to',
+      tags: ['auth'],
+      responses: { 302: [undefined, 'To the site, with `?google=` `in`, `name`, `taken` or `failed`'] },
+    }),
+    PUBLIC,
+    async (ctx) => {
+      const google = googleSignIn();
+      await admit([{ key: `google:ip:${ctx.ip ?? 'unknown'}`, limit: config.rateLimit.login.perIp }]);
+      const state = ctx.query.get('state') ?? '';
+      const visit = googleVisitCookieName(state);
+      const person = await google.finish({ state, code: ctx.query.get('code') }, googleCookie(ctx, visit));
+      // Only a visit that began here says what its cookie is called; anything else must not reach a header.
+      if (!person) return goTo(google.back('failed'), googleCookie(ctx, visit) === undefined ? null : buildGoogleCookie(visit, '', 0, cookieOpts));
+      const result = await auth.signInWithGoogle(person, meta(ctx));
+      if (result === 'taken') return goTo(google.back('taken'), buildGoogleCookie(visit, '', 0, cookieOpts));
+      if (result === 'newcomer') return goTo(google.back('name'), buildGoogleCookie(GOOGLE_COOKIE_NAME, google.remember(person), GOOGLE_COOKIE_TTL_SEC, cookieOpts));
+      return goTo(google.back('in'), buildRefreshCookie(result.tokens.refreshToken, refreshTokenTtlSec, cookieOpts));
+    },
+  );
+
+  router.post(
+    '/v1/auth/google/register',
+    doc({
+      summary: 'Choose a name after signing in with Google for the first time',
+      tags: ['auth'],
+      requestSchema: 'GoogleRegisterRequest',
+      responses: {
+        201: ['AuthResponse', 'Account created, with a verified address and no password'],
+        409: ['Error', 'Handle taken, or `details.reason` = `google_taken` or `google_expired`: sign in with Google again'],
+      },
+    }),
+    PUBLIC,
+    async (ctx) => {
+      const google = googleSignIn();
+      await admit([{ key: `register:ip:${ctx.ip ?? 'unknown'}`, limit: config.rateLimit.register.perIp }]);
+      const handle = newHandle(strictObject(ctx.body, ['handle']));
+      const person = google.recall(googleCookie(ctx, GOOGLE_COOKIE_NAME));
+      if (!person) throw HttpError.conflict('sign in with Google again', { reason: 'google_expired' });
+      const result = await auth.registerWithGoogle(person, handle, meta(ctx), resolveRefreshToken(ctx));
+      return json(201, { user: selfUser(result.user, result.roles), tokens: result.tokens }, {
         'Set-Cookie': buildRefreshCookie(result.tokens.refreshToken, refreshTokenTtlSec, cookieOpts),
       });
     },
@@ -722,7 +789,7 @@ export function buildRouter(deps: RouteDeps): Router {
       requestSchema: 'DeleteAccountRequest',
       responses: {
         204: [undefined, 'Deleted. Games stay, under a name that says nothing'],
-        403: ['Error', '`details.reason` = `wrong_password`'],
+        403: ['Error', '`details.reason` = `wrong_password`, or `no_password`: set one with a password reset first'],
         409: ['Error', '`details.reason` = `active_human_game`, `in_tournament` or `owns_team`: finish, leave or hand over first'],
         503: ['Error', 'Game creation coordination is temporarily unavailable'],
         429: ['Error', 'Too many attempts'],
@@ -7418,6 +7485,19 @@ function resolveRefreshToken(ctx: RequestContext): string | undefined {
     if (typeof raw === 'string') return raw;
   }
   return undefined;
+}
+
+/** The name for a new account: well formed, and not one the site keeps for itself. */
+function newHandle(body: Record<string, unknown>): string {
+  const handle = reqString(body, 'handle', { trim: true, pattern: HANDLE_PATTERN });
+  const lower = handle.toLowerCase();
+  // Engine bot handles are seeded by migration 0021 and must stay unclaimable: a human holding one turns that migration
+  // into a unique violation that blocks the deploy. `handle` is CITEXT in the schema, so case does not matter here either.
+  if (BOT_ACCOUNTS.some((bot) => bot.handle.toLowerCase() === lower)
+    || [GUEST_HANDLE_PREFIX, DELETED_HANDLE_PREFIX].some((prefix) => lower.startsWith(prefix.toLowerCase()))) {
+    throw HttpError.conflict('handle is reserved');
+  }
+  return handle;
 }
 
 /** Safely extract a single string from a header that may be a string or array. */

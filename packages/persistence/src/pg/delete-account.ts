@@ -7,7 +7,7 @@ import { activeGamesOf, lockPlayers } from './event-store';
 
 /** Rows that are about this account alone. They go with it. */
 export const DELETED_WITH_ACCOUNT = [
-  'credentials.user_id', 'webauthn_credentials.user_id', 'webauthn_login_challenges.user_id', 'identity_tokens.user_id',
+  'credentials.user_id', 'google_accounts.user_id', 'webauthn_credentials.user_id', 'webauthn_login_challenges.user_id', 'identity_tokens.user_id',
   'sessions.user_id', 'roles.user_id', 'ratings.user_id',
   'seeks.creator_id', 'seeks.recipient_id', 'direct_seeks.creator_id', 'direct_seeks.recipient_id',
   'social_follows.follower_id', 'social_follows.followee_id', 'social_blocks.blocker_id', 'social_blocks.blocked_id',

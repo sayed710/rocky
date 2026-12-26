@@ -175,6 +175,7 @@ The script:
 | `EMAIL_FROM` | none | Production | One plain sender address |
 | `PUBLIC_WEB_ORIGIN` | none | Production | Trusted HTTPS origin for reset/verification fragment links |
 | `EMAIL_TIMEOUT_MS` | `5000` | No | Provider timeout, integer 100–30000 ms |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | none | No | Keys of a Google OAuth web client whose redirect URI is `PUBLIC_WEB_ORIGIN` followed by `/v1/auth/google/callback` (ADR-0189). Without them the site offers no sign-in with Google; one without the other stops the API |
 | `REFRESH_COOKIE_SECURE` | `true` (`false` in Compose) | No | Exact boolean string controlling the refresh cookie's `Secure` attribute. `false` is accepted only with `NODE_ENV=development`. |
 
 
