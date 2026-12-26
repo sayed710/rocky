@@ -8,6 +8,7 @@ const ROUTE_SURFACE_IDS: Readonly<Record<Route['name'], string | null>> = {
   'puzzle-themes': 'puzzle-themes',
   'puzzle-run': 'puzzle-set',
   solo: 'solo',
+  'rating-guess': 'rating-guess',
   analysis: 'analysis-page',
   mistakes: 'mistakes-page',
   game: 'game-main',
@@ -57,7 +58,7 @@ export function applyRouteSurface(doc: Document, route: Route): void {
   const activeSurfaceId = ROUTE_SURFACE_IDS[route.name];
   const isGameRoute = route.name === 'game';
   // These boards use the same full-height screen.
-  doc.body.classList.toggle('route-game', isGameRoute || ['analysis', 'mistakes', 'puzzles', 'puzzle-run', 'solo', 'endgame', 'opening', 'broadcast-game'].includes(route.name));
+  doc.body.classList.toggle('route-game', isGameRoute || ['analysis', 'mistakes', 'puzzles', 'puzzle-run', 'solo', 'rating-guess', 'endgame', 'opening', 'broadcast-game'].includes(route.name));
 
   for (const surfaceId of Object.values(ROUTE_SURFACE_IDS)) {
     if (surfaceId === null) continue;

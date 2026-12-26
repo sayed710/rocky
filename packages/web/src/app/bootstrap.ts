@@ -82,6 +82,7 @@ import { mountTrainingPage } from './training-page.js';
 import { mountPuzzleRun } from './puzzle-run.js';
 import { mountPuzzleThemes } from './puzzle-themes.js';
 import { mountSolo } from './solo-page.js';
+import { mountRatingGuess } from './rating-guess.js';
 import { mountMistakesPage } from './mistakes-page.js';
 import { mountPuzzleTrainer } from './puzzle-trainer.js';
 import { mountPublicDocument, type MountedPublicDocument } from './public-document.js';
@@ -706,6 +707,12 @@ export function bootstrap(
   const soloEl = doc.getElementById('solo');
   if (soloEl && route.name === 'solo') {
     return createBootstrapped(app, auth, theme, shellLocalization, { analysis: mountSolo({ doc, root: soloEl, i18n: app.i18n, mode: route.mode }) });
+  }
+
+  // --- Guess the rating (/guess-the-rating) ---
+  const ratingGuessEl = doc.getElementById('rating-guess');
+  if (ratingGuessEl && route.name === 'rating-guess') {
+    return createBootstrapped(app, auth, theme, shellLocalization, { analysis: mountRatingGuess({ doc, root: ratingGuessEl, i18n: app.i18n }) });
   }
 
   // --- Puzzles without a rating: a run, a theme, those missed ---
