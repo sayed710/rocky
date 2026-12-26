@@ -9,23 +9,24 @@ export interface GameSummaryWithPlayers extends GameSummaryView {
   readonly blackRating: number | null;
 }
 
-/** Name both seats of a game. A seat with no account behind it, or no rating in this pool, is null. */
-export async function gameSummaryWithPlayers(
-  game: GameSummaryRow,
+/** Name both seats of each game. A seat with no account behind it, or no rating in the pool of the game, is null. */
+export async function gameSummariesWithPlayers(
+  games: readonly GameSummaryRow[],
   repos: { readonly users: UsersRepository; readonly ratings: RatingsRepository },
-): Promise<GameSummaryWithPlayers> {
-  const ids = [game.whiteId, game.blackId].filter((id): id is string => id !== null);
-  const pools = ids.map((userId) => ({ userId, variant: game.variant, speed: game.speed as RatingRow['speed'] }));
-  const [users, ratings] = ids.length === 0
+): Promise<GameSummaryWithPlayers[]> {
+  const poolKey = (userId: string | null, { variant, speed }: { readonly variant: string; readonly speed: string }): string => `${userId} ${variant} ${speed}`;
+  const pools = new Map(games.flatMap((game) => [game.whiteId, game.blackId].flatMap((userId) =>
+    (userId === null ? [] : [[poolKey(userId, game), { userId, variant: game.variant, speed: game.speed as RatingRow['speed'] }] as const]))));
+  const [users, ratings] = pools.size === 0
     ? [[], []]
-    : await Promise.all([repos.users.findByIds(ids), repos.ratings.getMany(pools)]);
+    : await Promise.all([repos.users.findByIds([...new Set([...pools.values()].map(({ userId }) => userId))]), repos.ratings.getMany([...pools.values()])]);
   const handles = new Map(users.map((user) => [user.id, user.handle]));
-  const byUser = new Map(ratings.map((row) => [row.userId, row.rating]));
-  return {
+  const byPool = new Map(ratings.map((row) => [poolKey(row.userId, row), row.rating]));
+  return games.map((game) => ({
     ...gameSummaryView(game),
     whiteHandle: handles.get(game.whiteId ?? '') ?? null,
     blackHandle: handles.get(game.blackId ?? '') ?? null,
-    whiteRating: byUser.get(game.whiteId ?? '') ?? null,
-    blackRating: byUser.get(game.blackId ?? '') ?? null,
-  };
+    whiteRating: byPool.get(poolKey(game.whiteId, game)) ?? null,
+    blackRating: byPool.get(poolKey(game.blackId, game)) ?? null,
+  }));
 }

@@ -22,6 +22,7 @@ const ROUTE_SURFACE_IDS: Readonly<Record<Route['name'], string | null>> = {
   courses: 'courses',
   course: 'course',
   lesson: 'lesson',
+  watch: 'watch',
   endgames: 'endgames',
   endgame: 'endgame-page',
   studies: 'studies',

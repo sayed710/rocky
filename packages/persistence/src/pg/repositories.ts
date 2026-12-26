@@ -760,6 +760,28 @@ export class PgGamesRepository implements GamesRepository {
     );
     return res.rows.map(toGame);
   }
+
+  async live({ speed, playerId }: { readonly speed?: Speed; readonly playerId?: string }, now: Date, limit: number): Promise<GameSummaryRow[]> {
+    const { rows } = await this.pool.query<GameDbRow>(
+      `SELECT ${GAME_COLS.replaceAll(/\w+/g, 'g.$&')}
+       FROM flag_deadlines d JOIN games g ON g.id = d.game_id
+       LEFT JOIN ratings w ON w.user_id = g.white_id AND w.variant = g.variant AND w.speed = g.speed
+       LEFT JOIN ratings b ON b.user_id = g.black_id AND b.variant = g.variant AND b.speed = g.speed
+       WHERE d.due_ms > $1 AND g.result IS NULL AND ($2::uuid IS NULL OR $2 IN (g.white_id, g.black_id))
+         AND CASE WHEN $3::text IS NULL THEN g.speed <> 'correspondence' ELSE g.speed = $3 END
+       ORDER BY g.rated DESC, coalesce(w.rating, 0) + coalesce(b.rating, 0) DESC, g.id LIMIT $4`,
+      [now.getTime(), playerId ?? null, speed ?? null, limit]);
+    return rows.map(toGame);
+  }
+
+  async latestFinished(speed: Speed | undefined, limit: number): Promise<GameSummaryRow[]> {
+    // Speed by speed, so that one index answers for each of them and for all together.
+    const { rows } = await this.pool.query<GameDbRow>(
+      `SELECT g.* FROM unnest($1::text[]) s(speed) CROSS JOIN LATERAL (
+         SELECT ${GAME_COLS} FROM games WHERE speed = s.speed AND result <> '*' AND ply_count >= 10 ORDER BY ended_at DESC, id DESC LIMIT $2
+       ) g ORDER BY g.ended_at DESC, g.id DESC LIMIT $2`, [speed ? [speed] : SPEEDS, limit]);
+    return rows.map(toGame);
+  }
 }
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

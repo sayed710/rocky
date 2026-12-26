@@ -43,6 +43,7 @@ const ALLOWED_IMPORTERS = [
   'packages/api/src/game-review/finished-game-review.ts',
   'packages/api/src/tournament/durable-finished-game.ts',
   'packages/api/src/tournament/durable-live-view.ts',
+  'packages/api/src/watch.ts',
 ];
 
 test('only the reviewed finished-game readers import the stored-history replay or its key', () => {

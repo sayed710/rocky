@@ -249,6 +249,10 @@ export interface RateLimitConfig {
     readonly perUser: RateLimitEndpointConfig;
     readonly perIp: RateLimitEndpointConfig;
   };
+  /** Public: replays what one player is playing, for each request. The page of all games shares its answers. */
+  readonly playerGames: {
+    readonly perIp: RateLimitEndpointConfig;
+  };
   /** Public: works a whole rating history out. */
   readonly ratingStats: {
     readonly perIp: RateLimitEndpointConfig;
@@ -462,6 +466,9 @@ export const DEFAULT_RATE_LIMIT: RateLimitConfig = {
     perUser: { maxRequests: 6, windowMs: 10 * 60 * 1000 }, // 6 / 10 min
     perIp: { maxRequests: 18, windowMs: 10 * 60 * 1000 }, // 18 / 10 min
   },
+  playerGames: {
+    perIp: { maxRequests: 120, windowMs: 60 * 1000 }, // 120 / min
+  },
   // Up to 10,000 rows are read and summed for one answer. A person opens a pool at a time.
   ratingStats: {
     perIp: { maxRequests: 120, windowMs: 60 * 1000 }, // 120 / min
@@ -494,8 +501,8 @@ function validateCors(cors: CorsConfig): void {
 
 const USER_AND_IP = ['perUser', 'perIp'] as const;
 
-/** The budgets on writes that {@link validateWriteRateLimits} checks, with their dimensions. */
-const WRITE_RATE_LIMITS = {
+/** The budgets that {@link validateRateLimits} checks, with their dimensions. */
+const CHECKED_RATE_LIMITS = {
   guest: ['perIp'],
   seekCreation: USER_AND_IP,
   conversationCreation: USER_AND_IP,
@@ -509,12 +516,14 @@ const WRITE_RATE_LIMITS = {
   playerReport: ['perUser', 'perUserDaily', 'perIp'],
   playerReportRepeat: ['perPair'],
   engineGame: USER_AND_IP,
+  playerGames: ['perIp'],
+  ratingStats: ['perIp'],
 } as const;
 
-/** Fail startup on missing or unusable write budgets, including untyped runtime input. */
-function validateWriteRateLimits(rateLimit: RateLimitConfig): void {
-  for (const [name, dimensions] of Object.entries(WRITE_RATE_LIMITS)) {
-    const policy = rateLimit[name as keyof typeof WRITE_RATE_LIMITS] as Record<string, RateLimitEndpointConfig | undefined> | undefined;
+/** Fail startup on missing or unusable budgets, including untyped runtime input. */
+function validateRateLimits(rateLimit: RateLimitConfig): void {
+  for (const [name, dimensions] of Object.entries(CHECKED_RATE_LIMITS)) {
+    const policy = rateLimit[name as keyof typeof CHECKED_RATE_LIMITS] as Record<string, RateLimitEndpointConfig | undefined> | undefined;
     for (const dimension of dimensions) {
       const limit = policy?.[dimension];
       if (
@@ -576,7 +585,7 @@ export function resolveConfig(
   const trustProxy = input.trustProxy ?? resolveTrustProxyEnv(env['TRUST_PROXY']);
   validateTrustProxy(trustProxy);
   const rateLimit = input.rateLimit ?? DEFAULT_RATE_LIMIT;
-  validateWriteRateLimits(rateLimit);
+  validateRateLimits(rateLimit);
   return {
     accessTokenSecret,
     accessTokenTtlSec: input.accessTokenTtlSec ?? DEFAULT_ACCESS_TOKEN_TTL_SEC,

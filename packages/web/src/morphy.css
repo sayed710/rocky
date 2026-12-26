@@ -315,8 +315,9 @@ select :is(option,optgroup){background-color:var(--bg);color:var(--fg)}
 .home-seeks .seek-filter:focus-within .seek-filter-help{position:static;clip-path:none;width:100%;height:auto;text-align:end}
 .home-seeks .seek-filter{margin-bottom:12px}
 @media(min-width:860px){
-  .home-seeks{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:24px;align-items:center}
-  .home-seeks h2{margin:0 0 12px}
+  .home-seeks{display:grid;grid-template-columns:auto auto minmax(0,1fr);column-gap:24px;align-items:center}
+  .home-seeks :is(h2,.watch-link){margin:0 0 12px}
+  .home-seeks h2{line-height:44px}
   .home-seeks #seek-list,.home-seeks #lobby-error{grid-column:1/-1}
   .home-seeks .seek-filter{display:flex;align-items:center;justify-content:end;gap:12px;flex-wrap:wrap}
 }

@@ -1,6 +1,6 @@
 /** The computer opponents: which engine, how strong, and what to call them. */
 import { ENGINE_BOT_USER_IDS } from '@chess-platform/game';
-import type { AnalysisEngine, BotLevel } from '../api/models.js';
+import type { AnalysisEngine, BotLevel, GameSummary } from '../api/models.js';
 import type { I18n } from '../i18n/index.js';
 
 export const BOT_ENGINES = ['stockfish', 'leela'] as const satisfies readonly AnalysisEngine[];
@@ -22,4 +22,10 @@ export function botName(level: BotLevel, i18n: I18n): string {
   }
   const [engine, step] = level.split('-') as [AnalysisEngine, BotStep];
   return i18n.t('bot.levelDesc', { engine: ENGINE_NAMES[engine], level: step });
+}
+
+/** What to call one seat of a game: an engine by its level, a person by name, null when nobody can say. */
+export function seatName(game: GameSummary, side: 'white' | 'black', i18n: I18n): string | null {
+  const level = botLevelOf(game[`${side}Id`] ?? '');
+  return level ? botName(level, i18n) : game[`${side}Handle`] ?? null;
 }

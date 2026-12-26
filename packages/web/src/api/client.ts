@@ -74,6 +74,7 @@ import type {
   UserProfile,
   Speed,
   Variant,
+  WatchedGames,
   TeamList,
   TeamMemberList,
   TeamMembership,
@@ -719,6 +720,11 @@ export class GamesApi {
     return this.execute<GameSummary>({
       method: 'GET', path: `/v1/games/${encodeURIComponent(id)}`, ...(signal !== undefined ? { signal } : {}),
     });
+  }
+
+  /** Games being played now, and the latest finished ones; or what one player is playing. */
+  live(query: { readonly speed?: Speed; readonly player?: string }): Promise<WatchedGames> {
+    return this.execute<WatchedGames>({ method: 'GET', path: '/v1/games/live', query: { ...query } });
   }
 
   createVsBot(body: CreateBotGameRequest): Promise<GameSummary> {

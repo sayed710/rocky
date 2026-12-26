@@ -49,6 +49,7 @@ import { mountSearch } from './search-mount.js';
 import type { LearningController } from './learning-controller.js';
 import { mountCourseDetail, mountCourseList, mountLesson } from './learning-mounts.js';
 import { ENDGAMES } from './endgame-catalog.js';
+import { mountWatch } from './watch-page.js';
 import { mountEndgameList } from './endgame-list.js';
 import { mountEndgameTrainer } from './endgame-trainer.js';
 import type { StudiesController } from './studies-controller.js';
@@ -97,6 +98,7 @@ export interface BootstrappedDisposables {
   readonly forum: ForumController | null;
   readonly learning: LearningController | null;
   readonly endgames: { dispose(): void } | null;
+  readonly watch: { dispose(): void } | null;
   readonly studies: StudiesController | null;
   readonly passkeys: { dispose: () => void } | null;
   readonly passwordReset: { dispose: () => void } | null;
@@ -140,6 +142,7 @@ function createBootstrapped(
     forum: null,
     learning: null,
     endgames: null,
+    watch: null,
     studies: null,
     passkeys: null,
     passwordReset: null,
@@ -223,7 +226,7 @@ export function bootstrap(
   const activeResetToken = showPasswordReset ? captureAndStripToken('/password-reset') : null;
   const activeVerificationToken = showEmailVerify ? captureAndStripToken('/email-verify') : null;
   // Complete route surfaces of their own: the sign-in form would sit above the page's content.
-  const hideAuthSection = route.name === 'puzzle-library' || route.name === 'endgames' || route.name === 'endgame' || showPasswordReset || showEmailVerify || route.name === 'not-found'
+  const hideAuthSection = route.name === 'puzzle-library' || route.name === 'watch' || route.name === 'endgames' || route.name === 'endgame' || showPasswordReset || showEmailVerify || route.name === 'not-found'
     || route.name === 'public-document';
 
   const config = deps?.config ?? resolveConfig();
@@ -843,6 +846,12 @@ export function bootstrap(
   if (endgamePage && route.name === 'endgame') {
     const endgame = ENDGAMES.find(({ id }) => id === route.id)!;
     return createBootstrapped(app, auth, theme, shellLocalization, { endgames: mountEndgameTrainer({ doc, root: endgamePage, i18n: app.i18n, endgame }) });
+  }
+
+  // --- Games being played now (/watch) ---
+  const watched = doc.getElementById('watched-games');
+  if (watched && route.name === 'watch') {
+    return createBootstrapped(app, auth, theme, shellLocalization, { watch: mountWatch({ doc, root: watched, client: app.api, i18n: app.i18n }) });
   }
 
   // --- Courses list view (/courses) ---

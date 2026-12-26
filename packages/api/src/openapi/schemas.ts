@@ -328,10 +328,10 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
       whiteId: nullable({ type: 'string', format: 'uuid' }),
       blackId: nullable({ type: 'string', format: 'uuid' }),
       opponentHandle: nullableString,
-      whiteHandle: { type: ['string', 'null'], description: 'Returned by the single-game endpoint only.' },
-      blackHandle: { type: ['string', 'null'], description: 'Returned by the single-game endpoint only.' },
-      whiteRating: { type: ['number', 'null'], description: "White's current rating in this game's variant and speed pool; single-game endpoint only. Null when unrated there." },
-      blackRating: { type: ['number', 'null'], description: "Black's current rating in this game's variant and speed pool; single-game endpoint only. Null when unrated there." },
+      whiteHandle: { type: ['string', 'null'], description: 'Returned by the single-game and live endpoints only.' },
+      blackHandle: { type: ['string', 'null'], description: 'Returned by the single-game and live endpoints only.' },
+      whiteRating: { type: ['number', 'null'], description: "White's current rating in this game's variant and speed pool; single-game and live endpoints only. Null when unrated there." },
+      blackRating: { type: ['number', 'null'], description: "Black's current rating in this game's variant and speed pool; single-game and live endpoints only. Null when unrated there." },
       result: nullableString,
       termination: nullableString,
       plyCount: { type: 'integer' },
@@ -585,6 +585,23 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
     ]
   },
 
+  WatchedGames: {
+    type: 'object', required: ['live', 'finished'],
+    properties: {
+      live: { type: 'array', items: { $ref: '#/components/schemas/WatchedGame' } },
+      finished: { type: 'array', description: 'Newest first. Empty when a player was asked for.', items: { $ref: '#/components/schemas/WatchedGame' } },
+    },
+  },
+  WatchedGame: {
+    type: 'object', required: ['game', 'fen', 'lastMove', 'clock', 'running'],
+    properties: {
+      game: { $ref: '#/components/schemas/GameSummary' },
+      fen: { type: 'string' },
+      lastMove: nullable({ type: 'string', description: 'In UCI.' }),
+      clock: nullable({ type: 'object', required: ['w', 'b'], description: 'Milliseconds left at this moment.', properties: { w: { type: 'integer' }, b: { type: 'integer' } } }),
+      running: nullable({ type: 'string', description: 'Whose clock is running: `w` or `b`.' }),
+    },
+  },
   LiveBoard: {
     type: 'object',
     required: ['gameId', 'white', 'black', 'ply', 'turn', 'fen', 'fenHash', 'clock', 'status'],

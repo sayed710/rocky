@@ -24,6 +24,7 @@ const TITLES: Readonly<Record<Route['name'], MessageKey | null>> = {
   courses: 'learning.courses.title',
   course: 'learning.courses.title',
   lesson: 'learning.courses.title',
+  watch: 'watch.title',
   endgames: 'learning.endgames.title',
   endgame: 'learning.endgames.title',
   studies: 'learning.studies.title',

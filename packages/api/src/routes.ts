@@ -27,13 +27,15 @@ import {
   PlayerLockUnavailableError,
   ConcurrencyError,
   SEEK_TTL_MS,
+  SPEEDS,
   type NewNotification,
   type RatingRow,
   type TournamentsRepository,
 } from '@chess-platform/persistence';
 import { moderationReportSummaryView, moderationReportView, playerReportReceiptView } from './moderation/report-presenters';
 import { AuthService } from './auth/service';
-import { gameSummaryWithPlayers } from './game-summary-players';
+import { gameSummariesWithPlayers } from './game-summary-players';
+import { WatchService } from './watch';
 import { seekViews } from './seek-views';
 import type { RequestMeta } from './auth/service';
 import { EMAIL_ADDRESS_PATTERN } from './email/address.js';
@@ -2335,6 +2337,32 @@ export function buildRouter(deps: RouteDeps): Router {
     },
   );
 
+  const watch = new WatchService(repos, clock);
+  router.get(
+    '/v1/games/live',
+    doc({
+      summary: 'Games being played now, the strongest first, and the latest finished ones, each with its position',
+      tags: ['games'],
+      params: [
+        { name: 'speed', in: 'query', required: false, description: 'Only this speed. Daily games are left out unless `correspondence` is asked for.', schema: { type: 'string', enum: [...SPEEDS] } },
+        { name: 'player', in: 'query', required: false, description: 'Only the live games of this handle, at any speed but daily.', schema: { type: 'string' } },
+      ],
+      responses: { 200: ['WatchedGames', 'What there is to watch'], 404: ['Error', 'No such player'], 422: ['Error', 'Bad speed'], 429: ['Error', 'Too many requests'] },
+    }),
+    PUBLIC,
+    async (ctx) => {
+      const player = ctx.query.get('player');
+      if (player !== null) {
+        await admit([{ key: `player-games:ip:${ctx.ip ?? 'unknown'}`, limit: config.rateLimit.playerGames.perIp }]);
+        return json(200, { live: await watch.of((await findUserByHandle(repos, player)).id), finished: [] });
+      }
+      const asked = ctx.query.get('speed');
+      const speed = asked === null ? undefined : parseSpeed(asked);
+      const [live, finished] = await Promise.all([watch.live(speed), watch.finished(speed)]);
+      return json(200, { live, finished });
+    },
+  );
+
   router.get(
     '/v1/games/:id',
     doc({
@@ -2347,7 +2375,7 @@ export function buildRouter(deps: RouteDeps): Router {
     async (ctx) => {
       const game = await repos.games.findById(ctx.params['id']!);
       if (!game) throw HttpError.notFound('game not found');
-      return json(200, await gameSummaryWithPlayers(game, repos));
+      return json(200, (await gameSummariesWithPlayers([game], repos))[0]);
     },
   );
 

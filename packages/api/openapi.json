@@ -3821,6 +3821,95 @@
         }
       }
     },
+    "/v1/games/live": {
+      "get": {
+        "summary": "Games being played now, the strongest first, and the latest finished ones, each with its position",
+        "tags": [
+          "games"
+        ],
+        "operationId": "get_v1_games_live",
+        "responses": {
+          "200": {
+            "description": "What there is to watch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchedGames"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such player",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Bad speed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "speed",
+            "in": "query",
+            "required": false,
+            "description": "Only this speed. Daily games are left out unless `correspondence` is asked for.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ultrabullet",
+                "bullet",
+                "blitz",
+                "rapid",
+                "classical",
+                "correspondence"
+              ]
+            }
+          },
+          {
+            "name": "player",
+            "in": "query",
+            "required": false,
+            "description": "Only the live games of this handle, at any speed but daily.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
     "/v1/games/{id}": {
       "get": {
         "summary": "Get a game summary",
@@ -16647,28 +16736,28 @@
               "string",
               "null"
             ],
-            "description": "Returned by the single-game endpoint only."
+            "description": "Returned by the single-game and live endpoints only."
           },
           "blackHandle": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Returned by the single-game endpoint only."
+            "description": "Returned by the single-game and live endpoints only."
           },
           "whiteRating": {
             "type": [
               "number",
               "null"
             ],
-            "description": "White's current rating in this game's variant and speed pool; single-game endpoint only. Null when unrated there."
+            "description": "White's current rating in this game's variant and speed pool; single-game and live endpoints only. Null when unrated there."
           },
           "blackRating": {
             "type": [
               "number",
               "null"
             ],
-            "description": "Black's current rating in this game's variant and speed pool; single-game endpoint only. Null when unrated there."
+            "description": "Black's current rating in this game's variant and speed pool; single-game and live endpoints only. Null when unrated there."
           },
           "result": {
             "type": [
@@ -17447,6 +17536,79 @@
             "$ref": "#/components/schemas/ArenaStandingList"
           }
         ]
+      },
+      "WatchedGames": {
+        "type": "object",
+        "required": [
+          "live",
+          "finished"
+        ],
+        "properties": {
+          "live": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WatchedGame"
+            }
+          },
+          "finished": {
+            "type": "array",
+            "description": "Newest first. Empty when a player was asked for.",
+            "items": {
+              "$ref": "#/components/schemas/WatchedGame"
+            }
+          }
+        }
+      },
+      "WatchedGame": {
+        "type": "object",
+        "required": [
+          "game",
+          "fen",
+          "lastMove",
+          "clock",
+          "running"
+        ],
+        "properties": {
+          "game": {
+            "$ref": "#/components/schemas/GameSummary"
+          },
+          "fen": {
+            "type": "string"
+          },
+          "lastMove": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "In UCI."
+          },
+          "clock": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "w",
+              "b"
+            ],
+            "description": "Milliseconds left at this moment.",
+            "properties": {
+              "w": {
+                "type": "integer"
+              },
+              "b": {
+                "type": "integer"
+              }
+            }
+          },
+          "running": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Whose clock is running: `w` or `b`."
+          }
+        }
       },
       "LiveBoard": {
         "type": "object",

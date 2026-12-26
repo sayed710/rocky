@@ -1476,6 +1476,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
   // cannot open a window between them; and an ended game never goes live again.
   let boardFinished = false;
   const tournamentLink = doc.getElementById('game-tournament');
+  const watchLink = doc.getElementById('game-watch');
   const tournament = new URLSearchParams(doc.defaultView?.location?.search ?? '').get('tournament');
   if (tournament) tournamentLink?.setAttribute('href', `/tournaments/${encodeURIComponent(tournament)}`);
   const syncBoardOwnership = (): void => {
@@ -1510,6 +1511,7 @@ export function mountGame(deps: GameMountDependencies): MountedGame {
       }
     }
 
+    if (watchLink) watchLink.hidden = state.role !== 'spectator';
     if (metaRoleEl) {
       const roleText = state.role === 'white' ? i18n.t('game.role.playingWhite')
         : state.role === 'black' ? i18n.t('game.role.playingBlack')

@@ -501,6 +501,7 @@ export const arMessages = {
   "tournaments.commentary.standingsAfterRound": "الترتيب بعد الجولة {round}",
   "learning.navCourses": "الدورات",
   "learning.navEndgames": "تدريب النهايات",
+  "watch.title": "شاهد المباريات",
   "learning.navStudies": "الدراسات",
   "learning.endgames.title": "تدريب النهايات",
   "learning.mistakes.title": "تعلّم من أخطائك",
