@@ -15,7 +15,8 @@ A profile showed one number for each rating pool. It did not say how the player 
    lost. It is public, like the games themselves.
 2. The API reads the rated games of the pool in the order their ratings were applied and works everything out in one
    pass (`rating-stats.ts`). `rating_applications` gets a number that says this order, because end times can tie or
-   disagree with it. Two indexes on it bound the read, and one address may ask 120 times a minute.
+   disagree with it. The number is added, filled in for old rows and indexed in separate migrations, so that ratings
+   can be written while they run. Two indexes on it bound the read, and one address may ask 120 times a minute.
 3. The graph has a point for every game up to 300 games. Beyond that it has the last rating of each day.
 4. The profile opens on the pool that was played last. The shortest period with enough games to show is selected.
 
