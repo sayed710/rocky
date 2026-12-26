@@ -188,6 +188,20 @@ export interface RatingView {
 }
 
 /** One rating pool of a player, from their rated games (ADR-0186). */
+/** A game to look at while it is played: the position, and what each clock has left. */
+export interface WatchedGame {
+  readonly game: GameSummary;
+  readonly fen: string;
+  readonly lastMove: string | null;
+  readonly clock: { readonly w: number; readonly b: number } | null;
+  readonly running: 'w' | 'b' | null;
+}
+
+export interface WatchedGames {
+  readonly live: readonly WatchedGame[];
+  readonly finished: readonly WatchedGame[];
+}
+
 export interface RatingStats {
   readonly games: number;
   /** Oldest first, never empty. */

@@ -15,6 +15,7 @@
  * - `/leaderboard` → variant leaderboard
  * - `/tournaments` → tournaments list
  * - `/tournaments/{id}` → tournament detail
+ * - `/watch` → the games being played now
  * - `/endgames`, `/endgames/{id}` → endgames to practise, and one of them
  * - `/search` → search
  * - `/password-reset` → password recovery form (optional ?token=...)
@@ -56,6 +57,7 @@ export type Route =
   | { readonly name: 'courses' }
   | { readonly name: 'course'; readonly slug: string }
   | { readonly name: 'lesson'; readonly id: string }
+  | { readonly name: 'watch' }
   | { readonly name: 'endgames' }
   | { readonly name: 'endgame'; readonly id: string }
   | { readonly name: 'studies' }
@@ -121,6 +123,7 @@ export function parseRoute(pathname: string): Route {
       ? { name: 'course', slug: decodeSegment(segments[1]!) }
       : { name: 'not-found' };
   }
+  if (segments[0] === 'watch' && segments.length === 1) return { name: 'watch' };
   if (segments[0] === 'endgames') {
     if (segments.length === 1) return { name: 'endgames' };
     const endgame = segments.length === 2 && ENDGAMES.find(({ id }) => id === segments[1]);
@@ -204,6 +207,8 @@ export function routeToPath(route: Route): string {
       return `/courses/${route.slug}`;
     case 'lesson':
       return `/lessons/${route.id}`;
+    case 'watch':
+      return '/watch';
     case 'endgames':
       return '/endgames';
     case 'endgame':

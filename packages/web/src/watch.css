@@ -1,0 +1,47 @@
+/* What is being played now. */
+.watch{width:min(1240px,100%);box-sizing:border-box;margin:0 auto;padding:16px}
+.watch h2{margin:0 0 12px;font-size:1.5rem}
+.watch h3{margin:28px 0 12px;font-size:1.2rem}
+.watch-tabs{display:flex;flex-wrap:wrap;gap:8px;margin-block-end:16px}
+.watch-tabs button{min-height:40px;padding:6px 16px;border:1px solid var(--line);border-radius:999px;color:var(--fg);background:none;font:inherit;font-size:.9rem;cursor:pointer}
+.watch-tabs button:hover{border-color:var(--brand)}
+.watch-tabs button[aria-pressed=true]{border-color:var(--brand);background:var(--panel-strong);font-weight:700}
+.watch-tabs button:focus-visible,.watch-card:focus-visible{outline:3px solid var(--sel);outline-offset:2px}
+.watch-note:not(:empty){display:flex;flex-wrap:wrap;align-items:center;gap:12px 18px;padding:18px;border:1px dashed var(--line);border-radius:14px;color:var(--muted)}
+.watch-note p{margin:0}
+.watch-note .button{display:inline-flex;align-items:center;min-height:44px;text-decoration:none}
+.watch-games{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));grid-auto-flow:dense;gap:14px;margin:0;padding:0;list-style:none}
+.watch-games:empty{display:none}
+.watch-games li{display:grid;min-width:0}
+.watch-card{display:flex;flex-direction:column;gap:7px;min-width:0;padding:10px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:inherit;text-decoration:none}
+.watch-card:hover{border-color:var(--brand)}
+.watch-seat{display:flex;align-items:center;gap:7px;min-width:0;min-height:26px;font-size:.88rem}
+.watch-seat bdi{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.watch-side{flex:none;width:11px;height:11px;border:1px solid var(--muted);border-radius:3px}
+.watch-side.is-w{background:#fff}.watch-side.is-b{background:#222}
+.watch-rating{color:var(--muted);font-size:.8rem}
+.watch-clock{margin-inline-start:auto;padding:2px 7px;border-radius:6px;color:var(--muted);font-variant-numeric:tabular-nums;font-size:.85rem}
+.watch-clock:empty{display:none}
+.watch-clock.is-running{color:var(--bg);background:var(--fg);font-weight:700}
+.watch-about{color:var(--muted);font-size:.8rem}
+.watch-about strong{margin-inline-end:8px;color:var(--fg)}
+.watch-card.is-over .home-position{opacity:.72}
+.is-winner bdi{text-decoration:underline;text-underline-offset:3px}
+.is-past .watch-card.is-over .home-position{opacity:1}
+@media(min-width:760px){
+  .watch-games:not(.is-past)>li:first-child{grid-column:span 2;grid-row:span 2}
+  .watch-games:not(.is-past)>li:first-child .watch-seat{min-height:34px;font-size:1.05rem}
+  .watch-games:not(.is-past)>li:first-child .watch-clock{font-size:1.1rem}
+}
+@media(max-width:520px){
+  .watch-games{grid-template-columns:1fr 1fr;gap:10px}
+  .watch-games:not(.is-past)>li:first-child{grid-column:1/-1}
+  .watch-card{padding:7px}
+  li:not(:first-child)>.watch-card .watch-rating,.is-past .watch-rating{display:none}
+}
+.watch-link{display:inline-flex;align-items:center;gap:7px;min-height:44px;color:var(--fg);font-weight:600}
+.watch-dot{width:9px;height:9px;border-radius:50%;background:#d8584c}
+#game-watch:not([hidden]){display:grid;place-items:center;min-height:44px}
+.playing-now{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-block:12px;padding:12px 16px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--fg);text-decoration:none}
+.playing-now:hover{border-color:var(--brand)}
+.playing-now strong{margin-inline-start:auto;text-decoration:underline;text-underline-offset:3px}

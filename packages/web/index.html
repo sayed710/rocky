@@ -23,6 +23,7 @@
     <link rel="stylesheet" href="/src/morphy.css" />
     <link rel="stylesheet" href="/src/review-summary.css" />
     <link rel="stylesheet" href="/src/rating-stats.css" />
+    <link rel="stylesheet" href="/src/watch.css" />
     <link rel="stylesheet" href="/src/game-screen.css" />
     <link rel="stylesheet" href="/src/review.css" />
   </head>
@@ -217,6 +218,7 @@
         </details>
         <div id="action-error" class="error" role="alert" aria-live="polite" hidden></div>
         <a id="game-tournament" class="button" data-route="tournament" data-i18n="game.backToTournament" hidden>Back to the tournament</a>
+        <a id="game-watch" class="button" href="/watch" data-route="watch" data-i18n="watch.title" hidden>Watch live games</a>
         <section id="game-review" class="game-review" aria-labelledby="game-review-heading" tabindex="-1" hidden>
           <h2 id="game-review-heading" class="analysis-title" data-i18n="game.review.title">Game review</h2>
           <button id="game-review-run" type="button" class="button primary" data-i18n="game.review.run">Review the game</button>
@@ -401,6 +403,7 @@
       </div>
       <section class="home-seeks">
       <h2 data-i18n="lobby.openSeeks">Open seeks</h2>
+      <a class="watch-link" href="/watch" data-route="watch"><i class="watch-dot" aria-hidden="true"></i><span data-i18n="watch.title">Watch live games</span></a>
       <div id="seek-filter" class="seek-filter"></div>
       <div id="seek-list" class="seek-list" role="list"></div>
       <p id="lobby-error" class="error" role="alert"></p>
@@ -508,6 +511,7 @@
     <section id="profile" class="profile" aria-label="Profile" data-i18n-aria-label="profile.aria" hidden>
       <h2 id="profile-handle">Profile</h2>
       <div id="public-player-card"></div>
+      <div id="playing-now"></div>
       <div id="profile-ratings" class="ratings" aria-label="Ratings" data-i18n-aria-label="profile.ratingsAria"></div>
       <section id="rating-stats" class="rating-stats" aria-labelledby="rating-stats-title" hidden></section>
       <div id="social-actions" class="social-actions"></div>
@@ -684,6 +688,10 @@
         <button id="composer-submit" type="submit" data-i18n="community.messages.send">Send</button>
       </form>
       <p id="conversation-error" class="error" role="alert"></p>
+    </section>
+    <section id="watch" class="watch" aria-labelledby="watch-title" hidden>
+      <h2 id="watch-title" data-i18n="watch.title">Watch live games</h2>
+      <div id="watched-games"></div>
     </section>
     <section id="endgames" class="endgames" aria-label="Endgame trainer" data-i18n-aria-label="learning.endgames.aria" hidden>
       <nav class="subnav" aria-label="Learn navigation" data-i18n-aria-label="learning.navAria">

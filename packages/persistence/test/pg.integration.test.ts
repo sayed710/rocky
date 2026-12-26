@@ -672,6 +672,47 @@ test('archive pagination breaks time ties and only accepts cursors from this pla
   },isolated);
 });
 
+test('games to watch: the strongest running ones, then the latest finished ones', { skip }, async () => {
+  await withTestDatabase(async ({ pool }) => {
+    await migrate(pool, join(process.cwd(), 'migrations'));
+    const games = new PgGamesRepository(pool), users = new PgUsersRepository(pool);
+    const [strong, weak] = [uuidv7(), uuidv7()];
+    for (const [i, id] of [strong, weak].entries()) {
+      await users.createWithPasswordAndRole({ id, handle: `watched${i}` }, 'hash', 'user');
+      await pool.query(`INSERT INTO ratings (user_id,variant,speed,rating,rd,vol) VALUES ($1,'standard','blitz',$2,60,0.06)`, [id, 2000 - i * 500]);
+    }
+    const now = new Date();
+    const add = async (row: { speed?: string; rated?: boolean; white?: string; due?: number; result?: string; plies?: number; endedAgo?: number }): Promise<string> => {
+      const id = uuidv7();
+      await pool.query(`INSERT INTO games (id,variant,rated,speed,white_id,black_id,started_at,result,ply_count,ended_at)
+        VALUES ($1,'standard',$2,$3,$4,NULL,now(),$5,$6,$7)`,
+        [id, row.rated ?? true, row.speed ?? 'blitz', row.white ?? null, row.result ?? null, row.plies ?? 20,
+          row.endedAgo === undefined ? null : new Date(now.getTime() - row.endedAgo)]);
+      if (row.due !== undefined) await pool.query('INSERT INTO flag_deadlines (game_id,seq,due_ms) VALUES ($1,1,$2)', [id, now.getTime() + row.due]);
+      return id;
+    };
+    const casual = await add({ rated: false, white: strong, due: 60_000 });
+    const lower = await add({ white: weak, due: 60_000 });
+    const top = await add({ white: strong, due: 60_000 });
+    const daily = await add({ speed: 'correspondence', due: 60_000 });
+    await add({ white: strong, due: -1_000 });
+    await add({ white: strong });
+
+    const ids = (rows: readonly { readonly id: string }[]): string[] => rows.map(({ id }) => id);
+    assert.deepEqual(ids(await games.live({}, now, 10)), [top, lower, casual], 'rated first, then the strongest');
+    assert.deepEqual(ids(await games.live({}, now, 1)), [top]);
+    assert.deepEqual(ids(await games.live({ speed: 'correspondence' }, now, 10)), [daily]);
+    assert.deepEqual(ids(await games.live({ playerId: weak }, now, 10)), [lower]);
+
+    const older = await add({ result: '1-0', endedAgo: 9_000 });
+    const newer = await add({ result: '1/2-1/2', speed: 'rapid', endedAgo: 1_000 });
+    await add({ result: '*', endedAgo: 500 });
+    await add({ result: '0-1', plies: 3, endedAgo: 500 });
+    assert.deepEqual(ids(await games.latestFinished(undefined, 10)), [newer, older]);
+    assert.deepEqual(ids(await games.latestFinished('blitz', 10)), [older]);
+  }, isolated);
+});
+
 test('a guest becomes a member once, under the same id, and never with a taken name', { skip }, async () => {
   await withTestDatabase(async ({ pool }) => {
     await migrate(pool, join(process.cwd(), 'migrations'));

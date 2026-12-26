@@ -470,6 +470,16 @@ export class InMemoryGamesRepository implements GamesRepository {
     return [...table.values()].sort((a,b)=>3*(b.wins-a.wins)+b.draws-a.draws||b.wins-a.wins||a.player.localeCompare(b.player)).slice(0,50);
   }
 
+  async live({ speed, playerId }: { readonly speed?: Speed; readonly playerId?: string }, _now: Date, limit: number): Promise<GameSummaryRow[]> {
+    return [...this.byId.values()].filter((game) => game.result === null && (speed ? game.speed === speed : game.speed !== 'correspondence')
+      && (!playerId || [game.whiteId, game.blackId].includes(playerId))).sort((a, b) => Number(b.rated) - Number(a.rated)).slice(0, limit);
+  }
+
+  async latestFinished(speed: Speed | undefined, limit: number): Promise<GameSummaryRow[]> {
+    return [...this.byId.values()].filter((game) => game.endedAt && game.result !== '*' && game.plyCount >= 10 && (!speed || game.speed === speed))
+      .sort((a, b) => b.endedAt!.getTime() - a.endedAt!.getTime()).slice(0, limit);
+  }
+
   async recordForUser(userId: string, opponentId?: string) {
     const totals={wins:0,draws:0,losses:0};
     for(const g of await this.recentForUser(userId,this.byId.size,undefined,opponentId)){

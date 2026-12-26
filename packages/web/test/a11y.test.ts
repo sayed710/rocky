@@ -36,7 +36,7 @@ test('one persistent main landmark contains every application route', () => {
   const routeIds = new Set([
     'game-main', 'lobby', 'auth', 'password-reset', 'email-verify', 'not-found',
     'profile', 'leaderboard', 'tournaments', 'tournament', 'search', 'teams',
-    'team', 'forum', 'thread', 'messages', 'conversation', 'endgames', 'courses',
+    'team', 'forum', 'thread', 'messages', 'conversation', 'watch', 'endgames', 'courses',
     'course', 'lesson', 'studies', 'study', 'study-chapter', 'public-document',
   ]);
   const found = new Set<string>();

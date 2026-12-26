@@ -21,6 +21,7 @@ import {
 } from './render-helpers.js';
 import type { RowAction } from './render-helpers.js';
 import { mountRatings } from './rating-stats.js';
+import { mountPlayingNow } from './playing-now.js';
 import { getSpeedLabel, getVariantLabel } from './variant-labels.js';
 import { applyAutoDirection, createLtrElement } from '../i18n/bidi.js';
 import type { I18nManager } from '../i18n/manager.js';
@@ -418,6 +419,8 @@ export function mountProfile(deps: ProfileMountDependencies): MountedProfile {
   mountFilterControls();
 
   const ratings = ratingsEl ? mountRatings({ doc, host: ratingsEl, client, i18n }) : null;
+  const nowEl = doc.getElementById('playing-now');
+  const playingNow = nowEl ? mountPlayingNow({ doc, host: nowEl, client, i18n }) : null;
 
   const renderProfileGames = (games: readonly GameSummary[]): void => {
     if (!gamesEl) return;
@@ -828,6 +831,7 @@ export function mountProfile(deps: ProfileMountDependencies): MountedProfile {
     translateCard?.(i18n.locale==='ar');
     updateFilterLocale();
     ratings?.relocalize();
+    playingNow?.relocalize();
     if (lastGames) renderProfileGames(lastGames);
     if (lastConnections) renderConnectionsView(lastConnections);
     if (lastRelationship) drawSocialActions();
@@ -853,6 +857,7 @@ export function mountProfile(deps: ProfileMountDependencies): MountedProfile {
       if (!routeActive) return;
       routeActive = false;
       ratings?.clear();
+      playingNow?.clear();
       cardEl?.replaceChildren();
       clearAnnouncement();
       if (filterSelectEl) {
@@ -904,6 +909,7 @@ export function mountProfile(deps: ProfileMountDependencies): MountedProfile {
         // first point on the page where one is known.
         loadAchievementsFor(p.user.id);
         ratings?.render(p);
+        void playingNow?.load(p.user, handle === null);
       },
       onGames: (games) => {
         if (!routeActive) return;
@@ -961,6 +967,7 @@ export function mountProfile(deps: ProfileMountDependencies): MountedProfile {
       lastSessions = null;
       if (handleEl) handleEl.textContent = '';
       ratings?.clear();
+      playingNow?.clear();
       if (gamesEl) gamesEl.innerHTML = '';
       if (profileErrorEl) profileErrorEl.textContent = '';
       if (shouldRecoverFocus && filterSelectEl) {

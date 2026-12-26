@@ -543,6 +543,7 @@ export const enMessages = {
   // Learning, Endgames, & Studies
   'learning.navCourses': 'Courses',
   'learning.navEndgames': 'Endgame Trainer',
+  'watch.title': 'Watch live games',
   'learning.navStudies': 'Studies',
   'learning.endgames.title': 'Endgame trainer',
   'learning.mistakes.title': 'Learn from your mistakes',

@@ -361,6 +361,10 @@ export interface GamesRepository {
   findById(id: string): Promise<GameSummaryRow | null>;
   recentForUser(userId: string, limit: number, before?: string, opponentId?: string): Promise<GameSummaryRow[]>;
   recordForUser(userId: string, opponentId?: string): Promise<{wins:number; draws:number; losses:number}>;
+  /** Games whose clock is running at `now`: rated ones first, then by the ratings of both players. Daily games only when asked for by speed. */
+  live(which: { readonly speed?: Speed; readonly playerId?: string }, now: Date, limit: number): Promise<GameSummaryRow[]>;
+  /** The latest games that were played out, newest first. */
+  latestFinished(speed: Speed | undefined, limit: number): Promise<GameSummaryRow[]>;
 }
 
 // --- Seeks / lobby ---------------------------------------------------------
