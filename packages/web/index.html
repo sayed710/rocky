@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#112E26" />
     <title>Morphy Chess</title>
-    <meta name="description" content="Play chess online with people or the computer, with or without an account. Review your games, solve puzzles and train endgames, in English and Arabic. العب الشطرنج وراجع مبارياتك وتدرّب." />
+    <meta name="description" content="Play chess online with people or the computer, with or without an account. Review your games, solve puzzles, learn openings and train endgames, in English and Arabic. العب الشطرنج وراجع مبارياتك وتدرّب." />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Morphy Chess" />
     <meta property="og:title" content="Morphy Chess" />
@@ -411,6 +411,7 @@
       <div id="training-hub"></div>
     </section>
     <section id="puzzle-trainer" class="lab-main learn-main" hidden aria-labelledby="puzzle-trainer-title"></section>
+    <section id="opening-page" class="lab-main learn-main" hidden aria-labelledby="opening-title"></section>
     <section id="endgame-page" class="lab-main learn-main" hidden aria-labelledby="endgame-title"></section>
     <section id="puzzle-page" hidden aria-labelledby="puzzle-title"></section>
     <section id="analysis-page" class="lab-main" hidden aria-labelledby="analysis-page-title"></section>
@@ -693,9 +694,20 @@
       <h2 id="watch-title" data-i18n="watch.title">Watch live games</h2>
       <div id="watched-games"></div>
     </section>
+    <section id="openings" class="endgames" aria-label="Opening trainer" data-i18n-aria-label="learning.openings.aria" hidden>
+      <nav class="subnav" aria-label="Learn navigation" data-i18n-aria-label="learning.navAria">
+        <a href="/courses" data-route="courses" class="subnav-link" data-i18n="learning.navCourses">Courses</a>
+        <a href="/openings" data-route="openings" class="subnav-link" aria-current="page" data-i18n="learning.navOpenings">Opening Trainer</a>
+        <a href="/endgames" data-route="endgames" class="subnav-link" data-i18n="learning.navEndgames">Endgame Trainer</a>
+        <a href="/studies" data-route="studies" class="subnav-link" data-i18n="learning.navStudies">Studies</a>
+      </nav>
+      <h2 data-i18n="learning.openings.title">Opening trainer</h2>
+      <div id="opening-list"></div>
+    </section>
     <section id="endgames" class="endgames" aria-label="Endgame trainer" data-i18n-aria-label="learning.endgames.aria" hidden>
       <nav class="subnav" aria-label="Learn navigation" data-i18n-aria-label="learning.navAria">
         <a href="/courses" data-route="courses" class="subnav-link" data-i18n="learning.navCourses">Courses</a>
+        <a href="/openings" data-route="openings" class="subnav-link" data-i18n="learning.navOpenings">Opening Trainer</a>
         <a href="/endgames" data-route="endgames" class="subnav-link" aria-current="page" data-i18n="learning.navEndgames">Endgame Trainer</a>
         <a href="/studies" data-route="studies" class="subnav-link" data-i18n="learning.navStudies">Studies</a>
       </nav>
@@ -705,6 +717,7 @@
     <section id="courses" class="courses" aria-label="Courses" data-i18n-aria-label="learning.courses.aria" hidden>
       <nav class="subnav" aria-label="Learn navigation" data-i18n-aria-label="learning.navAria">
         <a href="/courses" data-route="courses" class="subnav-link" aria-current="page" data-i18n="learning.navCourses">Courses</a>
+        <a href="/openings" data-route="openings" class="subnav-link" data-i18n="learning.navOpenings">Opening Trainer</a>
         <a href="/endgames" data-route="endgames" class="subnav-link" data-i18n="learning.navEndgames">Endgame Trainer</a>
         <a href="/studies" data-route="studies" class="subnav-link" data-i18n="learning.navStudies">Studies</a>
       </nav>
@@ -730,6 +743,7 @@
     <section id="studies" class="studies" aria-label="Studies" data-i18n-aria-label="learning.studies.aria" hidden>
       <nav class="subnav" aria-label="Learn navigation" data-i18n-aria-label="learning.navAria">
         <a href="/courses" data-route="courses" class="subnav-link" data-i18n="learning.navCourses">Courses</a>
+        <a href="/openings" data-route="openings" class="subnav-link" data-i18n="learning.navOpenings">Opening Trainer</a>
         <a href="/endgames" data-route="endgames" class="subnav-link" data-i18n="learning.navEndgames">Endgame Trainer</a>
         <a href="/studies" data-route="studies" class="subnav-link" aria-current="page" data-i18n="learning.navStudies">Studies</a>
       </nav>

@@ -17,6 +17,7 @@
  * - `/tournaments/{id}` → tournament detail
  * - `/watch` → the games being played now
  * - `/endgames`, `/endgames/{id}` → endgames to practise, and one of them
+ * - `/openings`, `/openings/{id}` → openings to learn, and one of them
  * - `/search` → search
  * - `/password-reset` → password recovery form (optional ?token=...)
  * - `/email-verify` → email verification (optional ?token=...)
@@ -24,6 +25,7 @@
  */
 
 import { ENDGAMES } from './endgame-catalog.js';
+import { OPENINGS } from './opening-catalog.js';
 
 /**
  * Public, unauthenticated document pages. Each id is also its exact path segment, so parsing and
@@ -60,6 +62,8 @@ export type Route =
   | { readonly name: 'watch' }
   | { readonly name: 'endgames' }
   | { readonly name: 'endgame'; readonly id: string }
+  | { readonly name: 'openings' }
+  | { readonly name: 'opening'; readonly id: string }
   | { readonly name: 'studies' }
   | { readonly name: 'study'; readonly id: string }
   | { readonly name: 'study-chapter'; readonly id: string; readonly chapterId: string }
@@ -128,6 +132,11 @@ export function parseRoute(pathname: string): Route {
     if (segments.length === 1) return { name: 'endgames' };
     const endgame = segments.length === 2 && ENDGAMES.find(({ id }) => id === segments[1]);
     return endgame ? { name: 'endgame', id: endgame.id } : { name: 'not-found' };
+  }
+  if (segments[0] === 'openings') {
+    if (segments.length === 1) return { name: 'openings' };
+    const opening = segments.length === 2 && OPENINGS.find(({ id }) => id === segments[1]);
+    return opening ? { name: 'opening', id: opening.id } : { name: 'not-found' };
   }
   if (segments[0] === 'lessons') {
     if (segments.length === 2) {
@@ -213,6 +222,10 @@ export function routeToPath(route: Route): string {
       return '/endgames';
     case 'endgame':
       return `/endgames/${encodeURIComponent(route.id)}`;
+    case 'openings':
+      return '/openings';
+    case 'opening':
+      return `/openings/${encodeURIComponent(route.id)}`;
     case 'studies':
       return '/studies';
     case 'study':

@@ -216,6 +216,7 @@ test('shell: the Morphy Chess asset deployment invalidates the old PWA cache and
 
 test('shell: learn subnavigation connects Courses, Endgame Trainer, and Studies', () => {
   assert.match(HTML_TEMPLATE, /<section id="courses"[\s\S]*?<nav class="subnav"/, 'courses has learn subnav');
+  assert.match(HTML_TEMPLATE, /<section id="openings"[\s\S]*?<nav class="subnav"/, 'openings has learn subnav');
   assert.match(HTML_TEMPLATE, /<section id="endgames"[\s\S]*?<nav class="subnav"/, 'endgames has learn subnav');
   assert.match(HTML_TEMPLATE, /<section id="studies"[\s\S]*?<nav class="subnav"/, 'studies has learn subnav');
 });

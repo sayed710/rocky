@@ -275,6 +275,12 @@ body.route-game:has(#auth:not([hidden])) .lab-main:not([hidden]){--fit:min(100vw
 .endgame-idea{color:var(--muted)}
 .learn-main .rg-line:has(+ .endgame-idea){max-height:9.5rem;overflow-y:auto;scrollbar-width:thin}
 .learn-main .rg-line button:disabled{opacity:1;cursor:default}
+.opening-lines{display:flex;flex-direction:column;gap:2px}
+.opening-line{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:40px;padding:6px 12px;border:0;border-radius:10px;background:none;color:inherit;font:inherit;text-align:start;cursor:pointer}
+.opening-line:hover{background:var(--panel)}
+.opening-line[aria-current]{background:var(--panel);font-weight:700;box-shadow:inset 3px 0 var(--brand)}
+[dir=rtl] .opening-line[aria-current]{box-shadow:inset -3px 0 var(--brand)}
+.opening-line .is-clean{color:var(--review-excellent)}
 @media(max-width:480px){.endgame-cards{grid-template-columns:1fr 1fr}}
 
 /* The full review of a game played elsewhere takes the panel; only the moves stay beside it. */
