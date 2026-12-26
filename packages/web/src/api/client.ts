@@ -33,6 +33,7 @@ import { SocialApi } from './social.js';
 import { GraphQLApi } from './graphql.js';
 import { AnalysisApi, REVIEW_BATCH_MS, reviewInBatches } from './analysis.js';
 import { MistakesApi } from './mistakes.js';
+import { BroadcastsApi } from './broadcasts.js';
 import { PuzzlesApi } from './puzzles.js';
 import { NotificationsApi } from './notifications.js';
 import { StudyPartnerApi } from './study-partner.js';
@@ -212,6 +213,7 @@ export class GambitClient {
   readonly studies: StudiesApi;
   readonly analysis: AnalysisApi;
   readonly mistakes: MistakesApi;
+  readonly broadcasts: BroadcastsApi;
   readonly puzzles: PuzzlesApi;
   readonly notifications: NotificationsApi;
   readonly studyPartner: StudyPartnerApi;
@@ -264,6 +266,7 @@ export class GambitClient {
     this.studies = new StudiesApi(this.execute, options.baseUrl);
     this.analysis = new AnalysisApi(this.execute);
     this.mistakes = new MistakesApi(this.execute);
+    this.broadcasts = new BroadcastsApi(this.execute);
     this.puzzles = new PuzzlesApi(this.execute);
     this.notifications = new NotificationsApi(this.execute);
     this.studyPartner = new StudyPartnerApi(this.execute);

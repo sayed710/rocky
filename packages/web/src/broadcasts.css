@@ -23,12 +23,10 @@
 .cast-when{color:var(--muted);font-size:.9rem;font-variant-numeric:tabular-nums}
 .cast-what{display:grid;gap:3px;min-width:0}
 .cast-what strong{overflow-wrap:anywhere;font-weight:600}
-.cast-event.is-great strong{font-size:1.12rem;font-weight:750}
 .cast-what small,.cast-about{display:flex;flex-wrap:wrap;align-items:center;gap:2px 14px;color:var(--muted);font-size:.85rem}
 .cast-about{margin:0 0 16px;font-size:.92rem}
-.cast-about a,.cast-credit a{color:inherit}
-.cast-hint,.cast-credit{color:var(--muted);font-size:.85rem}
-.cast-credit{margin-block:20px 0}
+.cast-about a{color:inherit}
+.cast-hint{color:var(--muted);font-size:.85rem}
 .cast-tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-block-end:16px}
 .cast-tools .watch-tabs{margin:0}
 .cast-tools :is(select,input){min-height:42px;min-width:0;max-width:100%}
@@ -47,7 +45,9 @@
 #broadcast-game .cast-seats .watch-seat{min-height:38px;font-size:1rem}
 #broadcast-game .cast-seats .watch-clock{font-size:1.1rem}
 #broadcast-game .cast-others{width:100%;min-height:42px}
-#broadcast-game .cast-credit{margin:0}
+#broadcast-game .cast-actions{flex-wrap:wrap}
+#broadcast-game .cast-actions .button{display:inline-flex;align-items:center;justify-content:center;gap:7px;flex-basis:auto}
+#broadcast-game .cast-actions .grade-mark{width:20px;height:20px}
 #broadcast-game .cast-score{font-weight:700}
 #broadcast-game .learn-said{min-height:6rem}
 #broadcast-game:not([hidden]){--bar:26px}

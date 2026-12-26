@@ -4,6 +4,8 @@ export interface ReviewPreferences {
   readonly voice: boolean;
   readonly arrows: boolean;
   readonly marks: boolean;
+  /** The kind of each move in a tournament game, on the piece that made it. */
+  readonly kinds: boolean;
   readonly bar: boolean;
   readonly times: boolean;
   /** The analysis board's engine, and how many of its lines to show. */
@@ -16,8 +18,8 @@ export interface ReviewPreferences {
 }
 
 const KEY = 'morphy.review';
-const DEFAULTS: ReviewPreferences = { voice: false, arrows: true, marks: true, bar: true, times: true, engine: true, leela: false, lines: 3, delay: 1 };
-const SWITCHES = ['voice', 'arrows', 'marks', 'bar', 'times', 'engine', 'leela'] as const;
+const DEFAULTS: ReviewPreferences = { voice: false, arrows: true, marks: true, kinds: false, bar: true, times: true, engine: true, leela: false, lines: 3, delay: 1 };
+const SWITCHES = ['voice', 'arrows', 'marks', 'kinds', 'bar', 'times', 'engine', 'leela'] as const;
 
 interface Store { value: ReviewPreferences; readonly listeners: Set<() => void> }
 const stores = new WeakMap<Document, Store>();

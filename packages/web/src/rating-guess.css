@@ -2,7 +2,8 @@
 #rating-guess .cast-seats{display:grid;gap:4px}
 #rating-guess .cast-seats .watch-seat{min-height:34px;font-size:1rem}
 #rating-guess .cast-seats .watch-clock{font-size:1.05rem}
-#rating-guess .cast-credit{margin:0}
+#rating-guess .cast-credit{margin:0;color:var(--muted);font-size:.85rem}
+#rating-guess .cast-credit a{color:inherit}
 #rating-guess .learn-said{min-height:6.5rem}
 #rating-guess .rg-actions{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px}
 /* The answer takes the place of the question, and the buttons below stay where they are. */

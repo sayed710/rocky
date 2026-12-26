@@ -1,4 +1,5 @@
-import { broadcastPath, type BroadcastGame, type RoundPage } from './broadcast-api.js';
+import type { BroadcastGame, BroadcastRoundPage } from '../api/models.js';
+import { broadcastPath } from './broadcast-api.js';
 import type { BroadcastWords } from './broadcast-words.js';
 import { el } from './dom.js';
 import { miniBoard } from './mini-board.js';
@@ -8,9 +9,9 @@ const HOUR_MS = 3_600_000;
 export const castClock = (ms: number): string => formatClock(ms, ms >= HOUR_MS);
 
 /** What a player has left now: the clock runs for the side to move of a game still played. */
-export function clockNow({ white, black, fen, lastMove, result, thinkingMs }: BroadcastGame, side: 'w' | 'b', sinceMs: number): number | null {
+export function clockNow({ white, black, fen, lastMove, over, thinkingMs }: BroadcastGame, side: 'w' | 'b', sinceMs: number): number | null {
   const clock = (side === 'w' ? white : black).clockMs;
-  const running = result === null && lastMove !== null && fen.split(' ')[1] === side;
+  const running = !over && lastMove !== null && fen.split(' ')[1] === side;
   return clock === null ? null : Math.max(0, clock - (running ? thinkingMs + sinceMs : 0));
 }
 
@@ -18,6 +19,8 @@ export function clockNow({ white, black, fen, lastMove, result, thinkingMs }: Br
 export function broadcastBoards(doc: Document, words: BroadcastWords, most = Infinity) {
   const win = doc.defaultView!;
   const list = el(doc, 'ul', { class: 'watch-games is-past cast-boards' });
+  /** Pairings may still change before a round begins, and what is written about a player is corrected later. */
+  const keyOf = ({ id, white, black }: BroadcastGame): string => [id, ...[white, black].flatMap(({ name, title, country }) => [name, title, country])].join('|');
   const cards = new Map<string, { readonly item: HTMLElement; readonly names: string; show(game: BroadcastGame): void; tick(): void }>();
 
   function card(first: BroadcastGame, roundId: string) {
@@ -44,10 +47,10 @@ export function broadcastBoards(doc: Document, words: BroadcastWords, most = Inf
       }
       shown = game;
       heardAt = win.performance.now();
-      link.classList.toggle('is-over', game.result !== null);
+      link.classList.toggle('is-over', game.over);
       const turn = game.fen.split(' ')[1];
       for (const [side, { row, time }] of [['w', white], ['b', black]] as const) {
-        time.classList.toggle('is-running', game.result === null && game.lastMove !== null && turn === side);
+        time.classList.toggle('is-running', !game.over && game.lastMove !== null && turn === side);
         row.classList.toggle('is-winner', game.result === (side === 'w' ? '1-0' : '0-1'));
       }
       tick();
@@ -59,15 +62,16 @@ export function broadcastBoards(doc: Document, words: BroadcastWords, most = Inf
   const timer = win.setInterval(() => { for (const one of cards.values()) one.tick(); }, 1000);
   return {
     list,
-    show({ games, round }: RoundPage): void {
+    show({ games, round }: BroadcastRoundPage): void {
       const wanted = games.slice(0, most);
-      for (const [id, { item }] of cards) if (!wanted.some((game) => game.id === id)) { item.remove(); cards.delete(id); }
+      const keys = new Set(wanted.map(keyOf));
+      for (const [key, { item }] of cards) if (!keys.has(key)) { item.remove(); cards.delete(key); }
       wanted.forEach((game, i) => {
-        const known = cards.get(game.id);
+        const known = cards.get(keyOf(game));
         if (known) known.show(game);
         else {
           const made = card(game, round.id);
-          cards.set(game.id, made);
+          cards.set(keyOf(game), made);
           list.insertBefore(made.item, list.children[i] ?? null);
         }
       });

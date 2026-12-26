@@ -16,10 +16,11 @@ import { createPgApiServer } from '../bootstrap';
  */
 async function main(): Promise<void> {
   const port = Number(process.env['PORT'] ?? 8080);
-  const { server, pool, shutdownAnalysis } = createPgApiServer();
+  const { server, pool, findBroadcasts, shutdownAnalysis } = createPgApiServer();
   const http = await server.listen(port);
   // eslint-disable-next-line no-console
   console.log(`Gambit API listening on :${port}`);
+  findBroadcasts();
 
   /**
    * Gracefully shuts down the API process upon receiving an OS termination signal.
