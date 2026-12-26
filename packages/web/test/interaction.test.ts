@@ -288,3 +288,49 @@ test('with input disabled (a finished game) gestures do nothing and nothing stay
   bi.setInputEnabled(true);
   assert.equal(bi.tap('e2').kind, 'select');
 });
+
+// ---- Crazyhouse drops ----
+
+const HOUSE = '4k3/8/8/8/8/8/PPPP4/4K3[Nq] w - - 0 1';
+
+function house(options: { myTurn?: boolean; playerColor?: 'white' | 'black' | null } = {}): BoardInteraction {
+  const bi = new BoardInteraction({ oracle: new StaticMoveOracle({ [HOUSE]: { 'N@': ['e4', 'f3'], a2: ['a3'] } }), ...options });
+  bi.setPosition(HOUSE);
+  return bi;
+}
+
+test('a piece in hand is chosen and dropped like one on the board', () => {
+  const bi = house({ playerColor: 'white' });
+  assert.deepEqual(bi.tap('N@'), { kind: 'select', square: 'N@' });
+  assert.deepEqual([...bi.highlights().legal], ['e4', 'f3']);
+  assert.deepEqual(bi.tap('e4'), { kind: 'move', move: { from: 'N@', to: 'e4' } });
+  assert.equal(bi.dragStart('N@').kind, 'select');
+  assert.deepEqual(bi.drop('N@', 'f3'), { kind: 'move', move: { from: 'N@', to: 'f3' } });
+  assert.equal(bi.tap('N@').kind, 'select');
+  assert.equal(bi.tap('h5').kind, 'illegal');
+});
+
+test('only the owner uses a pocket, and only for what it holds', () => {
+  const bi = house({ playerColor: 'white' });
+  assert.equal(bi.tap('Q@').kind, 'none'); // Black's
+  assert.equal(bi.drop('Q@', 'e4').kind, 'none');
+  assert.equal(bi.ownsPocket('white'), true);
+  assert.equal(bi.ownsPocket('black'), false);
+  assert.equal(house({ playerColor: null }).tap('N@').kind, 'none');
+  bi.setInputEnabled(false);
+  assert.equal(bi.ownsPocket('white'), false);
+});
+
+test('a drop can wait for the opponent, and is forgotten when it became illegal', () => {
+  const bi = house({ playerColor: 'white', myTurn: false });
+  bi.tap('N@');
+  assert.equal(bi.tap('e4').kind, 'premove');
+  assert.deepEqual([...bi.highlights().premove], ['N@', 'e4']);
+  bi.setTurn(true);
+  assert.deepEqual(bi.applyPremove(), { kind: 'move', move: { from: 'N@', to: 'e4' } });
+  bi.setTurn(false);
+  bi.tap('N@');
+  bi.tap('h8');
+  bi.setTurn(true);
+  assert.equal(bi.applyPremove().kind, 'none');
+});

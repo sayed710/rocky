@@ -107,6 +107,8 @@ export interface PositionState {
   fullmoves: number;
   /** Crazyhouse pockets: captured pieces available to drop. */
   pockets: { w: PieceType[]; b: PieceType[] };
+  /** Crazyhouse: squares of pieces that were pawns. Captured, they go to the pocket as pawns again. Empty elsewhere. */
+  promoted: number[];
   /** Three-check: checks delivered by each side. */
   checkCount: { w: number; b: number };
   variant: Variant;

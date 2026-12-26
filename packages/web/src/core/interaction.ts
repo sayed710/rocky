@@ -16,7 +16,7 @@ import {
   isSquare,
   rankIndex,
 } from './board.js';
-import { parsePlacement, type Piece } from './position.js';
+import { droppedRole, parsePlacement, parsePocket, type Piece, type Pocket } from './position.js';
 import { PremoveQueue, type Premove } from './premove.js';
 import type { LegalMoveOracle } from '../ports/move-oracle.js';
 
@@ -75,6 +75,7 @@ export class BoardInteraction {
   private readonly premoves: PremoveQueue;
 
   private pieces = new Map<Square, Piece>();
+  private pocket: Pocket | null = null;
   private sideToMove: Color = 'white';
   private myTurn: boolean;
   private selected: Square | null = null;
@@ -96,6 +97,7 @@ export class BoardInteraction {
 
   setPosition(fen: string): void {
     this.pieces = parsePlacement(fen);
+    this.pocket = parsePocket(fen);
     const field = fen.trim().split(/\s+/)[1];
     this.sideToMove = field === 'b' ? 'black' : 'white';
     this.oracle.setPosition(fen);
@@ -164,10 +166,18 @@ export class BoardInteraction {
     return this.owner === 'side-to-move' ? this.sideToMove : this.owner;
   }
 
+  /** `sq` may also be the origin of a drop, such as `N@`. */
   private isOwnPiece(sq: Square): boolean {
-    const p = this.pieces.get(sq);
     const color = this.movableColor();
-    return p !== undefined && color !== null && p.color === (color === 'white' ? 'w' : 'b');
+    if (color === null) return false;
+    const own = color === 'white' ? 'w' : 'b';
+    const dropped = droppedRole(sq);
+    return dropped ? this.pocket?.[own].includes(dropped) === true : this.pieces.get(sq)?.color === own;
+  }
+
+  /** Whether the pocket of `color` may be used by this client now. */
+  ownsPocket(color: Color): boolean {
+    return this.inputEnabled && this.movableColor() === color;
   }
 
   private isPromotion(from: Square, to: Square): boolean {
@@ -203,7 +213,7 @@ export class BoardInteraction {
   /** Complete a drag from `from` onto `to`. */
   drop(from: Square, to: Square): GestureResult {
     if (this.pending || !this.inputEnabled) return { kind: 'none' };
-    if (!isSquare(from) || !isSquare(to) || from === to) {
+    if (!(isSquare(from) || droppedRole(from)) || !isSquare(to) || from === to) {
       this.clearSelection();
       return { kind: 'deselect' };
     }

@@ -460,6 +460,8 @@ export function applyMove(state: PositionState, move: Move): PositionState {
     board[rookTo] = makePiece(us, 'r');
     next.halfmoves = state.halfmoves + 1;
     next.castling = updateCastlingRights(state.castling, move);
+    // A position set up by hand can castle with a rook that was a pawn: it stays one.
+    next.promoted = state.promoted.map((sq) => (sq === rookFrom ? rookTo : sq));
   } else {
     const movingPiece = board[move.from];
     board[move.from] = null;
@@ -472,9 +474,13 @@ export function applyMove(state: PositionState, move: Move): PositionState {
       if (next.variant === 'crazyhouse' && capd) next.pockets[us].push('p');
     } else if (move.captured) {
       if (next.variant === 'crazyhouse' && typeOf(move.captured) !== 'k') {
-        // Demoted pieces return as pawns per Crazyhouse rules.
-        next.pockets[us].push(typeOf(move.captured));
+        next.pockets[us].push(state.promoted.includes(move.to) ? 'p' : typeOf(move.captured));
       }
+    }
+    if (next.variant === 'crazyhouse') {
+      const wasPawn = move.promotion !== undefined || state.promoted.includes(move.from);
+      next.promoted = state.promoted.filter((sq) => sq !== move.from && sq !== move.to);
+      if (wasPawn) next.promoted.push(move.to);
     }
 
     // Place piece (with promotion).

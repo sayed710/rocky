@@ -243,6 +243,7 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
     // --- Board ---
     const boardEl = el(doc, 'section', { id: 'lab-board', 'aria-label': t('Chess board', 'رقعة الشطرنج') });
     const markTools = el(doc, 'div', { id: 'lab-board-mark-tools' });
+    const pockets = ['white', 'black'].map((color) => el(doc, 'div', { id: `lab-board-pocket-${color}`, class: 'pocket', role: 'group', hidden: '' }));
     const feedback = el(doc, 'p', { class: 'error lab-illegal', role: 'status' });
 
     // --- Engine ---
@@ -332,7 +333,7 @@ export function mountAnalysisPage({ doc, root: page, client, i18n, restored, ses
     const ask = el(doc, 'div', { class: 'lab-ask' }, fullReview, progress, reviewNote);
     const side = el(doc, 'aside', { class: 'lab-side', 'aria-label': t('Analysis', 'تحليل') },
       guide, ask, engineHead, lines, bubble, book, moves, edit, nav, actions, markTools);
-    page.replaceChildren(el(doc, 'h1', { class: 'sr-only', id: 'analysis-page-title' }, t('Analysis board', 'رقعة التحليل')), boardEl, feedback, side);
+    page.replaceChildren(el(doc, 'h1', { class: 'sr-only', id: 'analysis-page-title' }, t('Analysis board', 'رقعة التحليل')), boardEl, ...pockets, feedback, side);
 
     const oracle: LegalMoveOracle = {
       setPosition: () => {},

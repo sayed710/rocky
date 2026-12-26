@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { Position } from '@chess-platform/core';
 import { applyMove, serializePlacement } from '../src/core/mover.js';
 import { parsePlacement, STARTING_FEN } from '../src/core/position.js';
 
@@ -62,4 +63,26 @@ test('en-passant capture removes the passed pawn', () => {
 test('applyMove is a no-op when the from-square is empty', () => {
   const out = applyMove(STARTING_FEN, { from: 'e4', to: 'e5' });
   assert.equal(placement(out), placement(STARTING_FEN));
+});
+
+test('a Crazyhouse board keeps what was taken and spends what is dropped, as the rules do', () => {
+  const moves = ['e2e4', 'd7d5', 'e4d5', 'd8d5', 'P@e4', 'P@e6', 'e4d5', 'e6d5', 'Q@e2', 'e8d8'];
+  let rules = Position.initial('crazyhouse');
+  let fen = rules.fen();
+  for (const uci of moves) {
+    fen = applyMove(fen, { from: uci.slice(0, 2), to: uci.slice(2) });
+    rules = rules.play(uci);
+    assert.equal(placement(fen), placement(rules.fen()), uci);
+  }
+});
+
+test('Crazyhouse promotion, en passant and castling keep the pockets right', () => {
+  const play = (fen: string, from: string, to: string, promotion?: 'q'): string =>
+    placement(applyMove(fen, { from, to, ...(promotion && { promotion }) }));
+  assert.equal(play('1r2k3/P7/8/8/8/8/8/4K3[N] w - - 0 1', 'a7', 'b8', 'q'), '1Q~2k3/8/8/8/8/8/8/4K3[NR]');
+  assert.equal(play('1Q~2k3/8/8/8/8/8/8/1r2K3[] b - - 0 1', 'b1', 'b8'), '1r2k3/8/8/8/8/8/8/4K3[p]');
+  assert.equal(play('4k3/8/8/3Pp3/8/8/8/4K3[] w - e6 0 1', 'd5', 'e6'), '4k3/8/4P3/8/8/8/8/4K3[P]');
+  assert.equal(play('4k3/8/8/8/8/8/8/4K2R[Nq] w K - 0 1', 'e1', 'g1'), '4k3/8/8/8/8/8/8/5RK1[Nq]');
+  // Nothing to drop: the position is left alone rather than given a piece from nowhere.
+  assert.equal(play('4k3/8/8/8/8/8/8/4K3[n] w - - 0 1', 'N@', 'e4'), '4k3/8/8/8/8/8/8/4K3[n]');
 });

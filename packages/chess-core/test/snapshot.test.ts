@@ -25,6 +25,7 @@ const POSITION_STATE_FIELDS = [
   'fullmoves',
   'halfmoves',
   'pockets',
+  'promoted',
   'turn',
   'variant',
 ] as const;

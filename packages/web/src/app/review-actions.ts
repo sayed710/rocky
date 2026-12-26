@@ -191,7 +191,9 @@ export function reviewActions(root: HTMLElement, ar: boolean, stage: ReviewStage
       hints++;
       point();
       const piece = PIECES[answer.san[0]!] ?? ['pawn', 'البيدق'];
-      say(hints === 1 ? t('Move the ' + piece[0] + ' on ' + san(from) + '.', 'حرّك ' + piece[1] + ' الموجود على ' + san(from) + '.') :
+      const where = from.endsWith('@') ? t('Drop a ' + piece[0] + ' from your hand.', 'أنزل ' + piece[1] + ' من القطع التي في يدك.')
+        : t('Move the ' + piece[0] + ' on ' + san(from) + '.', 'حرّك ' + piece[1] + ' الموجود على ' + san(from) + '.');
+      say(hints === 1 ? where :
         t('Play ' + san(answer.san) + '.', 'العب ' + san(answer.san) + '.'));
       if (hints < 2) return;
       exit.focus({ preventScroll: true });
@@ -231,9 +233,7 @@ export function reviewActions(root: HTMLElement, ar: boolean, stage: ReviewStage
     /** Offer what makes sense for a move, or for none: a good move is explained, never replaced. */
     offer(next: GameReviewMove | undefined, played: Variant): void {
       variant = played;
-      // A piece dropped from the hand has no square to come from, so the board cannot show it.
-      const line = next ? bestLine(next) : [];
-      move = line.length && !line.some((step) => step.uci.includes('@')) ? next : undefined;
+      move = next && bestLine(next).length ? next : undefined;
       const better = move !== undefined && move.assessment.bestMove !== move.move;
       openers.explain.hidden = !move;
       openers.best.hidden = !better;

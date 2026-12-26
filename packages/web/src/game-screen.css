@@ -68,6 +68,18 @@
 .captured-piece{width:20px;height:20px;background-position:center;background-size:contain;background-repeat:no-repeat;filter:drop-shadow(0 0 .5px var(--fg)) drop-shadow(0 0 .5px var(--fg))}
 .captured-piece+.captured-piece{margin-inline-start:-12px}
 .captured-lead{font-size:.75rem;color:var(--muted)}
+.pocket{grid-area:pocket}
+/* With pieces in hand a seat has a second row, or room for them beside the name on a wide screen. */
+#game-main:has(.pocket:not([hidden])){--seat:96px}
+.clock-side:has(>.pocket:not([hidden])){grid-template:"seat who time" 48px "pocket pocket pocket" 44px / 44px minmax(0,1fr) auto;row-gap:4px;align-content:start}
+.clock-side:has(>.pocket:not([hidden]))>.captured{display:none}
+.clock-side:has(>.pocket:not([hidden]))>.clock-player{grid-row:who}
+@media(min-width:1100px) and (min-height:561px){
+  #game-main:has(.pocket:not([hidden])){--seat:48px}
+  .clock-side:has(>.pocket:not([hidden])){grid-template:"who pocket time" 48px / minmax(0,1fr) auto auto;row-gap:0}
+  /* The colour of the pieces in hand says whose seat it is, and the name needs the room. */
+  .clock-side:has(>.pocket:not([hidden]))>.seat{display:none}
+}
 .clock-time{grid-area:time;padding:6px 14px;border-radius:8px;background:var(--panel-strong);color:var(--muted);font-size:1.5rem;font-weight:600;line-height:1.25;font-variant-numeric:tabular-nums;white-space:nowrap}
 .clock[data-daily=true] .clock-time{font-size:1.125rem}
 /* The one bright thing on the screen besides the board: whose time is running. */
