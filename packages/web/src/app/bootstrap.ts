@@ -705,6 +705,7 @@ export function bootstrap(
       client: app.api,
       handle: route.handle ?? null,
       getCurrentSession: () => memberOf(auth.currentSession),
+      onAccountDeleted: () => auth.clearLocalSession(),
       restorePromise: restorePromise.then(memberOf),
       ...(deps?.webauthnAdapter !== undefined ? { webauthnAdapter: deps.webauthnAdapter } : {}),
       i18n: app.i18n,

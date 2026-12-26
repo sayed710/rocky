@@ -120,6 +120,7 @@ export class PgSearchBackfillSource implements SearchBackfillSource {
         country
       FROM users
       WHERE NOT EXISTS (SELECT 1 FROM roles WHERE user_id = users.id AND role = 'guest')
+        AND flags->>'deleted' IS DISTINCT FROM 'true'
       ${whereClause}
       ORDER BY id ASC
       LIMIT ${limitParam}

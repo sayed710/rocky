@@ -17,6 +17,7 @@ import { acquireGameLockAndCheckIsolation } from './adjudication-helpers';
 import type {
   GameStart,
   GameSummaryRow,
+  AccountDeletion,
   GamesRepository,
   NewSeek,
   NewSession,
@@ -53,6 +54,7 @@ import type {
   WebAuthnLoginChallengesRepository,
 } from '../repositories';
 import { SEEK_TTL_MS, SPEEDS } from '../repositories';
+import { deleteAccount } from './delete-account';
 import { CURRENT_EVENT_VERSION } from '../event-store.js';
 import { inheritDailyWindow, lockGameCreationPlayers, retryPlayerLockContention } from './event-store.js';
 import { assertArenaMutation } from '../arena-mutation';
@@ -346,6 +348,10 @@ export class PgUsersRepository implements UsersRepository {
     });
   }
 
+  deleteAccount(userId: string): Promise<AccountDeletion> {
+    return retryPlayerLockContention(() => this.accountTransaction((client) => deleteAccount(client, userId)), 3000);
+  }
+
   private async insertUser(client: PoolClient, user: NewUser): Promise<UserRow> {
     const created = await client.query<UserDbRow>(
       `INSERT INTO users (id, handle, email, email_hash, country)
@@ -407,7 +413,8 @@ export class PgUsersRepository implements UsersRepository {
 
   async findByHandle(handle: string): Promise<UserRow | null> {
     const res = await this.pool.query<UserDbRow>(
-      'SELECT id, handle, email, email_verified_at, email_hash, country, flags, created_at FROM users WHERE handle = $1',
+      `SELECT id, handle, email, email_verified_at, email_hash, country, flags, created_at FROM users
+        WHERE handle = $1 AND flags->>'deleted' IS DISTINCT FROM 'true'`,
       [handle],
     );
     return res.rows[0] ? toUser(res.rows[0]) : null;
@@ -1013,6 +1020,12 @@ export class PgSeekAcceptor implements SeekAcceptor {
       }
 
       await lockGameCreationPlayers(client, events);
+      // Whoever accepted may have deleted their account while this waited for the lock.
+      const gone = await client.query("SELECT 1 FROM users WHERE id IN ($1, $2) AND flags->>'deleted' = 'true'", [gameStart.whiteId, gameStart.blackId]);
+      if (gone.rowCount) {
+        await client.query('ROLLBACK');
+        return null;
+      }
       if(gameStart.inheritVacation){
         events=await inheritDailyWindow(client,events,gameStart.whiteId!,gameStart.blackId!,gameStart.startedAt.getTime());
       }

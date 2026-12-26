@@ -783,6 +783,13 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
     additionalProperties: false,
   },
 
+  DeleteAccountRequest: {
+    type: 'object',
+    required: ['password'],
+    properties: { password: { type: 'string', maxLength: 1024 } },
+    additionalProperties: false,
+  },
+
   PasswordResetRequest: {
     type: 'object',
     required: ['handleOrEmail'],

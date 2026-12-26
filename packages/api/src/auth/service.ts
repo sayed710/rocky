@@ -552,6 +552,25 @@ export class AuthService {
   }
 
   /**
+   * Delete the caller's account for good. The password is asked for again, because an open browser is not proof that its
+   * owner wants this. A wrong one is a 403: a 401 would tell the client that its session is over.
+   */
+  async deleteAccount(userId: string, password: string, meta: RequestMeta): Promise<void> {
+    const stored = await this.repos.users.getPasswordHash(userId);
+    if (!stored || !(await this.hasher.verify(password, stored))) {
+      await this.audit(meta, userId, 'auth.delete.fail', userId);
+      throw new HttpError(403, 'forbidden', 'wrong password', { reason: 'wrong_password' });
+    }
+    const outcome = await this.repos.users.deleteAccount(userId);
+    if (outcome === 'missing') throw HttpError.notFound('Account not found');
+    if (outcome !== 'deleted') throw HttpError.conflict('the account cannot be deleted yet', { reason: outcome });
+    // The account is gone by now, whatever happens here. Its sessions went with it; revoking says so to other stores.
+    const late = (error: unknown): void => this.logger.error('after an account was deleted', { userId, error: String(error) });
+    await this.revokeAllForUser(userId, this.clock.now()).catch(late);
+    await this.audit(meta, userId, 'auth.delete', userId).catch(late);
+  }
+
+  /**
    * Initiate a password-reset flow for the account identified by handle or email.
    *
    * Always resolves successfully regardless of whether the handle or email exists
@@ -1163,6 +1182,8 @@ export class AuthService {
     meta: RequestMeta,
     rotatedFrom?: string,
   ): { session: NewSession; tokens: TokenPair } {
+    // Every account has a role; a deleted one has none left, whatever way in was still open.
+    if (roles.length === 0) throw HttpError.unauthorized('invalid credentials');
     const now = this.clock.now();
     const refreshToken = generateRefreshToken();
     const expiresAt = new Date(now + this.refreshTtlSec * 1000);
