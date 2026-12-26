@@ -187,6 +187,27 @@ export interface RatingView {
   readonly updatedAt: string | null;
 }
 
+/** One rating pool of a player, from their rated games (ADR-0186). */
+export interface RatingStats {
+  readonly games: number;
+  /** Oldest first, never empty. */
+  readonly points: readonly { readonly at: string; readonly rating: number }[];
+  readonly highest: RatingMoment;
+  readonly lowest: RatingMoment;
+  readonly white: GameRecord;
+  readonly black: GameRecord;
+  readonly longestWinStreak: number;
+  readonly longestLossStreak: number;
+  readonly current: { readonly outcome: 'win' | 'draw' | 'loss'; readonly games: number };
+  readonly averageOpponent: number;
+  /** `handle` is null once that account was deleted. */
+  readonly bestWin: (RatingMoment & { readonly handle: string | null }) | null;
+  readonly wonBy: Readonly<Record<string, number>>;
+  readonly lostBy: Readonly<Record<string, number>>;
+}
+export interface RatingMoment { readonly rating: number; readonly at: string; readonly gameId: string }
+export interface GameRecord { readonly wins: number; readonly draws: number; readonly losses: number }
+
 export interface UserProfile {
   readonly user: PublicUser;
   readonly ratings: readonly RatingView[];

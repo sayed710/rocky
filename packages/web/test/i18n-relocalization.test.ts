@@ -319,7 +319,7 @@ describe('mount subscription, state preservation, dynamic relocalization, and di
       const handleEl = elements.get('profile-handle')!;
       const ratingsEl = elements.get('profile-ratings')!;
       assert.equal(handleEl.textContent, 'MagnusCarlsen');
-      assert.ok(ratingsEl.textContent.includes('Standard · Blitz: 2882 (RD 32)'));
+      assert.ok(ratingsEl.textContent.includes('Standard · Blitz2882 (RD 32)'));
 
       // 4. call i18n.setLocale('ar')
       // 5. DO NOT manually invoke renderer

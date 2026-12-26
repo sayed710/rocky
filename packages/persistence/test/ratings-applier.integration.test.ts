@@ -316,6 +316,37 @@ test('each variant × speed is an independent pool, and unlimited games rate in 
   });
 });
 
+test('the history of a pool is read as its player saw it, in the order games ended', { skip }, async () => {
+  await withTestDatabase(async ({ pool }) => {
+    await migrate(pool, MIGRATIONS);
+    const [a, b] = await users(pool, 2) as [string, string];
+    await record(pool, params(a, b, { timeControl: BLITZ }), [move('e2e4'), resign('b')]);
+    await record(pool, params(b, a, { timeControl: BLITZ }), [move('e2e4'), move('e7e5'), agreeDraw]);
+    await record(pool, params(a, b, { timeControl: RAPID }), [move('e2e4'), resign('w')]);
+    await drain(pool);
+    // The games table is filled by the projector, which this suite does not run.
+    await pool.query(`INSERT INTO games (id, variant, rated, speed, white_id, black_id, result, termination, started_at, ended_at)
+      SELECT game_id, variant, true, speed, white_id, black_id, CASE white_score WHEN 1 THEN '1-0' WHEN 0 THEN '0-1' ELSE '1/2-1/2' END,
+             CASE white_score WHEN 0.5 THEN 'agreement' ELSE 'resignation' END, now(), now() + CASE white_score WHEN 1 THEN interval '1 hour' ELSE interval '2 hours' END
+      FROM rating_applications ON CONFLICT (id) DO UPDATE SET ended_at = EXCLUDED.ended_at, termination = EXCLUDED.termination, result = EXCLUDED.result`);
+
+    const repo = new PgRatingsRepository(pool);
+    const start = initialRating();
+    const first = rateGame(start, start, 1);
+    const second = rateGame(first.black, first.white, 0.5);
+    const seen = (await repo.ratedGames(a, 'standard', 'blitz', 10)).map(({ gameId: _id, at: _at, ...rest }) => rest);
+    assert.deepEqual(seen, [
+      { white: true, score: 1, rating: first.white.rating, opponentId: b, opponentRating: start.rating, termination: 'resignation' },
+      { white: false, score: 0.5, rating: second.black.rating, opponentId: b, opponentRating: first.black.rating, termination: 'agreement' },
+    ]);
+    const theirs = await repo.ratedGames(b, 'standard', 'blitz', 10);
+    assert.deepEqual(theirs.map((game) => [game.white, game.score]), [[false, 0], [true, 0.5]]);
+    assert.ok(theirs[0]!.at instanceof Date);
+    assert.deepEqual((await repo.ratedGames(a, 'standard', 'blitz', 1)).map((game) => game.score), [0.5], 'the latest ones');
+    assert.deepEqual(await repo.ratedGames(a, 'standard', 'bullet', 10), []);
+  });
+});
+
 test('replaying every ending again changes nothing: the ledger applies each game exactly once', { skip }, async () => {
   await withTestDatabase(async ({ pool }) => {
     await migrate(pool, MIGRATIONS);

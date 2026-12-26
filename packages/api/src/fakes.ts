@@ -18,6 +18,7 @@ import type {
   NewSeek,
   NewSession,
   NewUser,
+  RatedGameRow,
   RatingRow,
   RatingsRepository,
   Role,
@@ -394,6 +395,17 @@ export class InMemoryRatingsRepository implements RatingsRepository {
       .filter((r) => r.variant === variant && r.speed === speed)
       .sort((a, b) => b.rating - a.rating)
       .slice(0, limit);
+  }
+
+  private readonly rated = new Map<string, readonly RatedGameRow[]>();
+
+  /** Test seeding only, oldest first. */
+  seedRatedGames(userId: string, variant: Variant, speed: Speed, games: readonly RatedGameRow[]): void {
+    this.rated.set(ratingKey(userId, variant, speed), games);
+  }
+
+  async ratedGames(userId: string, variant: Variant, speed: Speed, limit: number): Promise<RatedGameRow[]> {
+    return (this.rated.get(ratingKey(userId, variant, speed)) ?? []).slice(-limit);
   }
 
   /** Test seeding only: production ratings change solely through the event-log rating applier. */

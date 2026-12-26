@@ -431,6 +431,35 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
     },
   },
 
+  RatingStats: {
+    type: 'object',
+    required: ['games', 'points', 'highest', 'lowest', 'white', 'black', 'longestWinStreak', 'longestLossStreak', 'current', 'averageOpponent', 'bestWin', 'wonBy', 'lostBy'],
+    properties: {
+      games: { type: 'integer', description: 'Rated games in this pool. Everything here is about the latest 10,000 at most.' },
+      points: {
+        type: 'array', description: 'Oldest first: every game, or the last one of each day for a player with more than 300.',
+        items: { type: 'object', required: ['at', 'rating'], properties: { at: dateTime, rating: { type: 'number' } } },
+      },
+      highest: { $ref: '#/components/schemas/RatingMoment' },
+      lowest: { $ref: '#/components/schemas/RatingMoment' },
+      white: { $ref: '#/components/schemas/GameRecord' },
+      black: { $ref: '#/components/schemas/GameRecord' },
+      longestWinStreak: { type: 'integer' },
+      longestLossStreak: { type: 'integer' },
+      current: { type: 'object', required: ['outcome', 'games'], properties: { outcome: { type: 'string', enum: ['win', 'draw', 'loss'] }, games: { type: 'integer' } } },
+      averageOpponent: { type: 'number' },
+      bestWin: nullable({
+        type: 'object', required: ['gameId', 'at', 'rating', 'handle'], description: 'The win against the strongest opponent, with their rating before it.',
+        properties: { gameId: { type: 'string', format: 'uuid' }, at: dateTime, rating: { type: 'number' }, handle: nullableString },
+      }),
+      wonBy: { type: 'object', additionalProperties: { type: 'integer' }, description: 'Games won, by how they ended.' },
+      lostBy: { type: 'object', additionalProperties: { type: 'integer' }, description: 'Games lost, by how they ended.' },
+    },
+  },
+  RatingMoment: {
+    type: 'object', required: ['rating', 'at', 'gameId'],
+    properties: { rating: { type: 'number' }, at: dateTime, gameId: { type: 'string', format: 'uuid' } },
+  },
   RatingList: { type: 'array', items: { $ref: '#/components/schemas/RatingView' } },
   SessionList: { type: 'array', items: { $ref: '#/components/schemas/SessionView' } },
   SeekList: { type: 'array', items: { $ref: '#/components/schemas/SeekView' } },

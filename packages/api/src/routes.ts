@@ -4,6 +4,7 @@ import type { GameReviewOutcome } from './game-review/service.js';
 import { mistakeCards, nextBox } from './mistakes.js';
 import { PUZZLE_DIFFICULTIES, PuzzleTrainer, type PuzzleDifficulty } from './puzzles.js';
 import { pushText } from './notifications/text.js';
+import { bestWin, ratingStats } from './rating-stats.js';
 import { isPushEndpoint, isPushKey, vapidKeys } from './notifications/web-push.js';
 /**
  * @packageDocumentation
@@ -258,6 +259,8 @@ const PUBLIC: AuthPolicy = { required: false };
 const AUTHED: AuthPolicy = { required: true };
 /** Cards handed out together; the page asks again when they run out. */
 const MISTAKES_AT_ONCE = 20;
+// ponytail: a player with more rated games in one pool sees the statistics of the latest ones; sum them in SQL if anyone gets there.
+const MAX_RATED_GAMES = 10_000;
 /** As many as the bell shows. */
 const NOTIFICATIONS_SHOWN = 30;
 /** Signed in, or playing as a guest. */
@@ -1333,6 +1336,27 @@ export function buildRouter(deps: RouteDeps): Router {
       const user = await findUserByHandle(repos, ctx.params['handle']!);
       const ratings = await allRatings(repos, user.id);
       return json(200, ratings.map(ratingView));
+    },
+  );
+
+  router.get(
+    '/v1/users/:handle/ratings/:variant/:speed',
+    doc({
+      summary: 'What is behind one rating of a player: its history, records, streaks and results',
+      tags: ['users', 'ratings'],
+      params: [pathParam('handle', 'User handle'), pathParam('variant', 'Variant code'), pathParam('speed', 'Speed class')],
+      responses: { 200: ['RatingStats', 'Statistics of the pool'], 404: ['Error', 'No such user, or no rated game in this pool'], 422: ['Error', 'Bad variant or speed'] },
+    }),
+    PUBLIC,
+    async (ctx) => {
+      const variant = parseVariant(ctx.params['variant']!);
+      const speed = parseSpeed(ctx.params['speed']!);
+      const user = await findUserByHandle(repos, ctx.params['handle']!);
+      const games = await repos.ratings.ratedGames(user.id, variant, speed, MAX_RATED_GAMES);
+      if (games.length === 0) throw HttpError.notFound('no rated games in this pool');
+      const best = bestWin(games);
+      const opponent = best && await repos.users.findById(best.opponentId);
+      return json(200, ratingStats(games, opponent?.handle ?? null), { 'Cache-Control': 'public, max-age=60' });
     },
   );
 

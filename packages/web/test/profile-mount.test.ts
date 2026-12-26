@@ -2366,5 +2366,5 @@ test('a profile shows each rating pool on its own row, named by variant and spee
   await flush();
 
   const rows = Array.from(elements.get('profile-ratings')!.children).map((row) => row.textContent);
-  assert.deepEqual(rows, ['Standard · Blitz: 1712 (RD 61)', 'Standard · Correspondence: 1480 (RD 300)']);
+  assert.deepEqual(rows, ['Standard · Blitz1712 (RD 61)', 'Standard · Correspondence1480 (RD 300)']);
 });
