@@ -926,6 +926,12 @@ test('M12 inc 2: restore takes identity from cookie refresh, not storage', async
   });
 });
 
+test('back from Google, the session starts even in a browser that stores nothing', async () => {
+  const ctrl = new AuthController({ client: makeFakeClient() as any, callbacks: { onSessionChange: () => {}, onPending: () => {}, onError: () => {} } });
+  assert.equal(await ctrl.restore(), null);
+  assert.equal((await ctrl.restore(true))?.userId, 'u1');
+});
+
 test('M12 inc 2: restore returns null when storage is empty', async () => {
   const storage = makeFakeStorage();
   const ctrl = new AuthController({

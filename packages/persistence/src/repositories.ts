@@ -66,10 +66,10 @@ export interface UsersRepository {
   /** Let this Google subject sign the account in. False when either of them is already taken. */
   linkGoogle(userId: string, subject: string): Promise<boolean>;
   /**
-   * Atomically create an account without a password that this Google subject signs in, with a verified address. With the
-   * id of a guest, that guest becomes the account and keeps their games.
+   * Atomically create an account without a password that this Google subject signs in. `ownsEmail` marks its address as
+   * verified. With the id of a guest, that guest becomes the account and keeps their games.
    */
-  createWithGoogle(user: NewUser, subject: string, guestId: string | null): Promise<UserRow>;
+  createWithGoogle(user: NewUser, subject: string, guestId: string | null, ownsEmail: boolean): Promise<UserRow>;
   /**
    * Atomically delete everything that is about this account alone and take its name, address and ways to sign in away.
    * Its id stays, so the games of its opponents still have two players. `findByHandle` no longer finds it.

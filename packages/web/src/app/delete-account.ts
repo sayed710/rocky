@@ -7,6 +7,7 @@ export function deletionProblem(error: unknown, ar: boolean): string {
   const t = (en: string, arabic: string): string => (ar ? arabic : en);
   const reason = error instanceof HttpError ? error.details?.['reason'] : undefined;
   if (reason === 'wrong_password') return t('That password is wrong. Try again.', 'كلمة المرور غير صحيحة. حاول مرة أخرى.');
+  if (reason === 'no_password') return t('This account has no password yet. Set one by email first.', 'ليست لهذا الحساب كلمة مرور بعد. عيّن واحدة عبر البريد أولًا.');
   if (reason === 'active_human_game') {
     return t('You are still playing. Finish or resign your games, then try again.', 'ما زالت لديك مباراة جارية. أنهِ مبارياتك أو استسلم فيها ثم حاول مرة أخرى.');
   }
@@ -20,8 +21,11 @@ export function deletionProblem(error: unknown, ar: boolean): string {
   return t('We could not confirm that your account was deleted. Check your connection and try again.', 'تعذّر التأكد من حذف حسابك. تحقق من اتصالك وحاول مرة أخرى.');
 }
 
-/** Says what goes and what stays, asks for the password, and deletes. `google` is whether an account may have none. */
-export function openDeleteAccount(doc: Document, ar: boolean, remove: (password: string) => Promise<void>, google = false): void {
+/**
+ * Says what goes and what stays, asks for the password, and deletes. An account may have no password on a site with
+ * sign-in with Google; `emailPassword` then sends its owner a link to set one.
+ */
+export function openDeleteAccount(doc: Document, ar: boolean, remove: (password: string) => Promise<void>, emailPassword?: () => Promise<void>): void {
   const t = (en: string, arabic: string): string => (ar ? arabic : en);
   const password = el(doc, 'input', { id: 'delete-password', type: 'password', autocomplete: 'current-password', required: '', maxlength: '1024', dir: 'ltr' });
   const problem = el(doc, 'p', { class: 'error', role: 'alert' });
@@ -34,7 +38,7 @@ export function openDeleteAccount(doc: Document, ar: boolean, remove: (password:
       'تبقى المباريات التي لعبتها والرسائل التي أرسلتها ومشاركاتك في المنتديات لدى اللاعبين الآخرين، بدون اسمك.')),
     el(doc, 'p', {}, t('Nobody can use your name again, and neither can you.', 'لن يستطيع أحد استخدام اسمك مرة أخرى، ولا أنت.')),
     el(doc, 'label', { for: 'delete-password' }, t('Your password', 'كلمة المرور')), password,
-    ...(google ? [el(doc, 'p', {}, t('You sign in with Google and have no password here? Type your player name instead.', 'تدخل بحساب Google وليست لديك كلمة مرور هنا؟ اكتب اسمك كلاعب بدلًا منها.'))] : []),
+    ...(emailPassword ? [noPassword(doc, t, emailPassword)] : []),
     problem,
     el(doc, 'div', { class: 'rg-actions' }, cancel, submit));
   const dialog = openDialog(doc, t('Delete your account', 'حذف حسابك'), t('Close', 'إغلاق'), form);
@@ -54,4 +58,22 @@ export function openDeleteAccount(doc: Document, ar: boolean, remove: (password:
     });
   });
   password.focus();
+}
+
+/** For someone who has only ever signed in with Google. */
+function noPassword(doc: Document, t: (en: string, arabic: string) => string, emailPassword: () => Promise<void>): HTMLElement {
+  const send = el(doc, 'button', { type: 'button', class: 'button' }, t('Email me a link', 'أرسل لي رابطًا'));
+  const said = el(doc, 'p', { role: 'status' });
+  send.addEventListener('click', () => {
+    send.disabled = true;
+    emailPassword().then(() => {
+      said.textContent = t('We sent you a link. Set a password with it, sign in, then come back here.', 'أرسلنا إليك رابطًا. عيّن به كلمة مرور، وسجّل الدخول، ثم عد إلى هنا.');
+    }, () => {
+      said.textContent = t('The link was not sent. Wait a while, then try again.', 'لم يُرسل الرابط. انتظر قليلًا ثم حاول مرة أخرى.');
+      send.disabled = false;
+    });
+  });
+  return el(doc, 'div', { class: 'delete-no-password' },
+    el(doc, 'p', {}, t('You sign in with Google and have no password here? Set one by email first.', 'تدخل بحساب Google وليست لديك كلمة مرور هنا؟ عيّن واحدة عبر البريد أولًا.')),
+    send, said);
 }

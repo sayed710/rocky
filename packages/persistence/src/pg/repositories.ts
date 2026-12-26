@@ -363,18 +363,18 @@ export class PgUsersRepository implements UsersRepository {
     return res.rowCount === 1;
   }
 
-  createWithGoogle(user: NewUser, subject: string, guestId: string | null): Promise<UserRow> {
+  createWithGoogle(user: NewUser, subject: string, guestId: string | null, ownsEmail: boolean): Promise<UserRow> {
     return this.accountTransaction(async (client) => {
       // Someone who upgraded in another tab meanwhile is no guest any more: they get a new account, as with a password.
       const guest = guestId === null ? null
         : await client.query("DELETE FROM roles WHERE user_id = $1 AND role = 'guest'", [guestId]);
       const id = guestId !== null && guest?.rowCount === 1 ? guestId : user.id;
       const saved = await client.query<UserDbRow>(
-        `INSERT INTO users (id, handle, email, email_hash, email_verified_at) VALUES ($1, $2, $3, $4, now())
+        `INSERT INTO users (id, handle, email, email_hash, email_verified_at) VALUES ($1, $2, $3, $4, CASE WHEN $5::boolean THEN now() END)
          ON CONFLICT (id) DO UPDATE SET handle = EXCLUDED.handle, email = EXCLUDED.email,
            email_hash = EXCLUDED.email_hash, email_verified_at = EXCLUDED.email_verified_at
          RETURNING id, handle, email, email_verified_at, email_hash, country, flags, created_at`,
-        [id, user.handle, user.email ?? null, user.emailHash ?? null],
+        [id, user.handle, user.email ?? null, user.emailHash ?? null, ownsEmail],
       );
       await this.grantFirstRole(client, id, 'user');
       await client.query('INSERT INTO google_accounts (subject, user_id) VALUES ($1, $2)', [subject, id]);

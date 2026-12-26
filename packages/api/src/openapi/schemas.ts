@@ -796,7 +796,7 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
     type: 'object',
     required: ['password'],
     properties: {
-      password: { type: 'string', maxLength: 1024, description: 'For an account that only signs in with Google: its handle.' },
+      password: { type: 'string', maxLength: 1024 },
     },
     additionalProperties: false,
   },

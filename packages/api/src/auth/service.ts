@@ -360,7 +360,7 @@ export class AuthService {
     const account = { id: this.ids.next(), handle, email: person.email, emailHash: emailHash(person.email) };
     let user: UserRow;
     try {
-      user = await this.repos.users.createWithGoogle(account, person.subject, guestId);
+      user = await this.repos.users.createWithGoogle(account, person.subject, guestId, person.ownsEmail);
     } catch (error) {
       if (await this.repos.users.findByHandle(handle)) throw HttpError.conflict('handle is already taken', { handle: 'taken' });
       // The other tab was faster, or the address went to another account meanwhile: signing in again sorts it out.
@@ -370,6 +370,7 @@ export class AuthService {
       throw error;
     }
     if (user.id === guestId) await this.revokeAllForUser(user.id, this.clock.now());
+    if (!person.ownsEmail) await this.issueEmailVerification(user.id, person.email, undefined, meta);
     const roles: Role[] = ['user'];
     const tokens = await this.startSession(user, roles, meta);
     await this.audit(meta, user.id, 'auth.register.google', user.id);
@@ -598,17 +599,16 @@ export class AuthService {
 
   /**
    * Delete the caller's account for good. The password is asked for again, because an open browser is not proof that its
-   * owner wants this. A wrong one is a 403: a 401 would tell the client that its session is over.
+   * owner wants this. A wrong one is a 403: a 401 would tell the client that its session is over. Someone who has only
+   * signed in with Google has none, and sets one by email first: nothing that the open browser shows may stand in for it.
    */
   async deleteAccount(userId: string, password: string, meta: RequestMeta): Promise<void> {
     const stored = await this.repos.users.getPasswordHash(userId);
-    // Someone who only signs in with Google has no password: they type their own name instead.
-    const confirmed = stored
-      ? await this.hasher.verify(password, stored)
-      : password.toLowerCase() === (await this.repos.users.findById(userId))?.handle.toLowerCase();
-    if (!confirmed) {
+    if (!stored || !(await this.hasher.verify(password, stored))) {
       await this.audit(meta, userId, 'auth.delete.fail', userId);
-      throw new HttpError(403, 'forbidden', 'wrong password', { reason: 'wrong_password' });
+      throw stored
+        ? new HttpError(403, 'forbidden', 'wrong password', { reason: 'wrong_password' })
+        : new HttpError(403, 'forbidden', 'set a password first', { reason: 'no_password' });
     }
     const outcome = await this.repos.users.deleteAccount(userId);
     if (outcome === 'missing') throw HttpError.notFound('Account not found');

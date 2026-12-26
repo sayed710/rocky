@@ -59,6 +59,7 @@ import {
   clearRefreshCookie,
   buildGoogleCookie,
   GOOGLE_COOKIE_NAME,
+  googleVisitCookieName,
   parseCookies,
   REFRESH_COOKIE_NAME,
 } from './http/cookie';
@@ -532,11 +533,10 @@ export function buildRouter(deps: RouteDeps): Router {
     if (!deps.google) throw HttpError.unavailable('sign-in with Google is not set up here');
     return deps.google;
   };
-  const goTo = (url: string, cookie: string): HandlerResult =>
-    ({ status: 302, headers: { Location: url, 'Cache-Control': 'no-store', 'Set-Cookie': cookie } });
-  const googleCookie = (ctx: RequestContext): string | undefined =>
-    parseCookies(headerString(ctx.headers['cookie']))[GOOGLE_COOKIE_NAME];
-  const clearGoogleCookie = buildGoogleCookie('', 0, cookieOpts);
+  const goTo = (url: string, cookie: string | null): HandlerResult =>
+    ({ status: 302, headers: { Location: url, 'Cache-Control': 'no-store', ...(cookie !== null && { 'Set-Cookie': cookie }) } });
+  const googleCookie = (ctx: RequestContext, name: string): string | undefined =>
+    parseCookies(headerString(ctx.headers['cookie']))[name];
 
   router.get(
     '/v1/auth/google',
@@ -547,8 +547,8 @@ export function buildRouter(deps: RouteDeps): Router {
     }),
     PUBLIC,
     () => {
-      const { url, cookie } = googleSignIn().start();
-      return goTo(url, buildGoogleCookie(cookie, GOOGLE_COOKIE_TTL_SEC, cookieOpts));
+      const { url, state, cookie } = googleSignIn().start();
+      return goTo(url, buildGoogleCookie(googleVisitCookieName(state), cookie, GOOGLE_COOKIE_TTL_SEC, cookieOpts));
     },
   );
 
@@ -563,11 +563,14 @@ export function buildRouter(deps: RouteDeps): Router {
     async (ctx) => {
       const google = googleSignIn();
       await admit([{ key: `google:ip:${ctx.ip ?? 'unknown'}`, limit: config.rateLimit.login.perIp }]);
-      const person = await google.finish({ state: ctx.query.get('state'), code: ctx.query.get('code') }, googleCookie(ctx));
-      if (!person) return goTo(google.back('failed'), clearGoogleCookie);
+      const state = ctx.query.get('state') ?? '';
+      const visit = googleVisitCookieName(state);
+      const person = await google.finish({ state, code: ctx.query.get('code') }, googleCookie(ctx, visit));
+      // Only a visit that began here says what its cookie is called; anything else must not reach a header.
+      if (!person) return goTo(google.back('failed'), googleCookie(ctx, visit) === undefined ? null : buildGoogleCookie(visit, '', 0, cookieOpts));
       const result = await auth.signInWithGoogle(person, meta(ctx));
-      if (result === 'taken') return goTo(google.back('taken'), clearGoogleCookie);
-      if (result === 'newcomer') return goTo(google.back('name'), buildGoogleCookie(google.remember(person), GOOGLE_COOKIE_TTL_SEC, cookieOpts));
+      if (result === 'taken') return goTo(google.back('taken'), buildGoogleCookie(visit, '', 0, cookieOpts));
+      if (result === 'newcomer') return goTo(google.back('name'), buildGoogleCookie(GOOGLE_COOKIE_NAME, google.remember(person), GOOGLE_COOKIE_TTL_SEC, cookieOpts));
       return goTo(google.back('in'), buildRefreshCookie(result.tokens.refreshToken, refreshTokenTtlSec, cookieOpts));
     },
   );
@@ -588,7 +591,7 @@ export function buildRouter(deps: RouteDeps): Router {
       const google = googleSignIn();
       await admit([{ key: `register:ip:${ctx.ip ?? 'unknown'}`, limit: config.rateLimit.register.perIp }]);
       const handle = newHandle(strictObject(ctx.body, ['handle']));
-      const person = google.recall(googleCookie(ctx));
+      const person = google.recall(googleCookie(ctx, GOOGLE_COOKIE_NAME));
       if (!person) throw HttpError.conflict('sign in with Google again', { reason: 'google_expired' });
       const result = await auth.registerWithGoogle(person, handle, meta(ctx), resolveRefreshToken(ctx));
       return json(201, { user: selfUser(result.user, result.roles), tokens: result.tokens }, {
@@ -786,7 +789,7 @@ export function buildRouter(deps: RouteDeps): Router {
       requestSchema: 'DeleteAccountRequest',
       responses: {
         204: [undefined, 'Deleted. Games stay, under a name that says nothing'],
-        403: ['Error', '`details.reason` = `wrong_password`'],
+        403: ['Error', '`details.reason` = `wrong_password`, or `no_password`: set one with a password reset first'],
         409: ['Error', '`details.reason` = `active_human_game`, `in_tournament` or `owns_team`: finish, leave or hand over first'],
         503: ['Error', 'Game creation coordination is temporarily unavailable'],
         429: ['Error', 'Too many attempts'],

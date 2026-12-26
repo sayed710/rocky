@@ -2,8 +2,9 @@ import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { GoogleSignIn, resolveGoogleConfig } from '../src/auth/google';
+import { ScryptPasswordHasher } from '../src/auth/password';
 import { DEFAULT_RATE_LIMIT } from '../src/config';
-import { startHarness, type Harness } from './helpers';
+import { startHarness, verifyEmail, type Harness } from './helpers';
 
 const SITE = 'https://chess.test';
 const CONFIG = { clientId: 'our-client', clientSecret: 'our-secret', publicWebOrigin: SITE };
@@ -32,17 +33,20 @@ const cookieOf = (response: Response): string => response.headers.get('set-cooki
 async function visitGoogle(h: Harness, seen: { nonce: string; challenge: string }, state?: string): Promise<{ to: string; cookie: string }> {
   const start = await fetch(`${h.baseUrl}/v1/auth/google`, { redirect: 'manual' });
   assert.equal(start.status, 302);
-  assert.match(start.headers.get('set-cookie')!, /^gambit_google=[^;]+; HttpOnly; SameSite=Lax; Path=\/v1\/auth\/google; Max-Age=900/);
+  assert.match(start.headers.get('set-cookie')!, /^gambit_google_[\w-]{43}=[^;]+; HttpOnly; SameSite=Lax; Path=\/v1\/auth\/google; Max-Age=900/);
   const url = new URL(start.headers.get('location')!);
   assert.equal(url.origin, 'https://accounts.google.com');
   assert.equal(url.searchParams.get('redirect_uri'), `${SITE}/v1/auth/google/callback`);
   seen.nonce = url.searchParams.get('nonce')!;
   seen.challenge = url.searchParams.get('code_challenge')!;
-  const back = await fetch(`${h.baseUrl}/v1/auth/google/callback?code=c&state=${state ?? url.searchParams.get('state')}`, {
-    redirect: 'manual', headers: { cookie: cookieOf(start) },
-  });
+  const back = await comeBack(h, state ?? url.searchParams.get('state')!, cookieOf(start));
+  return { to: back.headers.get('location')!, cookie: back.headers.has('set-cookie') ? cookieOf(back) : '' };
+}
+
+async function comeBack(h: Harness, state: string, cookie: string): Promise<Response> {
+  const back = await fetch(`${h.baseUrl}/v1/auth/google/callback?code=c&state=${encodeURIComponent(state)}`, { redirect: 'manual', headers: { cookie } });
   assert.equal(back.status, 302);
-  return { to: back.headers.get('location')!, cookie: cookieOf(back) };
+  return back;
 }
 
 const chooseName = async (h: Harness, cookie: string, handle: string) => {
@@ -153,15 +157,50 @@ test('an answer that was not meant for this browser, this site or now is refused
   } finally { await h.close(); }
 });
 
-test('someone without a password deletes their account by typing their name', async () => {
+test('two tabs on their way to Google do not disturb each other', async () => {
+  const { google, seen } = fakeGoogle(() => ({ sub: 'g-8', email: 'laila@gmail.com' }));
+  const h = await startHarness({}, { google });
+  try {
+    const visits = await Promise.all([1, 2].map(async () => {
+      const start = await fetch(`${h.baseUrl}/v1/auth/google`, { redirect: 'manual' });
+      return { asked: new URL(start.headers.get('location')!).searchParams, cookie: cookieOf(start) };
+    }));
+    const jar = visits.map(({ cookie }) => cookie).join('; ');
+    for (const { asked, cookie } of visits) {
+      seen.nonce = asked.get('nonce')!;
+      seen.challenge = asked.get('code_challenge')!;
+      assert.equal((await comeBack(h, asked.get('state')!, jar)).headers.get('location'), `${SITE}/?google=name`);
+      assert.equal((await comeBack(h, asked.get('state')!, jar.replace(cookie, ''))).headers.get('location'), `${SITE}/?google=failed`);
+    }
+    const strange = await comeBack(h, 'x=1; Domain=evil.test\r\nX-Evil: 1', jar);
+    assert.deepEqual([strange.headers.get('location'), strange.headers.get('set-cookie')], [`${SITE}/?google=failed`, null]);
+  } finally { await h.close(); }
+});
+
+test('an address that Google does not run is still ours to verify', async () => {
+  const { google, seen } = fakeGoogle(() => ({ sub: 'g-9', email: 'adam@old-company.test' }));
+  const h = await startHarness({}, { google });
+  try {
+    const { cookie } = await visitGoogle(h, seen);
+    assert.equal((await chooseName(h, cookie, 'Adam')).status, 201);
+    assert.equal((await h.repos.users.findByHandle('Adam'))!.emailVerifiedAt, null);
+    await verifyEmail(h, 'adam@old-company.test');
+    assert.ok((await h.repos.users.findByHandle('Adam'))!.emailVerifiedAt);
+  } finally { await h.close(); }
+});
+
+test('someone without a password sets one by email before they can delete their account', async () => {
   const { google, seen } = fakeGoogle(() => ({ sub: 'g-7', email: 'hana@gmail.com' }));
   const h = await startHarness({}, { google });
   try {
     const { cookie } = await visitGoogle(h, seen);
     const token = (await chooseName(h, cookie, 'Hana')).body.tokens.accessToken as string;
     const remove = (password: string) => h.json('POST', '/v1/auth/delete-account', { token, body: { password } });
-    assert.equal((await remove('Somebody')).status, 403);
-    assert.equal((await remove('hana')).status, 204);
+    const refused = await remove('Hana');
+    assert.deepEqual([refused.status, refused.body.error.details.reason], [403, 'no_password'], 'their name is no secret');
+    await h.repos.users.setPassword((await h.repos.users.findByHandle('Hana'))!.id, await new ScryptPasswordHasher({ N: 1024 }).hash('correct horse battery'));
+    assert.equal((await remove('Hana')).status, 403);
+    assert.equal((await remove('correct horse battery')).status, 204);
     assert.equal((await visitGoogle(h, seen)).to, `${SITE}/?google=name`, 'Google no longer opens the deleted account');
   } finally { await h.close(); }
 });

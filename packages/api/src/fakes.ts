@@ -131,12 +131,12 @@ export class InMemoryUsersRepository implements UsersRepository {
     return true;
   }
 
-  async createWithGoogle(user: NewUser, subject: string, guestId: string | null): Promise<UserRow> {
+  async createWithGoogle(user: NewUser, subject: string, guestId: string | null, ownsEmail: boolean): Promise<UserRow> {
     if (this.google.has(subject) || this.hasHandle(user.handle) || (user.email && this.hasEmail(user.email))) throw new DuplicateUserError();
     const guest = guestId !== null && this.roles.get(guestId)?.has('guest') ? this.byId.get(guestId) : undefined;
     const row: UserRow = {
       ...(guest ?? this.insert(user)), handle: user.handle, email: user.email ?? null, emailHash: user.emailHash ?? null,
-      emailVerifiedAt: new Date(this.clock.now()),
+      emailVerifiedAt: ownsEmail ? new Date(this.clock.now()) : null,
     };
     this.byId.set(row.id, row);
     this.roles.set(row.id, new Set(['user']));

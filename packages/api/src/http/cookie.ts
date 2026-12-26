@@ -77,13 +77,18 @@ export function buildRefreshCookie(
   return parts.join('; ');
 }
 
+/** The cookie of one visit to Google. Each has its own, so that a second tab does not undo the first. */
+export function googleVisitCookieName(state: string): string {
+  return `${GOOGLE_COOKIE_NAME}_${state}`;
+}
+
 /**
- * Build a `Set-Cookie` header value for the short-lived cookie of sign-in with Google (ADR-0189).
+ * Build a `Set-Cookie` header value for a short-lived cookie of sign-in with Google (ADR-0189).
  *
  * `SameSite=Lax`, unlike the refresh cookie: the browser has to bring it back when Google sends it here.
  */
-export function buildGoogleCookie(value: string, ttlSec: number, opts: RefreshCookieOptions): string {
-  return `${GOOGLE_COOKIE_NAME}=${value}; HttpOnly; SameSite=Lax; Path=${GOOGLE_COOKIE_PATH}; Max-Age=${ttlSec}${opts.secure ? '; Secure' : ''}`;
+export function buildGoogleCookie(name: string, value: string, ttlSec: number, opts: RefreshCookieOptions): string {
+  return `${name}=${value}; HttpOnly; SameSite=Lax; Path=${GOOGLE_COOKIE_PATH}; Max-Age=${ttlSec}${opts.secure ? '; Secure' : ''}`;
 }
 
 /**

@@ -224,11 +224,11 @@ export class AuthController {
    */
   async restore(signedInByRedirect = false): Promise<AuthSession | null> {
     if (this.disposed) return null;
-    if (!this.storage) return null;
+    if (!this.storage && !signedInByRedirect) return null;
     const generation = this.sessionGeneration;
     try {
       // Back from Google the cookie is there, but this browser has no hint of it yet.
-      const raw = signedInByRedirect ? '{"handle":"","userId":""}' : this.storage.getItem(this.storageKey);
+      const raw = signedInByRedirect ? '{"handle":"","userId":""}' : this.storage?.getItem(this.storageKey);
       if (!raw) return null;
       const parsed = JSON.parse(raw) as PersistedAuth;
       if (parsed && typeof parsed.handle === 'string' && typeof parsed.userId === 'string') {
@@ -255,11 +255,7 @@ export class AuthController {
       }
     } catch {
       // Corrupted storage entry — clear it and return null.
-      try {
-        this.storage.removeItem(this.storageKey);
-      } catch {
-        // Storage unavailable — ignore.
-      }
+      this.clearPersisted();
     }
     return null;
   }

@@ -698,7 +698,8 @@ export function mountProfile(deps: ProfileMountDependencies): MountedProfile {
     if (deleteEl) {
       const open = (): void => {
         void loadCapabilities(client).then((flags) =>
-          openDeleteAccount(doc, i18n.locale === 'ar', (password) => client.auth.deleteAccount(password).then(deps.onAccountDeleted), googleEnabled(flags)));
+          openDeleteAccount(doc, i18n.locale === 'ar', (password) => client.auth.deleteAccount(password).then(deps.onAccountDeleted),
+            googleEnabled(flags) ? () => client.auth.requestPasswordReset({ handleOrEmail: client.session.current?.user.handle ?? '' }) : undefined));
       };
       deleteEl.addEventListener('click', open);
       deleteUnbind = () => deleteEl.removeEventListener('click', open);

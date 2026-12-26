@@ -48,14 +48,15 @@ test('a newcomer chooses a name once, and after that Google is enough', async ({
   await expect(page.locator('#auth')).toBeHidden();
   expect(new URL(page.url()).search).toBe('');
 
-  // There is no password to delete the account with, so the name does it.
+  // There is no password to delete the account with, and the name is no secret.
   await page.goto('/profile');
   await page.click('#delete-account');
   const goodbye = page.getByRole('dialog', { name: 'Delete your account' });
-  await expect(goodbye).toContainText('Type your player name instead');
   await goodbye.getByLabel('Your password').fill(handle);
   await goodbye.getByRole('button', { name: 'Delete my account' }).click();
-  await expect(goodbye.getByRole('status')).toContainText('Your account is deleted', { timeout: 15_000 });
+  await expect(goodbye.getByRole('alert')).toContainText('no password yet', { timeout: 15_000 });
+  await goodbye.getByRole('button', { name: 'Email me a link' }).click();
+  await expect(goodbye.getByRole('status')).toContainText('We sent you a link', { timeout: 15_000 });
 });
 
 test('a guest keeps the name of nobody else and the games they played', async ({ page }) => {

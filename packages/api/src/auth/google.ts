@@ -61,8 +61,8 @@ export class GoogleSignIn {
     return `${this.config.publicWebOrigin}/?google=${outcome}`;
   }
 
-  /** Where to send the browser, and the cookie value that proves later that it was this browser. */
-  start(): { readonly url: string; readonly cookie: string } {
+  /** Where to send the browser, and the cookie value that proves later that it was this browser. `state` names the visit. */
+  start(): { readonly url: string; readonly state: string; readonly cookie: string } {
     const [state, nonce, verifier] = [random(), random(), random()];
     const url = new URL(AUTHORIZE_URL);
     url.search = new URLSearchParams({
@@ -76,7 +76,7 @@ export class GoogleSignIn {
       code_challenge_method: 'S256',
       prompt: 'select_account',
     }).toString();
-    return { url: url.toString(), cookie: this.seal('start', { state, nonce, verifier }) };
+    return { url: url.toString(), state, cookie: this.seal('start', { state, nonce, verifier }) };
   }
 
   /** Trade the code for the person. Null for anything that does not add up; there is nothing to explain to a forger. */
