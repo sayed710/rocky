@@ -20,6 +20,10 @@ export type PuzzleDifficulty = keyof typeof PUZZLE_DIFFICULTIES;
 /** How far from the wanted rating to look, step by step. */
 const REACH = [75, 150, 300, 600, 4000] as const;
 const RECENT = 30;
+/** The latest answers that the picture of a player is made from. */
+const STUDIED = 5000;
+const MISSED = 100;
+const DAY_MS = 86_400_000;
 const TURNS = 5;
 
 /** The library the site trains with, read once. The web package ships the same file to the browser. */
@@ -32,6 +36,13 @@ export function filePuzzleLibrary(path = join(__dirname, '..', '..', 'web', 'pub
     return rows;
   };
 }
+
+interface Tally { readonly played: number; readonly solved: number; readonly ratings: number }
+const NONE: Tally = { played: 0, solved: 0, ratings: 0 };
+const counted = ({ played, solved, ratings }: Tally, won: boolean, rating: number): Tally =>
+  ({ played: played + 1, solved: solved + (won ? 1 : 0), ratings: ratings + rating });
+/** The level that these results speak of. One win and one loss are added, so that a few answers do not say too much. */
+const performance = ({ played, solved, ratings }: Tally): number => Math.round(ratings / played + 1000 * ((solved + 1) / (played + 2) - 0.5));
 
 const puzzleView = ([id, fen, line, rating, themes]: LibraryPuzzle) => ({ id, fen, line, rating, themes: themes.split(' ') });
 
@@ -50,6 +61,28 @@ export class PuzzleTrainer {
     return {
       rating: Math.round(rating), provisional: rd > SETTLED_RD, played, solved, streak, bestStreak,
       recent: recent.map((attempt) => ({ id: attempt.puzzleId, solved: attempt.solved, rating: attempt.rating, change: attempt.change })),
+    };
+  }
+
+  /** How the player does in every theme, how their rating moved, and what they missed, over the last `days` or ever. */
+  async themes(userId: string, days: number | undefined) {
+    const rows = new Map((await this.rows()).map((row) => [row[0], row]));
+    const since = days === undefined ? -Infinity : this.now() - days * DAY_MS;
+    const attempts = (await this.repo.recent(userId, STUDIED)).filter(({ puzzleId, at }) => at.getTime() >= since && rows.has(puzzleId));
+    let all = NONE;
+    const themes = new Map<string, Tally>(), last = new Map<string, { at: string; rating: number }>();
+    for (const { puzzleId, solved, rating, at } of [...attempts].reverse()) {
+      const [, , , level, tags] = rows.get(puzzleId)!, moment = at.toISOString();
+      all = counted(all, solved, level);
+      for (const theme of tags.split(' ')) themes.set(theme, counted(themes.get(theme) ?? NONE, solved, level));
+      last.set(moment.slice(0, 10), { at: moment, rating });
+    }
+    return {
+      played: all.played, solved: all.solved, performance: all.played ? performance(all) : null,
+      themes: [...themes].map(([theme, tally]) => ({ theme, played: tally.played, solved: tally.solved, performance: performance(tally) })),
+      /** One point a day, the last of it. */
+      history: [...last.values()],
+      missed: attempts.filter(({ solved }) => !solved).slice(0, MISSED).map(({ puzzleId }) => puzzleId),
     };
   }
 

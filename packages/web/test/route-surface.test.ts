@@ -6,6 +6,8 @@ import type { Route } from '../src/app/router.js';
 const SURFACE_IDS = [
   'lobby',
   'puzzle-page',
+  'puzzle-themes',
+  'puzzle-set',
   'puzzle-trainer',
   'analysis-page',
   'mistakes-page',
@@ -52,6 +54,8 @@ const ROUTE_CASES: Readonly<Record<Route['name'], RouteCase>> = {
   lobby: { route: { name: 'lobby' }, activeSurfaceId: 'lobby' },
   puzzles: { route: { name: 'puzzles' }, activeSurfaceId: 'puzzle-trainer' },
   'puzzle-library': { route: { name: 'puzzle-library' }, activeSurfaceId: 'puzzle-page' },
+  'puzzle-themes': { route: { name: 'puzzle-themes' }, activeSurfaceId: 'puzzle-themes' },
+  'puzzle-run': { route: { name: 'puzzle-run', of: 'theme', theme: 'fork' }, activeSurfaceId: 'puzzle-set' },
   analysis: { route: { name: 'analysis' }, activeSurfaceId: 'analysis-page' },
   mistakes: { route: { name: 'mistakes' }, activeSurfaceId: 'mistakes-page' },
   game: { route: { name: 'game', gameId: 'g1' }, activeSurfaceId: 'game-main' },
@@ -138,7 +142,7 @@ test('every route shows only its top-level surface and exposes game controls onl
     }
 
     const isGameRoute = routeName === 'game';
-    assert.equal(surfaceDocument.bodyClasses.has('route-game'), isGameRoute || ['analysis', 'mistakes', 'puzzles', 'endgame', 'opening', 'broadcast-game'].includes(routeName), 'these boards fill the window');
+    assert.equal(surfaceDocument.bodyClasses.has('route-game'), isGameRoute || ['analysis', 'mistakes', 'puzzles', 'puzzle-run', 'endgame', 'opening', 'broadcast-game'].includes(routeName), 'these boards fill the window');
     assert.equal(surfaceDocument.elements.get('flip')?.hidden, !isGameRoute);
     assert.equal(surfaceDocument.elements.get('skip-board')?.hidden, !isGameRoute);
   }

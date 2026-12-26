@@ -2598,6 +2598,41 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
     },
     additionalProperties: false,
   },
+  PuzzleThemes: {
+    type: 'object',
+    required: ['played', 'solved', 'performance', 'themes', 'history', 'missed'],
+    properties: {
+      played: { type: 'integer', minimum: 0 },
+      solved: { type: 'integer', minimum: 0 },
+      performance: { ...nullableInt, description: 'The level that these results speak of. Null before the first answer.' },
+      themes: {
+        type: 'array',
+        items: {
+          type: 'object',
+          required: ['theme', 'played', 'solved', 'performance'],
+          properties: {
+            theme: { type: 'string', description: 'A Lichess theme, such as `fork`.' },
+            played: { type: 'integer', minimum: 1 },
+            solved: { type: 'integer', minimum: 0 },
+            performance: { type: 'integer' },
+          },
+          additionalProperties: false,
+        },
+      },
+      history: {
+        type: 'array',
+        description: 'The rating at the end of each day with an answer, oldest first.',
+        items: {
+          type: 'object',
+          required: ['at', 'rating'],
+          properties: { at: { type: 'string', format: 'date-time' }, rating: { type: 'integer' } },
+          additionalProperties: false,
+        },
+      },
+      missed: { type: 'array', items: { type: 'string' }, maxItems: 100, description: 'Puzzles not solved, the latest first.' },
+    },
+    additionalProperties: false,
+  },
   PuzzleRequest: {
     type: 'object',
     properties: {

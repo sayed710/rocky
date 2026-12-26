@@ -1,17 +1,14 @@
-import { Position } from '@chess-platform/core';
 import type { GambitClient } from '../api/client.js';
 import type { PuzzleDifficulty, PuzzlePlayer, PuzzleTask } from '../api/models.js';
-import type { Square } from '../core/board.js';
 import type { I18nManager } from '../i18n/manager.js';
 import { ApiError } from '../net/errors.js';
-import { GRADE_COLORS, gradeMark } from '../ui/grade-mark.js';
-import { mountBoard } from './board.js';
+import { gradeMark } from '../ui/grade-mark.js';
 import { el } from './dom.js';
-import { moveAudio } from './move-sounds.js';
-import { motifs } from './puzzle-library.js';
+import { rememberPuzzle } from './puzzle-bank.js';
+import { isTheme, motifs } from './puzzle-library.js';
 import { puzzleNote } from './puzzle-notes.js';
-import { lineSteps, type LineStep } from './review-tactics.js';
-import { legalTargets } from './review-walk.js';
+import { mountSolverBoard, PuzzleSolver, sideToMove } from './puzzle-solver.js';
+import { solutionChips, solverWords, themeOptions } from './puzzle-words.js';
 import { analysisPath } from './router.js';
 import { didExercise } from './training-day.js';
 
@@ -25,10 +22,8 @@ export interface PuzzleTrainerOptions {
   readonly session: () => { readonly userId: string } | null;
 }
 
-type State = 'signed-out' | 'loading' | 'failed' | 'asking' | 'watching' | 'done';
+type State = 'signed-out' | 'loading' | 'failed' | 'open';
 
-/** How long the reply, and each move of a shown solution, takes to come. */
-const REPLY_MS = 450;
 const SHOWN = 10;
 const CHOICE_KEY = 'morphy.puzzles';
 const DIFFICULTIES: readonly PuzzleDifficulty[] = ['easier', 'normal', 'harder'];
@@ -38,33 +33,30 @@ const signed = (change: number): string => (change > 0 ? `+${change}` : change <
 /** Puzzles near the player's own level, one after another, each first answer rated by the server. */
 export function mountPuzzleTrainer({ doc, root: page, client, i18n, restored, session }: PuzzleTrainerOptions) {
   const win = doc.defaultView!;
-  const sounds = moveAudio(win);
   let state: State = 'loading';
   let task: PuzzleTask | null = null;
   let player: PuzzlePlayer | null = null;
-  let steps: readonly LineStep[] = [];
-  /** Moves of the solution on the board. */
-  let at = 0;
-  /** Another way to mate than the one listed. */
-  let otherMate: LineStep | null = null;
-  let hinted = false;
-  let revealing = false;
-  /** The first try, or the first help, settles how it went. */
-  let answered: boolean | null = null;
   let change: number | null = null;
   /** The latest request. The next one waits for it, so that the server sees them in order. */
   let busy: Promise<void> = Promise.resolve();
   let saved: 'yes' | 'no' | 'trying' = 'yes';
   /** Counts what was asked for, so that only the reply to the latest is shown. */
   let asks = 0;
-  let message = '';
+  let unrated = false;
   let owner: string | null = null;
   let started = false;
   let disposed = false;
-  let timer: number | undefined;
   let draw = (): void => {};
   let tearDown = (): void => {};
   let [theme, difficulty] = remembered();
+  const solver = new PuzzleSolver(win, {
+    settled: (solved) => {
+      didExercise(win, 'puzzles', task!.puzzle.id);
+      rememberPuzzle(win, owner ?? undefined, task!.puzzle.id, solved);
+      save(solved);
+    },
+    changed: () => draw(),
+  });
 
   const ar = (): boolean => i18n.locale === 'ar';
   const t = (en: string, arabic: string): string => (ar() ? arabic : en);
@@ -73,7 +65,7 @@ export function mountPuzzleTrainer({ doc, root: page, client, i18n, restored, se
   function remembered(): [string, PuzzleDifficulty] {
     try {
       const [kept = '', level] = (win.localStorage.getItem(CHOICE_KEY) ?? '').split(',');
-      return [motifs.some(([key]) => key === kept) ? kept : '', DIFFICULTIES.find((name) => name === level) ?? 'normal'];
+      return [isTheme(kept) ? kept : '', DIFFICULTIES.find((name) => name === level) ?? 'normal'];
     } catch {
       return ['', 'normal'];
     }
@@ -81,12 +73,13 @@ export function mountPuzzleTrainer({ doc, root: page, client, i18n, restored, se
 
   async function load(): Promise<void> {
     const mine = ++asks;
-    win.clearTimeout(timer);
+    solver.load(null);
     const user = session()?.userId ?? null;
     const changed = user !== owner;
     owner = user;
     started = true;
-    task = answered = change = null;
+    task = change = null;
+    unrated = false;
     saved = 'yes';
     state = user ? 'loading' : 'signed-out';
     if (changed) {
@@ -104,12 +97,8 @@ export function mountPuzzleTrainer({ doc, root: page, client, i18n, restored, se
       if (stale() || !got) return;
       task = got;
       player = got.player;
-      steps = lineSteps(got.puzzle.fen, got.puzzle.line, got.puzzle.line.length);
-      at = 0;
-      otherMate = null;
-      hinted = revealing = false;
-      message = '';
-      state = 'asking';
+      solver.load(got.puzzle);
+      state = 'open';
     } catch {
       if (stale()) return;
       state = 'failed';
@@ -121,21 +110,14 @@ export function mountPuzzleTrainer({ doc, root: page, client, i18n, restored, se
   async function advance(): Promise<void> {
     const mine = ++asks;
     await busy;
-    if (saved === 'no' && mine === asks) { save(); await busy; }
+    if (saved === 'no' && mine === asks) { save(solver.answered!); await busy; }
     if (!disposed && mine === asks && saved === 'yes') void load();
   }
 
-  function settle(solved: boolean): void {
-    if (answered !== null || !task) return;
-    answered = solved;
-    didExercise(win, 'puzzles', task.puzzle.id);
-    save();
-  }
-
-  function save(): void {
+  function save(solved: boolean): void {
     const answering = task!, { id } = answering.puzzle;
     if (saved === 'no') { saved = 'trying'; draw(); }
-    busy = client.puzzles.answer(id, answered!).catch(async (error: unknown) => {
+    busy = client.puzzles.answer(id, solved).catch(async (error: unknown) => {
       if (!(error instanceof ApiError && error.status === 409)) throw error;
       // Answered already, in another tab or in a request whose reply was lost: that answer stands.
       const now = await client.puzzles.player();
@@ -144,83 +126,13 @@ export function mountPuzzleTrainer({ doc, root: page, client, i18n, restored, se
       if (disposed || task !== answering) return;
       saved = 'yes';
       ({ player, change } = outcome);
-      if (change === null) message = t('Another puzzle was opened in another tab, so this one was not rated.', 'فُتح لغز آخر في علامة تبويب أخرى، فلم يُحتسب هذا اللغز.');
+      unrated = change === null;
       draw();
     }, () => {
       if (disposed || task !== answering) return;
       saved = 'no';
       draw();
     });
-  }
-
-  const later = (run: () => void): void => {
-    const asked = task;
-    timer = win.setTimeout(() => { if (!disposed && task === asked) run(); }, REPLY_MS);
-  };
-
-  function step(): LineStep {
-    const made = steps[at++]!;
-    void sounds.play(made.san);
-    return made;
-  }
-
-  function finish(): void {
-    settle(true);
-    state = 'done';
-    draw();
-  }
-
-  function play(uci: string): void {
-    if (!task || state !== 'asking') return;
-    const expected = steps[at]!, made = lineSteps(at ? steps[at - 1]!.fen : task.puzzle.fen, [uci], 1)[0];
-    if (!made) return;
-    message = '';
-    if (uci !== expected.uci) {
-      if (mates(made)) {
-        otherMate = made;
-        void sounds.play(made.san);
-        finish();
-        return;
-      }
-      settle(false);
-      message = t(`${ltr(made.san)} is not the move. Try again.`, `${ltr(made.san)} ليست النقلة الصحيحة. حاول مرة أخرى.`);
-      draw();
-      return;
-    }
-    hinted = false;
-    step();
-    if (at >= steps.length) { finish(); return; }
-    state = 'watching';
-    draw();
-    later(() => {
-      step();
-      state = at >= steps.length ? 'done' : 'asking';
-      draw();
-    });
-  }
-  const mates = (made: LineStep): boolean => {
-    const status = Position.fromFen(made.fen).status();
-    return status.over && status.reason === 'checkmate';
-  };
-
-  function hint(): void {
-    settle(false);
-    hinted = true;
-    message = '';
-    draw();
-  }
-  function reveal(): void {
-    settle(false);
-    message = '';
-    revealing = true;
-    state = 'watching';
-    const on = (): void => {
-      step();
-      if (at >= steps.length) state = 'done';
-      else later(on);
-      draw();
-    };
-    on();
   }
 
   function choose(nextTheme: string, nextDifficulty: PuzzleDifficulty): void {
@@ -254,10 +166,10 @@ export function mountPuzzleTrainer({ doc, root: page, client, i18n, restored, se
     const said = el(doc, 'p', { role: 'status' });
     const bubble = el(doc, 'div', { class: 'rg-coach learn-said' }, el(doc, 'div', { class: 'rg-head' }, badge, title, moved), said);
 
-    const help = button(t('Hint', 'تلميح'), hint);
-    const show = button(t('Show the solution', 'اعرض الحل'), reveal);
+    const help = button(t('Hint', 'تلميح'), () => solver.hint());
+    const show = button(t('Show the solution', 'اعرض الحل'), () => solver.reveal());
     const forward = button(t('Next puzzle', 'اللغز التالي'), () => void advance(), 'button primary');
-    const again = button(t('Save the result', 'احفظ النتيجة'), () => { if (saved === 'no') save(); });
+    const again = button(t('Save the result', 'احفظ النتيجة'), () => { if (saved === 'no') save(solver.answered!); });
     const retry = button(t('Try again', 'حاول مرة أخرى'), () => void load(), 'button primary');
     const signIn = el(doc, 'a', { class: 'button primary', href: '#auth' }, t('Sign in', 'سجّل الدخول'));
     const analyse = el(doc, 'a', { class: 'button' }, t('Analyse', 'حلّلها'));
@@ -267,88 +179,51 @@ export function mountPuzzleTrainer({ doc, root: page, client, i18n, restored, se
     const idea = el(doc, 'p');
     const solution = el(doc, 'div', { class: 'rg-lab learn-solution' }, line, idea);
 
-    const select = (name: string, options: readonly (readonly [string, string])[], value: string): readonly [HTMLElement, HTMLSelectElement] => {
-      const made = el(doc, 'select', { class: 'input' }, ...options.map(([key, text]) => el(doc, 'option', { value: key }, text)));
+    const select = (name: string, options: readonly HTMLElement[], value: string): readonly [HTMLElement, HTMLSelectElement] => {
+      const made = el(doc, 'select', { class: 'input' }, ...options);
       made.value = value;
       return [el(doc, 'label', {}, name, made), made];
     };
     const [themeBox, themes] = select(t('Theme', 'الموضوع'),
-      [['', t('All themes', 'كل المواضيع')], ...motifs.map(([key, arabic, en]) => [key, t(en, arabic)] as const)], theme);
+      themeOptions(doc, ar()), theme);
     const [levelBox, level] = select(t('Difficulty', 'الصعوبة'),
-      [['easier', t('Easier than my level', 'أسهل من مستواي')], ['normal', t('At my level', 'على مستواي')], ['harder', t('Harder than my level', 'أصعب من مستواي')]], difficulty);
+      ([['easier', t('Easier than my level', 'أسهل من مستواي')], ['normal', t('At my level', 'على مستواي')], ['harder', t('Harder than my level', 'أصعب من مستواي')]] as const)
+        .map(([key, text]) => el(doc, 'option', { value: key }, text)), difficulty);
     const choices = el(doc, 'div', { class: 'puzzle-choices' }, themeBox, levelBox);
     choices.addEventListener('change', () => choose(themes.value, level.value as PuzzleDifficulty));
-    const library = el(doc, 'a', { href: '/puzzles/library', 'data-route': 'puzzle-library' }, t('Practise without a rating', 'تدرّب دون تقييم'));
+    const link = (href: string, route: string, text: string): HTMLElement => el(doc, 'a', { href, 'data-route': route }, text);
+    const more = el(doc, 'nav', { class: 'puzzle-more', 'aria-label': t('More puzzles', 'ألغاز أخرى') }, link('/puzzles/themes', 'puzzle-themes', t('My strengths and all themes', 'نقاط قوتي وكل المواضيع')),
+      link('/puzzles/streak', 'puzzle-run', t('Puzzle streak', 'سلسلة الألغاز')), link('/puzzles/library', 'puzzle-library', t('Practise without a rating', 'تدرّب دون تقييم')));
 
     const side = el(doc, 'aside', { class: 'lab-side', 'aria-label': t('Puzzle', 'اللغز') },
-      el(doc, 'h1', { id: 'puzzle-trainer-title' }, t('Puzzles at your level', 'ألغاز على مستواك')), counts, recent, bubble, actions, solution, choices, el(doc, 'p', {}, library));
+      el(doc, 'h1', { id: 'puzzle-trainer-title' }, t('Puzzles at your level', 'ألغاز على مستواك')), counts, recent, bubble, actions, solution, choices, more);
     page.replaceChildren(boardEl, feedback, side);
 
-    let targets = new Map<string, string[]>();
-    const board = mountBoard({ boardEl, feedbackEl: feedback }, {
-      i18n, playerColor: null, onMove: play,
-      oracle: { setPosition: () => {}, destinations: (from) => (targets.get(from) ?? []) as Square[] },
-    });
-
-    let drawn = '';
-    function paint(): void {
-      const key = [task?.puzzle.id, state, at, hinted, message].join();
-      if (drawn === key) return;
-      drawn = key;
-      board.setInputEnabled(state === 'asking');
-      if (!task) { board.setPlayerColor(null); return; }
-      const { fen } = task.puzzle;
-      const color = fen.split(' ')[1] === 'w' ? 'white' : 'black';
-      board.setOrientation(color);
-      board.setPlayerColor(color);
-      board.setLastMove(null, null);
-      const shown = otherMate && state === 'done' ? otherMate : steps[at - 1];
-      const position = shown?.fen ?? fen;
-      targets = legalTargets(position);
-      board.setPosition(position);
-      if (state === 'asking' && hinted) {
-        const from = steps[at]!.uci.slice(0, 2);
-        board.view.showVerdict(from + from, '', GRADE_COLORS['best']!, false, false);
-      } else if (shown) {
-        const mine = shown.byMover;
-        board.view.showVerdict(shown.uci, mine && answered !== false ? 'best' : '', mine && answered !== false ? GRADE_COLORS['best']! : 'var(--last)', shown.san.startsWith('O-O'));
-      }
-    }
+    const board = mountSolverBoard({ boardEl, feedbackEl: feedback, i18n, solver });
 
     function words(): string {
       const kept = saved === 'yes' ? '' : saved === 'trying' ? t(' Saving the result…', ' جارٍ حفظ النتيجة…')
         : t(' The result was not saved, so your rating did not change.', ' لم تُحفظ النتيجة، فلم يتغير تقييمك.');
-      return told() + kept;
+      return told() + kept + (unrated ? t(' Another puzzle was opened in another tab, so this one was not rated.', ' فُتح لغز آخر في علامة تبويب أخرى، فلم يُحتسب هذا اللغز.') : '');
     }
 
     function told(): string {
-      const white = task?.puzzle.fen.split(' ')[1] === 'w';
       switch (state) {
         case 'signed-out': return t('Sign in, or play as a guest, and get puzzles that follow your level.', 'سجّل الدخول أو العب كضيف، وستأتيك ألغاز تتبع مستواك.');
         case 'loading': return t('Loading…', 'جارٍ التحميل…');
         case 'failed': return t('The puzzle did not load.', 'تعذّر تحميل اللغز.');
-        case 'watching': return revealing ? t('Watch the solution.', 'تابع الحل.') : t('Right. Keep going.', 'صحيح. أكمل.');
-        case 'done': {
+        case 'open': {
+          if (solver.phase !== 'done') return solverWords(solver, ar());
           const names = motifs.filter(([key]) => task!.puzzle.themes.includes(key)).map(([, arabic, en]) => t(en, arabic)).join(t(', ', '، '));
-          return t(`This puzzle is rated ${task!.puzzle.rating}.`, `تقييم هذا اللغز ${task!.puzzle.rating}.`) + (names && ` ${names}.`) + (message && ` ${message}`);
-        }
-        case 'asking': {
-          if (message) return message;
-          if (hinted) return t(`Move the piece on ${ltr(steps[at]!.uci.slice(0, 2))}.`, `حرّك القطعة الموجودة على ${ltr(steps[at]!.uci.slice(0, 2))}.`);
-          if (at) return t('Right. What comes next?', 'صحيح. ما النقلة التالية؟');
-          return white ? t('Find the best move for White.', 'ابحث عن أفضل نقلة للأبيض.') : t('Find the best move for Black.', 'ابحث عن أفضل نقلة للأسود.');
+          return t(`This puzzle is rated ${task!.puzzle.rating}.`, `تقييم هذا اللغز ${task!.puzzle.rating}.`) + (names && ` ${names}.`);
         }
       }
     }
 
     function drawSolution(): void {
-      solution.hidden = state !== 'done';
-      if (state !== 'done') return;
-      line.replaceChildren(...steps.map((made, i) => {
-        const chip = button(made.san, () => { otherMate = null; at = i + 1; draw(); line.querySelectorAll('button')[i]?.focus({ preventScroll: true }); }, '');
-        if (!otherMate && i === at - 1) chip.setAttribute('aria-current', 'step');
-        return chip;
-      }));
+      solution.hidden = state !== 'open' || solver.phase !== 'done';
+      if (solution.hidden) return;
+      solutionChips(doc, line, solver);
       idea.textContent = puzzleNote(task!.puzzle.themes.join(' '), ar(), theme || undefined);
       idea.hidden = !idea.textContent;
     }
@@ -366,11 +241,11 @@ export function mountPuzzleTrainer({ doc, root: page, client, i18n, restored, se
 
     let spoken = '';
     draw = () => {
-      const asking = state === 'asking', open = task !== null;
+      const open = state === 'open', asking = open && solver.phase === 'asking', done = open && solver.phase === 'done', { answered } = solver;
       drawPlayer();
-      badge.hidden = !open || (state !== 'done' && answered === null);
+      badge.hidden = !open || (!done && answered === null);
       if (!badge.hidden) badge.replaceChildren(gradeMark(doc, answered === false ? 'blunder' : 'best'));
-      title.textContent = state === 'done' ? (answered ? t('Solved', 'أحسنت') : t('Missed this time', 'فاتتك هذه المرة'))
+      title.textContent = done ? (answered ? t('Solved', 'أحسنت') : t('Missed this time', 'فاتتك هذه المرة'))
         : open ? t('Your move', 'دورك') : state === 'signed-out' ? t('Puzzles that follow you', 'ألغاز تتبع مستواك') : '';
       moved.textContent = change === null ? '' : ltr(signed(change));
       moved.classList.toggle('is-missed', answered === false);
@@ -378,19 +253,19 @@ export function mountPuzzleTrainer({ doc, root: page, client, i18n, restored, se
       if (text !== spoken) said.replaceChildren(el(doc, 'span', {}, text));
       spoken = text;
       const focused = doc.activeElement;
-      help.hidden = show.hidden = state !== 'asking' && state !== 'watching';
-      help.disabled = !asking || hinted;
+      help.hidden = show.hidden = !open || done;
+      help.disabled = !asking || solver.hinted;
       show.disabled = !asking;
-      forward.hidden = analyse.hidden = state !== 'done';
-      if (task) analyse.href = analysisPath({ fen: task.puzzle.fen, flipped: task.puzzle.fen.split(' ')[1] === 'b' });
+      forward.hidden = analyse.hidden = !done;
+      if (task) analyse.href = analysisPath({ fen: task.puzzle.fen, flipped: sideToMove(task.puzzle.fen) === 'black' });
       retry.hidden = state !== 'failed';
-      again.hidden = saved === 'yes' || (state !== 'asking' && state !== 'done');
+      again.hidden = saved === 'yes' || !(asking || done);
       signIn.hidden = state !== 'signed-out';
       choices.hidden = state === 'signed-out';
-      paint();
+      board.paint(open);
       drawSolution();
       // The pressed button is switched off while the solution plays, which drops its focus.
-      if (state === 'done' && (focused === show || focused === doc.body || boardEl.contains(focused))) forward.focus({ preventScroll: true });
+      if (done && (focused === show || focused === doc.body || boardEl.contains(focused))) forward.focus({ preventScroll: true });
       else if (focused === again && again.hidden) (forward.hidden ? show : forward).focus({ preventScroll: true });
       else if (focused === help && help.disabled && asking) show.focus({ preventScroll: true });
     };
@@ -409,10 +284,9 @@ export function mountPuzzleTrainer({ doc, root: page, client, i18n, restored, se
     onSessionChange: sessionChanged,
     dispose(): void {
       disposed = true;
-      win.clearTimeout(timer);
       offLocale();
       tearDown();
-      sounds.close();
+      solver.dispose();
       page.replaceChildren();
     },
   };

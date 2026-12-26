@@ -7,6 +7,8 @@ const TITLES: Readonly<Record<Route['name'], MessageKey | null>> = {
   lobby: 'lobby.title',
   puzzles: 'learning.puzzles.title',
   'puzzle-library': null,
+  'puzzle-themes': 'learning.themes.title',
+  'puzzle-run': null,
   analysis: 'game.analysis.page',
   mistakes: 'learning.mistakes.title',
   game: 'game.page',

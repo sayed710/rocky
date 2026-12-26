@@ -5,7 +5,7 @@ import { daysInARow, doneOf, isDone, nextStep, readTraining, TRAINED, type Exerc
 import { daysWord, stepName, stepPath } from './training-words.js';
 
 /** What each page of practice counts for. */
-const PAGES: Partial<Record<Route['name'], Exercise>> = { puzzles: 'puzzles', mistakes: 'mistakes', opening: 'openings', endgame: 'endgames', insights: 'slips' };
+const PAGES: Partial<Record<Route['name'], Exercise>> = { puzzles: 'puzzles', 'puzzle-run': 'puzzles', mistakes: 'mistakes', opening: 'openings', endgame: 'endgames', insights: 'slips' };
 
 const partsOf = (doc: Document, today: TrainingDay): HTMLElement =>
   el(doc, 'span', { class: 'tr-parts', 'aria-hidden': 'true' }, ...today.steps.map((step) => el(doc, 'i', { class: isDone(today, step) ? 'is-done' : '' })));

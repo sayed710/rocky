@@ -9,7 +9,9 @@ import { miniBoard } from './mini-board.js';
 import { edgeMate, parseLine } from './practice.js';
 import { combinations } from './combinations.js';
 import { puzzleNote } from './puzzle-notes.js';
-import { loadPuzzles, motifs, puzzleQueue, solutionText, type Puzzle } from './puzzle-library.js';
+import { bankRecord, parseBank } from './puzzle-bank.js';
+import { themeOptions } from './puzzle-words.js';
+import { loadPuzzles, puzzleQueue, solutionText, type Puzzle } from './puzzle-library.js';
 import { lessonId, lessons } from './lessons.js';
 import { mountPuzzleRace } from './puzzle-race.js';
 import { trainingLink } from './training-bar.js';
@@ -265,11 +267,8 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
   let temporaryLessons:string|undefined;
   const completedLessons=()=>new Set((temporaryLessons??read('lessons')).split(',').filter(Boolean));
   function bankProgress(){
-    const progress=temporaryBank??read('bankProgress');
-    const [done='',retry='',played]=progress?progress.split('|'):[read('bankSolved'),read('bankMissed')];
-    const ids=(csv:string)=>new Set(csv.split(',').filter(Boolean));
-    const solved=ids(done),missed=ids(retry);
-    return {solved,missed,played:played===undefined?new Set(solved):ids(played)};
+    const {solved,missed,played}=parseBank(temporaryBank??read('bankProgress'),read('bankSolved'),read('bankMissed'));
+    return {solved:new Set(solved),missed:new Set(missed),played:new Set(played)};
   }
   const puzzlePage=doc.getElementById('puzzle-page');
   const launchLibrary=()=>{doc.defaultView?.open('/puzzles/library','_blank','noopener');};
@@ -318,7 +317,8 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
       ['','كل المستويات','All levels'],['1','مبتدئ · أقل من 1100','Beginner · under 1100'],
       ['2','متوسط · \u20661100–1499\u2069','Intermediate · 1100–1499'],['3','متقدم · \u20661500–1899\u2069','Advanced · 1500–1899'],
       ['4','خبير · 1900 فأعلى','Expert · 1900+']]);
-    const theme=filter(t('الموضوع','Theme'),[['','مختلط','Mixed'],...motifs]);
+    const theme=filter(t('الموضوع','Theme'),[]);
+    theme.replaceChildren(...themeOptions(doc,i18n.locale==='ar'));
     const review=el('input');review.type='checkbox';
     const reviewLabel=el('label',t('راجع أخطائي','Practice my mistakes'));reviewLabel.prepend(review);
     filters.append(reviewLabel);
@@ -378,7 +378,7 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
       showCount(seen.size);
       if(result==='correct'){solvedIds.add(id);missedIds.delete(id);}
       else if(result==='wrong'||result==='help'){assisted=true;missedIds.add(id);solvedIds.delete(id);}
-      const progress=[...solvedIds].join(',')+'|'+[...missedIds].join(',')+'|'+[...seen].join(',');
+      const progress=bankRecord({solved:solvedIds,missed:missedIds,played:seen});
       const ok=save('bankProgress',progress);
       temporaryBank=ok?undefined:progress;
       warning.hidden=ok;warning.textContent=ok?'':storageWarning();

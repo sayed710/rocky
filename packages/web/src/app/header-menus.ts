@@ -13,6 +13,8 @@ const menus: Record<string, Item[]> = {
     ['✓','تدريب اليوم','Today’s training','/training'],
     ['✦','لغز اليوم','Daily puzzle','/','[data-practice=daily]'],
     ['✦','ألغاز على مستواك','Puzzles at your level','/puzzles'],
+    ['↗','سلسلة الألغاز','Puzzle streak','/puzzles/streak'],
+    ['▦','مواضيع الألغاز وقوتك فيها','Puzzle themes and strengths','/puzzles/themes'],
     ['✦','مكتبة الألغاز','Puzzle library','/puzzles/library'],
     ['♗','دروس تفاعلية','Guided lessons','/','[data-practice=lessons]'],
     ['♜','مات في نقلتين','Mate in two','/','[data-practice=tactics]'],

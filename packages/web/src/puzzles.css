@@ -1,0 +1,38 @@
+/* Puzzles without a rating: the run, the themes, and how the player does in each. */
+.puzzle-more{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:.92rem}
+.puzzle-more a{padding-block:8px}
+.puzzle-idea{margin:0;color:var(--muted);line-height:1.6}
+.puzzle-ladder.is-whole{flex-wrap:wrap;overflow:visible}
+.puzzle-ladder .is-skipped{color:var(--muted);text-decoration:line-through}
+.pt-streak{display:flex;flex-wrap:wrap;align-items:center;gap:12px 28px;margin-block:14px 26px;padding:18px 20px;border:1px solid var(--line);border-radius:16px;background:var(--panel)}
+.pt-streak>div{flex:1 1 16rem}
+.pt-streak>div strong{font-size:1.25rem}
+.pt-streak p{margin:4px 0 0;color:var(--muted);line-height:1.6}
+.pt-streak .pt-best{display:grid;justify-items:center;margin:0;font-size:.85rem}
+.pt-best strong{color:var(--fg);font-size:1.9rem;line-height:1.1}
+.pt-streak .button,.pt-say .button{display:inline-flex;align-items:center;min-height:46px;text-decoration:none}
+.pt-me{display:grid;gap:18px;margin-block-end:12px}
+.pt-me h3{margin:0}
+.pt-me .watch-tabs{margin:0}
+.pt-say{max-width:68ch;margin:0;color:var(--muted);line-height:1.7}
+.pt-sides{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:20px 40px}
+.pt-sides h4{margin:0 0 8px;font-size:1.05rem}
+.pt-sides ul{display:grid;gap:4px;margin:0;padding:0;list-style:none}
+.pt-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 12px;padding:10px 12px;border-radius:12px;color:var(--fg);text-decoration:none}
+.pt-row:hover{background:var(--panel)}
+.pt-row:focus-visible{outline:3px solid var(--sel);outline-offset:-2px}
+.pt-row b{font-variant-numeric:tabular-nums;text-align:end}
+.pt-row small{color:var(--muted)}
+.pt-row .pt-go{color:var(--brand);font-weight:700;text-align:end}
+.pt-bar{grid-column:1/-1;height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.pt-bar i{display:block;height:100%;border-radius:4px}
+.pt-strong .pt-bar i{background:var(--review-excellent)}
+.pt-weak .pt-bar i{background:var(--review-miss)}
+.pt-idea{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-height:1.5}
+/* One theme a row on a phone, or the page never ends. */
+@media(max-width:480px){
+  #puzzle-themes .endgame-cards{grid-template-columns:1fr;gap:8px}
+  #puzzle-themes .endgame-card{display:grid;grid-template:auto auto 1fr/92px minmax(0,1fr);gap:2px 12px;contain-intrinsic-block-size:auto 92px}
+  #puzzle-themes .endgame-card .home-position{grid-row:1/-1;align-self:start;margin:0}
+  .pt-idea{-webkit-line-clamp:2}
+}

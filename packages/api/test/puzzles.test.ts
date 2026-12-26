@@ -92,6 +92,28 @@ test('a rating settles but never freezes, and stays within bounds', async () => 
   assert.ok(back.change >= 5, `still moves: ${back.change}`);
 });
 
+test('themes show where a player is strong and weak, what they missed, and how the rating moved', async () => {
+  const DAY = 86_400_000;
+  let now = 0;
+  const rows = [row('a', 1000, 'fork short'), row('b', 1400, 'fork'), row('c', 1200, 'pin'), row('d', 1200, 'pin')];
+  const puzzles = new PuzzleTrainer(new InMemoryPuzzleRatingsRepository(), async () => rows, () => now, () => 0);
+  assert.deepEqual(await puzzles.themes('me', undefined), { played: 0, solved: 0, performance: null, themes: [], history: [], missed: [] });
+  const last: Record<string, number> = {};
+  for (const [day, theme, solved] of [[1, 'fork', true], [1, 'fork', true], [40, 'pin', false], [41, 'pin', false]] as const) {
+    now = day * DAY + 1;
+    const { puzzle } = await puzzles.next('me', theme, 'normal');
+    last[day] = (await puzzles.answer('me', puzzle.id, solved)).player.rating;
+  }
+  const ever = await puzzles.themes('me', undefined);
+  assert.deepEqual([ever.played, ever.solved, ever.performance], [4, 2, 1200]);
+  assert.deepEqual(ever.themes.find(({ theme }) => theme === 'fork'), { theme: 'fork', played: 2, solved: 2, performance: 1450 });
+  assert.deepEqual(ever.themes.find(({ theme }) => theme === 'pin'), { theme: 'pin', played: 2, solved: 0, performance: 950 });
+  assert.deepEqual(ever.history.map(({ at, rating }) => [Math.floor(Date.parse(at) / DAY), rating]), [[1, last[1]], [40, last[40]], [41, last[41]]]);
+  assert.deepEqual([...ever.missed].sort(), ['c', 'd']);
+  const week = await puzzles.themes('me', 7);
+  assert.deepEqual([week.played, week.themes.map(({ theme }) => theme)], [2, ['pin']]);
+});
+
 test('the shipped library can be read', async () => {
   const rows = await filePuzzleLibrary('../web/public/training-v1.json')();
   assert.equal(rows.length, 20_000);
@@ -114,9 +136,12 @@ test('the routes rate a guest or a player and refuse everybody else', async () =
       assert.equal((await h.json('GET', '/v1/me/puzzles', { token })).body.rating, 1200 + done.body.change);
       assert.equal((await ask('one/answer', { solved: true })).status, 409);
       assert.equal((await ask('one/answer', { solved: 'yes' })).status, 422);
+      const { body: known } = await h.json('GET', '/v1/me/puzzles/themes?days=30', { token });
+      assert.deepEqual([known.played, known.themes[0].theme], [1, 'endgame']);
+      for (const days of ['0', 'week', '']) assert.equal((await h.json('GET', `/v1/me/puzzles/themes?days=${days}`, { token })).status, 422);
       for (const body of [{ difficulty: 'silly' }, { theme: 'silly' }, { rating: 3000 }]) assert.equal((await ask('next', body)).status, 422);
     }
-    assert.equal((await h.json('GET', '/v1/me/puzzles')).status, 401);
+    for (const path of ['', '/themes']) assert.equal((await h.json('GET', `/v1/me/puzzles${path}`)).status, 401);
     assert.equal((await h.json('POST', '/v1/me/puzzles/next', { body: {} })).status, 401);
   } finally {
     await h.close();

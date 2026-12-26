@@ -79,6 +79,8 @@ import { mountBroadcastRound } from './broadcast-round.js';
 import { mountInsightPage } from './insight-page.js';
 import { mountTrainingBar } from './training-bar.js';
 import { mountTrainingPage } from './training-page.js';
+import { mountPuzzleRun } from './puzzle-run.js';
+import { mountPuzzleThemes } from './puzzle-themes.js';
 import { mountMistakesPage } from './mistakes-page.js';
 import { mountPuzzleTrainer } from './puzzle-trainer.js';
 import { mountPublicDocument, type MountedPublicDocument } from './public-document.js';
@@ -111,6 +113,7 @@ export interface BootstrappedDisposables {
   readonly openings: { dispose(): void } | null;
   readonly insights: { dispose(): void } | null;
   readonly training: { dispose(): void } | null;
+  readonly puzzleThemes: { dispose(): void } | null;
   readonly broadcasts: { dispose(): void } | null;
   readonly watch: { dispose(): void } | null;
   readonly studies: StudiesController | null;
@@ -159,6 +162,7 @@ function createBootstrapped(
     openings: null,
     insights: null,
     training: null,
+    puzzleThemes: null,
     broadcasts: null,
     watch: null,
     studies: null,
@@ -470,7 +474,7 @@ export function bootstrap(
   let gameLogoutHandler: (() => void) | null = null;
   let commentarySessionHandler: ((signedIn: boolean) => void) | null = null;
   const guest = mountGuest(doc, app.i18n, {
-    offered: route.name === 'lobby' || route.name === 'analysis' || route.name === 'mistakes' || route.name === 'puzzles'
+    offered: route.name === 'lobby' || route.name === 'analysis' || route.name === 'mistakes' || route.name === 'puzzles' || route.name === 'puzzle-themes'
       || route.name === 'game',
     hasCard: !hideAuthSection,
     startsOpen: authStartsOpen,
@@ -697,6 +701,16 @@ export function bootstrap(
     return createBootstrapped(app, auth, theme, shellLocalization, { analysis: trainer });
   }
 
+  // --- Puzzles without a rating: a run, a theme, those missed ---
+  const puzzleRunEl = doc.getElementById('puzzle-set');
+  if (puzzleRunEl && route.name === 'puzzle-run') {
+    const run = mountPuzzleRun({
+      doc, root: puzzleRunEl, client: app.api, i18n: app.i18n, restored: restorePromise, session: () => auth.currentSession, set: route,
+    });
+    gameSessionHandler = run.onSessionChange;
+    return createBootstrapped(app, auth, theme, shellLocalization, { analysis: run });
+  }
+
   // --- Game view ---
   const boardEl = doc.getElementById('board');
   if (boardEl && gameId) {
@@ -911,6 +925,14 @@ export function bootstrap(
     const insights = mountInsightPage({ doc, root: insightPage, client: app.api, i18n: app.i18n, restored: restorePromise, session: () => auth.currentSession });
     gameSessionHandler = insights.onSessionChange;
     return createBootstrapped(app, auth, theme, shellLocalization, { insights });
+  }
+
+  // --- Puzzle themes (/puzzles/themes) ---
+  const puzzleThemesPage = doc.getElementById('puzzle-themes-page');
+  if (puzzleThemesPage && route.name === 'puzzle-themes') {
+    const puzzleThemes = mountPuzzleThemes({ doc, root: puzzleThemesPage, client: app.api, i18n: app.i18n, restored: restorePromise, session: () => auth.currentSession });
+    gameSessionHandler = puzzleThemes.onSessionChange;
+    return createBootstrapped(app, auth, theme, shellLocalization, { puzzleThemes });
   }
 
   // --- Today's training (/training) ---
