@@ -44,7 +44,7 @@ strength.
 
 - Each engine image grows by about 65 MB: the binary is 103 MB, up from 38.6 MB.
 - The API answers `422` to a position with too many pieces, where it used to return an evaluation.
-  The analysis page tells the user to check the number of pieces and pawns.
+  The analysis page says the position may be impossible in a real game.
 - Saved analyses are keyed by the engine's identity, so nothing computed by Stockfish 16 is served
   as Stockfish 19's.
 - An installation that sets its own memory limits must raise them before it takes these images.

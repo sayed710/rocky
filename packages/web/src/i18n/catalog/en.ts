@@ -443,7 +443,7 @@ export const enMessages = {
   'game.analysis.unauthenticated': 'Sign in to analyse positions.',
   'game.analysis.activeGame': 'Analysis is unavailable while you are playing a live human game.',
   'game.analysis.unsupportedVariant': 'This deployment has no engine for this variant.',
-  'game.analysis.rejected': 'The engine cannot analyse this position. Check how many pieces and pawns each side has.',
+  'game.analysis.rejected': 'The engine cannot analyse this position. It may be impossible in a real game, such as nine pawns on one side.',
   'game.analysis.failed': 'Analysis failed. Try again.',
   'game.analysis.reachedDepth': 'Reached depth {depth} · {time}',
   'game.analysis.limits': 'Limits: depth {depth} · {movetime} · {lines}',

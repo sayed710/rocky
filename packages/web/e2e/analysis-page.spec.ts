@@ -54,13 +54,13 @@ const play = async (page: Page, from: string, to: string) => {
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const current = (page: Page) => page.locator('.lab-move[aria-current]');
 
-test('a position the engine refuses says what to check, not to try again', async ({ page }) => {
+test('a position the engine refuses is explained, not blamed on the engine', async ({ page }) => {
   await openLab(page);
   await page.route('**/v1/analysis', (route) => route.fulfill({
     status: 422, json: { error: { code: 'validation_failed', message: 'invalid FEN', details: { fen: 'invalid FEN' } } },
   }));
   await page.goto(`/analysis?fen=${encodeURIComponent('rnbqkbnr/pppppppp/8/8/8/Q7/PPPPPPPP/1NBQKBNR w Kkq - 0 1')}`);
-  await expect(page.getByText('Check how many pieces and pawns each side has.')).toBeVisible();
+  await expect(page.getByText('It may be impossible in a real game')).toBeVisible();
 });
 
 test('where the server has Leela, the player chooses whom to ask, and the choice stays', async ({ page }) => {
