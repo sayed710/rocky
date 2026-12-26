@@ -10,7 +10,7 @@
 import type { InterpolationParams } from './types.js';
 import { interpolate } from './interpolate.js';
 
-const UCI_REGEX = /^[a-h][1-8][a-h][1-8][qrbn]?$/i;
+const UCI_REGEX = /^([a-h][1-8][a-h][1-8][qrbn]?|[PNBRQ]@[a-h][1-8])$/i;
 
 /** Render translated prose with each dynamic value isolated, without altering copied data. */
 export function renderInterpolatedText(element: HTMLElement, template: string, params: InterpolationParams): void {
@@ -61,10 +61,10 @@ export function renderChessText(element: HTMLElement, text: string): void {
     renderGameStatusText(element, text);
   }
 }
-const SAN_REGEX = /^([NBRQK]?[a-h]?[1-8]?x?[a-h][1-8](=[NBRQK])?|O-O(-O)?)[+#]?$/;
-const SAN_WITH_UCI_REGEX = /^([NBRQK]?[a-h]?[1-8]?x?[a-h][1-8](=[NBRQK])?|O-O(-O)?)[+#]?\s*\([a-h][1-8][a-h][1-8][qrbn]?\)$/i;
+const SAN_REGEX = /^([NBRQK]?[a-h]?[1-8]?x?[a-h][1-8](=[NBRQK])?|[PNBRQ]@[a-h][1-8]|O-O(-O)?)[+#]?$/;
+const SAN_WITH_UCI_REGEX = /^([NBRQK]?[a-h]?[1-8]?x?[a-h][1-8](=[NBRQK])?|[PNBRQ]@[a-h][1-8]|O-O(-O)?)[+#]?\s*\(([a-h][1-8][a-h][1-8][qrbn]?|[PNBRQ]@[a-h][1-8])\)$/i;
 const CLOCK_REGEX = /^\d+:\d{2}(\s*[–-]\s*\d+:\d{2})?$/;
-const FEN_PARTS = /^([rnbqkpRNBQKP1-8]+\/){7}[rnbqkpRNBQKP1-8]+ [wb] (-|[KQkq]+|[A-Ha-h]+) (-|[a-h][36]) \d+ \d+$/;
+const FEN_PARTS = /^([rnbqkpRNBQKP1-8~]+\/){7}[rnbqkpRNBQKP1-8~]+(\[[PNBRQpnbrq]*\])? [wb] (-|[KQkq]+|[A-Ha-h]+) (-|[a-h][36]) \d+ \d+$/;
 const EVAL_REGEX = /^[+-]?(\d+(\.\d+)?|#[+-]?\d+)$/;
 const RATING_REGEX = /^\d+(\s*\((?:±|RD\s*)\d+\))?$/;
 const TIME_CONTROL_REGEX = /^\d+(\.\d+)?\+\d+$/;
@@ -72,7 +72,7 @@ const COUNTER_RATIO_REGEX = /^\d+(\.\d+)?\s*\/\s*\d+(\.\d+)?$/;
 
 const PGN_TERMINATION_REGEX = /^(1-0|0-1|1\/2-1\/2|\*)$/;
 const PGN_MOVE_NUMBER_REGEX = /^\d+\.{1,3}$/;
-const PGN_COMBINED_MOVE_REGEX = /^\d+\.{1,3}([NBRQK]?[a-h]?[1-8]?x?[a-h][1-8](=[NBRQK])?|O-O(-O)?)[+#]?$/;
+const PGN_COMBINED_MOVE_REGEX = /^\d+\.{1,3}([NBRQK]?[a-h]?[1-8]?x?[a-h][1-8](=[NBRQK])?|[PNBRQ]@[a-h][1-8]|O-O(-O)?)[+#]?$/;
 const PGN_NAG_REGEX = /^(\$\d+|[?!]{1,2})$/;
 
 /**

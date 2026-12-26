@@ -472,9 +472,13 @@ export function applyMove(state: PositionState, move: Move): PositionState {
       if (next.variant === 'crazyhouse' && capd) next.pockets[us].push('p');
     } else if (move.captured) {
       if (next.variant === 'crazyhouse' && typeOf(move.captured) !== 'k') {
-        // Demoted pieces return as pawns per Crazyhouse rules.
-        next.pockets[us].push(typeOf(move.captured));
+        next.pockets[us].push(state.promoted.includes(move.to) ? 'p' : typeOf(move.captured));
       }
+    }
+    if (next.variant === 'crazyhouse') {
+      const wasPawn = move.promotion !== undefined || state.promoted.includes(move.from);
+      next.promoted = state.promoted.filter((sq) => sq !== move.from && sq !== move.to);
+      if (wasPawn) next.promoted.push(move.to);
     }
 
     // Place piece (with promotion).

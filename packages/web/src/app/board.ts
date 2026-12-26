@@ -18,7 +18,7 @@ import { BoardInteraction } from '../core/interaction.js';
 import { NullMoveOracle } from '../ports/move-oracle.js';
 import type { LegalMoveOracle } from '../ports/move-oracle.js';
 import { applyMove } from '../core/mover.js';
-import { STARTING_FEN } from '../core/position.js';
+import { droppedRole, STARTING_FEN } from '../core/position.js';
 import type { Premove } from '../core/premove.js';
 import type { Color } from '../core/board.js';
 import { createI18nManager, type I18nManager } from '../i18n/manager.js';
@@ -99,6 +99,12 @@ export interface MountedBoard {
 /** Convert a {@link Premove} to UCI notation. */
 function premoveToUci(m: Premove): string {
   return m.promotion ? `${m.from}${m.to}${m.promotion}` : `${m.from}${m.to}`;
+}
+
+/** A move as the status line shows it: `e2\u2013e4`, `e7\u2013e8=Q`, or `N@f3` for a drop. */
+function moveText(m: Premove): string {
+  if (droppedRole(m.from)) return premoveToUci(m);
+  return `${m.from}\u2013${m.to}${m.promotion ? `=${m.promotion.toUpperCase()}` : ''}`;
 }
 
 /**
@@ -219,16 +225,10 @@ export function mountBoard(
           fen = applyMove(fen, r.move);
           view.setPosition(fen);
           view.setLastMove(r.move.from, r.move.to);
-          setStatus(
-            'board.status.played',
-            `${r.move.from}\u2013${r.move.to}${r.move.promotion ? `=${r.move.promotion.toUpperCase()}` : ''}`,
-          );
+          setStatus('board.status.played', moveText(r.move));
         }
       } else {
-        setStatus(
-          'board.status.premoveSet',
-          `${r.premove.from}\u2013${r.premove.to}${r.premove.promotion ? `=${r.premove.promotion.toUpperCase()}` : ''}`,
-        );
+        setStatus('board.status.premoveSet', moveText(r.premove));
       }
     },
   });

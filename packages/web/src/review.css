@@ -158,8 +158,11 @@
 .rd-switch input:focus-visible{outline:3px solid var(--sel);outline-offset:2px}
 
 /* --- The free analysis board --- */
-.lab-main:not([hidden]){--surface:color-mix(in srgb,var(--fg) 6%,var(--bg));--pad:12px;--side:clamp(300px,35vw,430px);--bar:26px;box-sizing:border-box;width:100%;padding:var(--pad);display:flex;flex-direction:column;gap:8px}
+.lab-main:not([hidden]){--surface:color-mix(in srgb,var(--fg) 6%,var(--bg));--pad:12px;--side:clamp(300px,35vw,430px);--bar:26px;--hands:0px;box-sizing:border-box;width:100%;padding:var(--pad);display:flex;flex-direction:column;gap:8px}
 .lab-main .cb-board{order:2;grid-area:board}
+.lab-main>.pocket{order:3;justify-self:start}
+#lab-board~#lab-board-pocket-black,#lab-board[data-orientation=black]~#lab-board-pocket-white{order:1;grid-area:above}
+#lab-board~#lab-board-pocket-white,#lab-board[data-orientation=black]~#lab-board-pocket-black{order:3;grid-area:below}
 .lab-illegal{order:3;margin:0}
 .lab-illegal:empty{display:none}
 .lab-side{order:4;grid-area:side;display:flex;flex-direction:column;gap:10px;min-width:0;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--surface);font-variant-numeric:tabular-nums}
@@ -168,7 +171,7 @@
 @media(min-width:720px){
   .lab-main:not([hidden]){
     display:grid;justify-content:center;gap:8px 20px;flex:1;min-height:0;
-    grid-template:"bar board side" minmax(0,auto) ". note side" minmax(0,1fr) / var(--bar) min(100cqw - 2*var(--pad) - 40px - var(--bar) - var(--side),100cqh - 2*var(--pad) - 8px) var(--side);
+    grid-template:"bar board side" minmax(0,auto) ". note side" minmax(0,1fr) / var(--bar) min(100cqw - 2*var(--pad) - 40px - var(--bar) - var(--side),100cqh - 2*var(--pad) - 8px - var(--hands)) var(--side);
   }
   .lab-illegal{grid-area:note}
 }
@@ -177,12 +180,19 @@
   .lab-moves{flex:1 1 0;min-height:7rem}
 }
 @media(min-width:720px) and (max-height:560px){
-  .lab-main:not([hidden]){grid-template-columns:var(--bar) min(100vw - 2*var(--pad) - 40px - var(--bar) - var(--side),max(300px,100dvh - 2*var(--pad))) var(--side)}
+  .lab-main:not([hidden]){grid-template-columns:var(--bar) min(100vw - 2*var(--pad) - 40px - var(--bar) - var(--side),max(300px,100dvh - 2*var(--pad) - var(--hands))) var(--side)}
   .lab-main :is(.cb-board,.eval-bar){position:sticky;top:var(--pad);align-self:start}
 }
-body.route-game:has(#auth:not([hidden])) .lab-main:not([hidden]){--fit:min(100vw - 2*var(--pad) - 40px - var(--bar) - var(--side),100dvh - 120px)}
-@media(min-width:720px){body.route-game:has(#auth:not([hidden])) .lab-main:not([hidden]){flex:none;grid-template-columns:var(--bar) var(--fit) var(--side)}
-  body.route-game:has(#auth:not([hidden])) .lab-side{height:var(--fit)}}
+/* Crazyhouse: each side's pieces in hand sit at their own edge of the board. */
+@media(min-width:720px){
+  .lab-main:has(>.pocket:not([hidden])){--hands:104px;grid-template-areas:". above side" "bar board side" ". below side" ". note side";grid-template-rows:44px auto 44px minmax(0,1fr)}
+}
+/* A board that stayed put while the page scrolls would cover the pieces in hand below it. */
+@media(max-height:560px){.lab-main:has(>.pocket:not([hidden])) :is(.cb-board,.eval-bar){position:relative;top:auto}}
+body.route-game:has(#auth:not([hidden])) .lab-main:not([hidden]){--fit:min(100vw - 2*var(--pad) - 40px - var(--bar) - var(--side),100dvh - 120px - var(--hands))}
+@media(min-width:720px){body.route-game:has(#auth:not([hidden])) .lab-main:not([hidden]){flex:none;grid-template-columns:var(--bar) var(--fit) var(--side)}}
+@media(min-width:720px) and (min-height:561px){body.route-game:has(#auth:not([hidden])) .lab-side{height:var(--fit)}}
+@media(max-height:560px){body.route-game:has(#auth:not([hidden])) .lab-main:not([hidden]){--fit:min(100vw - 2*var(--pad) - 40px - var(--bar) - var(--side),max(300px,100dvh - 2*var(--pad) - var(--hands)))}}
 
 .lab-engine-head.rd-switch{flex-wrap:wrap;min-height:40px;gap:10px;border:0;cursor:auto}
 .lab-engine-name{display:flex;align-items:center;gap:8px;cursor:pointer}

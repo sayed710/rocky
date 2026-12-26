@@ -191,7 +191,9 @@ export function reviewActions(root: HTMLElement, ar: boolean, stage: ReviewStage
       hints++;
       point();
       const piece = PIECES[answer.san[0]!] ?? ['pawn', 'البيدق'];
-      say(hints === 1 ? t('Move the ' + piece[0] + ' on ' + san(from) + '.', 'حرّك ' + piece[1] + ' الموجود على ' + san(from) + '.') :
+      const where = from.endsWith('@') ? t('Drop a ' + piece[0] + ' from your hand.', 'أنزل ' + piece[1] + ' من القطع التي في يدك.')
+        : t('Move the ' + piece[0] + ' on ' + san(from) + '.', 'حرّك ' + piece[1] + ' الموجود على ' + san(from) + '.');
+      say(hints === 1 ? where :
         t('Play ' + san(answer.san) + '.', 'العب ' + san(answer.san) + '.'));
       if (hints < 2) return;
       exit.focus({ preventScroll: true });

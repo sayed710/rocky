@@ -324,6 +324,55 @@ html[lang="ar"] body { line-height: 1.6; }
   cursor: grab;
 }
 .cb-piece.cb-dragging { visibility: hidden; }
+/* What a Crazyhouse player holds. Five fixed slots, so nothing moves under the pointer. */
+.pocket:not([hidden]) { display: flex; gap: 2px; }
+.pocket-slot {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  color: inherit;
+  cursor: grab;
+  /* A drag starts here; the page must not scroll with it. */
+  touch-action: none;
+}
+/* What the opponent holds is there to be read, not greyed out. */
+.pocket-slot:disabled { cursor: default; opacity: 1; }
+.pocket-slot[data-held='0'] { opacity: .35; }
+.pocket-slot[aria-pressed='true'] .pocket-piece {
+  outline: 1px solid var(--sel-edge);
+  outline-offset: -1px;
+  box-shadow: inset 0 0 0 4px var(--sel);
+}
+.pocket-piece {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--dark) center / 88% no-repeat;
+}
+[id$='pocket-black'] .pocket-piece { background-color: var(--light); }
+.pocket-count:not(:empty) {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-end: 0;
+  min-width: 17px;
+  padding-inline: 3px;
+  box-sizing: border-box;
+  border-radius: 6px 0;
+  background: var(--fg);
+  color: var(--bg);
+  font-size: .75rem;
+  font-weight: 700;
+  line-height: 17px;
+  text-align: center;
+  pointer-events: none;
+}
+[dir='rtl'] .pocket-count { border-radius: 0 6px; }
 .cb-float {
   position: fixed;
   z-index: var(--z-drag);

@@ -27,6 +27,7 @@ const zeroSkipReporter = fileURLToPath(
 const backendSpecs = [
   'arabic-live-game.spec.ts',
   'conditional-reply.spec.ts',
+  'crazyhouse.spec.ts',
   'account-security-sessions.spec.ts',
   'achievements.spec.ts',
   'analysis.spec.ts',

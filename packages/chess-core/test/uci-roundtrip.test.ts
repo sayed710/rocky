@@ -287,6 +287,27 @@ test('Crazyhouse: legal moves and pocket drops round-trip through UCI', () => {
   assert.strictEqual(dropStatus.reason, 'checkmate');
 });
 
+test('Crazyhouse: a promoted piece is worth a pawn to whoever takes it, wherever it went meanwhile', () => {
+  let position = Position.fromFen('1r2k3/P7/8/8/8/8/8/4K3[] w - - 0 1', 'crazyhouse');
+  const steps: [string, string][] = [
+    ['a7b8q', '1Q~2k3/8/8/8/8/8/8/4K3[R] b - - 0 1'],
+    ['e8d7', '1Q~6/3k4/8/8/8/8/8/4K3[R] w - - 1 2'],
+    ['b8c8', '2Q~5/3k4/8/8/8/8/8/4K3[R] b - - 2 2'],
+    ['d7c8', '2k5/8/8/8/8/8/8/4K3[Rp] w - - 0 3'],
+    ['R@a8', 'R1k5/8/8/8/8/8/8/4K3[p] b - - 0 3'],
+  ];
+  for (const [uci, fen] of steps) {
+    position = position.play(uci);
+    assert.equal(position.fen(), fen);
+    // A game that is loaded again has to go on in the same way.
+    position = Position.fromFen(fen, 'crazyhouse');
+    assert.equal(position.fen(), fen);
+  }
+  for (const [fen, variant] of [['1Q~2k3/8/8/8/8/8/8/4K3 b - - 0 1', 'standard'], ['~k7/8/8/8/8/8/8/4K3 w - - 0 1', 'crazyhouse'], ['k~7/8/8/8/8/8/8/4K3 w - - 0 1', 'crazyhouse']] as const) {
+    assert.throws(() => Position.fromFen(fen, variant), /Illegal character/);
+  }
+});
+
 test('Three-check: move round-trip preserves check-counter semantics and terminal win', () => {
   // Initial position
   const start = Position.initial('threecheck');

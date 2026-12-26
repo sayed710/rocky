@@ -4,16 +4,16 @@
  * Applies an ALREADY-CHOSEN move to the placement for instant UI feedback while
  * the server confirms (optimistic update, reconciled on the authoritative
  * event). This is NOT a rules engine: it does not decide legality, check, or
- * game end — it only reflects a known move (including capture, promotion,
+ * game end — it only reflects a known move (including capture, drop, promotion,
  * castling rook transfer, and en-passant capture) so the board updates
  * immediately. Legality stays with `@chess-platform/core` / the server.
  */
 import { fileIndex, rankIndex, toSquare, type Square } from './board.js';
-import { parsePlacement, type Piece, type PieceColor } from './position.js';
+import { droppedRole, parsePlacement, parsePocket, type Piece, type PieceColor, type PieceRole, type Pocket } from './position.js';
 import type { Premove } from './premove.js';
 
 function letter(p: Piece): string {
-  return p.color === 'w' ? p.role.toUpperCase() : p.role;
+  return (p.color === 'w' ? p.role.toUpperCase() : p.role) + (p.promoted ? '~' : '');
 }
 
 /** Serialize a square->piece map back into a FEN placement field. */
@@ -40,6 +40,10 @@ export function serializePlacement(pieces: ReadonlyMap<Square, Piece>): string {
   return rows.join('/');
 }
 
+function serializePocket(pocket: Pocket | null): string {
+  return pocket ? `[${pocket.w.join('').toUpperCase()}${pocket.b.join('')}]` : '';
+}
+
 /**
  * Apply `move` to `fen`, returning a new FEN. Only the placement and side-to-move
  * fields are meaningful; castling/en-passant/counters are reset (`- - 0 1`)
@@ -48,8 +52,22 @@ export function serializePlacement(pieces: ReadonlyMap<Square, Piece>): string {
 export function applyMove(fen: string, move: Premove): string {
   const pieces = new Map(parsePlacement(fen));
   const side = fen.trim().split(/\s+/)[1] === 'b' ? 'b' : 'w';
+  const nextSide = side === 'w' ? 'b' : 'w';
+  const pocket = parsePocket(fen);
+  const done = (inHand: readonly PieceRole[] | undefined = pocket?.[side]): string =>
+    `${serializePlacement(pieces)}${serializePocket(pocket && inHand ? { ...pocket, [side]: inHand } : pocket)} ${nextSide} - - 0 1`;
+
+  const dropped = droppedRole(move.from);
+  if (dropped) {
+    const at = pocket?.[side].indexOf(dropped) ?? -1;
+    if (at < 0) return fen;
+    pieces.set(move.to, { color: side, role: dropped });
+    return done(pocket![side].filter((_, i) => i !== at));
+  }
+
   const piece = pieces.get(move.from);
   if (!piece) return fen;
+  let taken = pieces.get(move.to);
 
   pieces.delete(move.from);
 
@@ -59,8 +77,9 @@ export function applyMove(fen: string, move: Premove): string {
 
   // En-passant capture: pawn changes file onto an empty square.
   if (piece.role === 'p' && fromFile !== toFile && !pieces.has(move.to)) {
-    const capturedRank = rankIndex(move.from);
-    pieces.delete(toSquare(toFile, capturedRank) as Square);
+    const behind = toSquare(toFile, rankIndex(move.from));
+    taken = pieces.get(behind);
+    pieces.delete(behind);
   }
 
   // Chess960 castling: the king "moves onto" its own rook.
@@ -87,8 +106,7 @@ export function applyMove(fen: string, move: Premove): string {
     pieces.delete(move.to);
     pieces.set(toSquare(kingside ? 6 : 2, rank) as Square, piece);
     pieces.set(toSquare(kingside ? 5 : 3, rank) as Square, target);
-    const flipped = side === 'w' ? 'b' : 'w';
-    return `${serializePlacement(pieces)} ${flipped} - - 0 1`;
+    return done();
   }
 
   // Standard castling: king moves two files onto an empty square -> transfer the rook.
@@ -107,10 +125,9 @@ export function applyMove(fen: string, move: Premove): string {
 
   const placed: Piece =
     move.promotion && piece.role === 'p'
-      ? { color: piece.color as PieceColor, role: move.promotion }
+      ? { color: piece.color as PieceColor, role: move.promotion, ...(pocket && { promoted: true as const }) }
       : piece;
   pieces.set(move.to, placed);
 
-  const nextSide = side === 'w' ? 'b' : 'w';
-  return `${serializePlacement(pieces)} ${nextSide} - - 0 1`;
+  return done(taken && pocket ? [...pocket[side], taken.promoted ? 'p' : taken.role] : undefined);
 }

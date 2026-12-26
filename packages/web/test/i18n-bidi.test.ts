@@ -116,6 +116,8 @@ describe('i18n bidi & chess isolation', () => {
 
     // SAN
     assert.equal(isChessNotation('Nf3'), true);
+    assert.equal(isChessNotation('N@f3+'), true);
+    assert.equal(isChessNotation('1Q~2k3/8/8/8/8/8/8/4K3[Rp] b - - 0 1'), true);
     assert.equal(isChessNotation('O-O'), true);
     assert.equal(isChessNotation('O-O-O'), true);
     assert.equal(isChessNotation('exd5'), true);

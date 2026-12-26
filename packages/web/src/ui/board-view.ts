@@ -21,7 +21,8 @@ import {
 import { gradeMark } from './grade-mark.js';
 import {boardMarks} from './board-marks.js';
 import {boardArrow} from './board-arrow.js';
-import { parsePlacement, type Piece } from '../core/position.js';
+import { boardPockets, type BoardPockets } from './board-pockets.js';
+import { droppedRole, parsePlacement, type Piece } from '../core/position.js';
 import type { BoardInteraction, GestureResult, PromotionRole } from '../core/interaction.js';
 import type { Premove } from '../core/premove.js';
 import { createI18n, type I18n } from '../i18n/manager.js';
@@ -116,6 +117,7 @@ export class BoardView {
   private readonly root: HTMLElement;
   private readonly marks?:ReturnType<typeof boardMarks>;
   private markFen='';
+  private readonly pockets: BoardPockets | null;
   private readonly interaction: BoardInteraction;
   private readonly onResult: (result: ResolvedMove) => void;
   private readonly onFeedback: (feedback: MoveFeedback) => void;
@@ -153,7 +155,7 @@ export class BoardView {
   private readonly onAwaitedCancel = (e: PointerEvent): void => this.handleAwaitedRelease(e, false);
   private readonly onClick = (e: MouseEvent): void => this.handleClick(e);
   private readonly onContextMenu = (e: MouseEvent): void => this.handleContextMenu(e);
-  private readonly onPointerDown = (e: PointerEvent): void => this.handlePointerDown(e);
+  private readonly onPointerDown = (e: PointerEvent): void => this.handlePointerDown(e, this.squareAt(e.clientX, e.clientY));
   private readonly onKeyDown = (e: KeyboardEvent): void => this.handleKeyDown(e);
   /** Keep promotion dismissal available while focus is anywhere in the owning document. */
   private readonly onPromotionKeyDown = (event: KeyboardEvent): void => {
@@ -180,6 +182,10 @@ export class BoardView {
     this.root.setAttribute('aria-colcount', '8');
     const tools=root.id?root.ownerDocument?.getElementById?.(root.id+'-mark-tools'):null;
     if(tools)this.marks=boardMarks(root,tools,this.i18n);
+    this.pockets = boardPockets(root, this.i18n, this.interaction, {
+      press: (origin) => { if (!this.overlay) this.dispatch(this.interaction.tap(origin)); },
+      grab: (event, origin) => this.handlePointerDown(event, origin),
+    });
     this.root.addEventListener('click', this.onClick);
     this.root.addEventListener('contextmenu', this.onContextMenu);
     this.root.addEventListener('pointerdown', this.onPointerDown);
@@ -197,6 +203,7 @@ export class BoardView {
    */
   destroy(): void {
     this.marks?.dispose();
+    this.pockets?.dispose();
     this.unsubscribeLocale();
     this.cancelDrag();
     for (const pointerId of [...this.awaitingRelease]) this.stopAwaiting(pointerId);
@@ -433,10 +440,10 @@ export class BoardView {
     nextCell.focus();
   }
 
-  private handlePointerDown(event: PointerEvent): void {
+  /** `sq` is the square under the pointer, or the pocket piece it pressed (`N@`). */
+  private handlePointerDown(event: PointerEvent, sq: Square | null): void {
     if(event.button===2)return;
     if (this.overlay) return;
-    const sq = this.squareAt(event.clientX, event.clientY);
     if (!sq) return;
     // The same pointer pressing again: its earlier release made no click here, and any wait for it is over.
     this.suppressedClicks.delete(event.pointerId);
@@ -595,7 +602,8 @@ export class BoardView {
     this.dragging = false;
     this.dragFrom = null;
     if (target) {
-      this.suppressClickFrom(event, false); // a drop off the board makes no click here
+      // A drag that began or ended off the board makes no click here.
+      if (isSquare(from)) this.suppressClickFrom(event, false);
       this.dispatch(this.interaction.drop(from, target));
     } else {
       this.interaction.cancelPromotion();
@@ -644,7 +652,8 @@ export class BoardView {
   // ---- floating drag piece -------------------------------------------------
 
   private beginFloat(sq: Square): void {
-    const p = this.pieces.get(sq);
+    const dropped = droppedRole(sq);
+    const p = dropped ? { color: this.interaction.ownsPocket('white') ? 'w' : 'b', role: dropped } : this.pieces.get(sq);
     if (!p) return;
     const el = document.createElement('div');
     el.className = `cb-float ${pieceClass(p.color, p.role)}`;
@@ -728,6 +737,7 @@ export class BoardView {
       if (states.length) cell.setAttribute('aria-description', states.join(', '));
       else cell.removeAttribute('aria-description');
     }
+    this.pockets?.render(this.markFen);
     if (this.overlay) {
       this.overlay.setAttribute('aria-label', this.i18n.t('board.promotion.choose'));
       const choices = this.overlay.querySelectorAll<HTMLButtonElement>('[data-promotion-role]');
@@ -839,6 +849,7 @@ export class BoardView {
     this.drawVerdict();
     this.drawSuggestion();
     this.marks?.render(this.orientation==='black',this.markFen);
+    this.pockets?.render(this.markFen);
     if (this.overlay) this.root.appendChild(this.overlay);
     if (restoreSquareFocus) {
       this.root.querySelector<HTMLElement>(`[data-square="${this.focusedSquare}"]`)?.focus();
