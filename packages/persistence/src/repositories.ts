@@ -286,10 +286,6 @@ export interface RatingRow {
   readonly updatedAt: Date;
 }
 
-/**
- * Read-only: ratings change only through the rating applier (`PgRatingsApplier`), which applies each
- * rated result exactly once from the event log.
- */
 /** One rated game as the player whose history is read saw it. */
 export interface RatedGameRow {
   readonly gameId: string;
@@ -305,6 +301,10 @@ export interface RatedGameRow {
   readonly termination: Termination | null;
 }
 
+/**
+ * Read-only: ratings change only through the rating applier (`PgRatingsApplier`), which applies each
+ * rated result exactly once from the event log.
+ */
 export interface RatingsRepository {
   get(userId: string, variant: Variant, speed: Speed): Promise<RatingRow | null>;
   /** Exact requested player pools in one read; missing pools are omitted, never defaulted. */
