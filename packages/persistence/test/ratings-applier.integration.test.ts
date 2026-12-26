@@ -1,6 +1,7 @@
 /** Durable, exactly-once variant × speed ratings applied from the event log, against real PostgreSQL (ADR-0150). */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Pool, PoolClient } from 'pg';
 import { ENGINE_BOT_USER_IDS, Game, type CreateGameParams, type GameEvent, type TimeControl } from '@chess-platform/game';
@@ -344,6 +345,14 @@ test('the history of a pool is read as its player saw it, in the order ratings w
     assert.ok(theirs[0]!.at instanceof Date);
     assert.deepEqual((await repo.ratedGames(a, 'standard', 'blitz', 1)).map((game) => game.score), [0.5], 'the latest ones');
     assert.deepEqual(await repo.ratedGames(a, 'standard', 'bullet', 10), []);
+
+    // Rows from before the order was kept get the same order, and a rating applied since stays after them.
+    const latest = (await pool.query('SELECT max(position) AS position FROM rating_applications')).rows[0]!.position as string;
+    await pool.query('UPDATE rating_applications SET position = NULL WHERE position < $1', [latest]);
+    await pool.query(readFileSync(join(MIGRATIONS, '0078_rating_order_of_old_rows.sql'), 'utf8'));
+    const numbers = (await pool.query('SELECT position FROM rating_applications ORDER BY position')).rows.map((r) => Number(r.position));
+    assert.deepEqual(numbers, [-1, 0, Number(latest)]);
+    assert.deepEqual((await repo.ratedGames(b, 'standard', 'blitz', 10)).map((game) => game.score), [0, 0.5]);
   });
 });
 

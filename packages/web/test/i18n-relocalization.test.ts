@@ -337,7 +337,7 @@ describe('mount subscription, state preservation, dynamic relocalization, and di
       // 9. change locale again
       i18n.setLocale('en');
 
-      // 10. assert the disposed mount no longer reacts, and left no ratings for the next profile
+      // 10. after dispose the ratings are cleared and the new locale does not draw them again
       assert.equal(ratingsEl.textContent, '');
       assert.equal(handleEl.textContent, 'MagnusCarlsen');
     } finally {
