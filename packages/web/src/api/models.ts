@@ -1309,6 +1309,21 @@ export interface OutsideGameReviewRequest {
 /** Part of a review is done; `next` asks for the rest. */
 export interface GameReviewProgress { readonly next: string; readonly analyzed: number; readonly total: number }
 
+export interface NotificationItem {
+  readonly id: string;
+  readonly kind: 'turn' | 'hurry' | 'started' | 'ended' | 'challenge' | 'message' | 'follow';
+  /** The game, seek, conversation or player it is about. */
+  readonly subject: string;
+  readonly title: string;
+  readonly body: string;
+  /** A page of this site. */
+  readonly url: string;
+  readonly at: string;
+  readonly read: boolean;
+}
+/** `pushKey` is the `applicationServerKey` a browser subscribes with. */
+export interface NotificationList { readonly items: readonly NotificationItem[]; readonly pushKey: string }
+
 /** A position the player went wrong in, kept for practice. Moves are UCI. */
 export interface MistakeCard {
   readonly id: string;

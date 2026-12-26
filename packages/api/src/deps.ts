@@ -22,6 +22,7 @@ import type {
   StudyPartnerRepository,
   MistakesRepository,
   PuzzleRatingsRepository,
+  NotificationsRepository,
   PlayerReportsRepository,
   EventStore,
 } from '@chess-platform/persistence';
@@ -71,6 +72,7 @@ export interface Repositories {
   readonly playerReports: PlayerReportsRepository;
   readonly mistakes: MistakesRepository;
   readonly puzzleRatings: PuzzleRatingsRepository;
+  readonly notifications: NotificationsRepository;
   /** The puzzles to train with. When absent, the trainer responds 503. */
   readonly puzzleLibrary?: import('./puzzles').PuzzleLibrary;
 }

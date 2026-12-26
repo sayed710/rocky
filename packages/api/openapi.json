@@ -3975,6 +3975,176 @@
         ]
       }
     },
+    "/v1/me/notifications": {
+      "get": {
+        "summary": "What the caller should know about: daily games, challenges, messages and followers",
+        "tags": [
+          "users"
+        ],
+        "operationId": "get_v1_me_notifications",
+        "responses": {
+          "200": {
+            "description": "The latest ones, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "description": "Language of the texts.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ar"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "/v1/me/notifications/read": {
+      "post": {
+        "summary": "Mark notifications read: all of them, or those about one subject",
+        "tags": [
+          "users"
+        ],
+        "operationId": "post_v1_me_notifications_read",
+        "responses": {
+          "204": {
+            "description": "Marked"
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationsRead"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/push": {
+      "post": {
+        "summary": "Send the notifications of the caller to this browser as well",
+        "tags": [
+          "users"
+        ],
+        "operationId": "post_v1_me_push",
+        "responses": {
+          "204": {
+            "description": "Kept"
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a subscription of a known push service",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "A browser that unsubscribes needs no call here: its push service says so at the next notification.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushSubscription"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/me/puzzles": {
       "get": {
         "summary": "The caller's puzzle rating and latest answers",
@@ -21558,6 +21728,119 @@
           },
           "depth": {
             "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      },
+      "NotificationList": {
+        "type": "object",
+        "required": [
+          "items",
+          "pushKey"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "kind",
+                "subject",
+                "title",
+                "body",
+                "url",
+                "at",
+                "read"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "turn",
+                    "hurry",
+                    "started",
+                    "ended",
+                    "challenge",
+                    "message",
+                    "follow"
+                  ]
+                },
+                "subject": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "The game, seek, conversation or player it is about."
+                },
+                "title": {
+                  "type": "string"
+                },
+                "body": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string",
+                  "description": "The page it leads to, on this site."
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "read": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "pushKey": {
+            "type": "string",
+            "description": "The `applicationServerKey` a browser subscribes with."
+          }
+        },
+        "additionalProperties": false
+      },
+      "NotificationsRead": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Only what is about this. Without it, everything."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PushSubscription": {
+        "type": "object",
+        "required": [
+          "endpoint",
+          "p256dh",
+          "auth",
+          "locale"
+        ],
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "p256dh": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "auth": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "ar"
+            ]
           }
         },
         "additionalProperties": false

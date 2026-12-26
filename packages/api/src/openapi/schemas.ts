@@ -2435,6 +2435,48 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
     additionalProperties: false,
   },
 
+  NotificationList: {
+    type: 'object',
+    required: ['items', 'pushKey'],
+    properties: {
+      items: {
+        type: 'array',
+        items: {
+          type: 'object',
+          required: ['id', 'kind', 'subject', 'title', 'body', 'url', 'at', 'read'],
+          properties: {
+            id: { type: 'string', format: 'uuid' },
+            kind: { type: 'string', enum: ['turn', 'hurry', 'started', 'ended', 'challenge', 'message', 'follow'] },
+            subject: { type: 'string', format: 'uuid', description: 'The game, seek, conversation or player it is about.' },
+            title: { type: 'string' },
+            body: { type: 'string' },
+            url: { type: 'string', description: 'The page it leads to, on this site.' },
+            at: { type: 'string', format: 'date-time' },
+            read: { type: 'boolean' },
+          },
+          additionalProperties: false,
+        },
+      },
+      pushKey: { type: 'string', description: 'The `applicationServerKey` a browser subscribes with.' },
+    },
+    additionalProperties: false,
+  },
+  NotificationsRead: {
+    type: 'object',
+    properties: { subject: { type: 'string', format: 'uuid', description: 'Only what is about this. Without it, everything.' } },
+    additionalProperties: false,
+  },
+  PushSubscription: {
+    type: 'object',
+    required: ['endpoint', 'p256dh', 'auth', 'locale'],
+    properties: {
+      endpoint: { type: 'string', maxLength: 1000 },
+      p256dh: { type: 'string', maxLength: 100 },
+      auth: { type: 'string', maxLength: 100 },
+      locale: { type: 'string', enum: ['en', 'ar'] },
+    },
+    additionalProperties: false,
+  },
   MistakeCard: {
     type: 'object',
     required: ['id', 'fen', 'played', 'accepted', 'line', 'grade', 'ply', 'box', 'gameId'],

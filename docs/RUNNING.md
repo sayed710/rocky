@@ -160,7 +160,7 @@ The script:
 
 | Variable | Default | Required | Description |
 |---|---|---|---|
-| `ACCESS_TOKEN_SECRET` | `dev-secret-...` | Yes (≥32 bytes) | HMAC secret shared between API and gateway |
+| `ACCESS_TOKEN_SECRET` | `dev-secret-...` | Yes (≥32 bytes) | HMAC secret shared between API and gateway. The keys for device notifications come from it too, so after a change each browser subscribes again at its next visit (ADR-0185) |
 | `POSTGRES_PASSWORD` | `gambit_dev` | No | Postgres password |
 | `DATABASE_URL` | derived from `POSTGRES_PASSWORD` | No | Postgres connection string for the API container; Compose builds this automatically — do not set it yourself |
 | `PORT` | `8080` | No | API host port in the explicit chaos/developer override; not published by the normal stack |

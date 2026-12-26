@@ -34,6 +34,7 @@ import { GraphQLApi } from './graphql.js';
 import { AnalysisApi, REVIEW_BATCH_MS, reviewInBatches } from './analysis.js';
 import { MistakesApi } from './mistakes.js';
 import { PuzzlesApi } from './puzzles.js';
+import { NotificationsApi } from './notifications.js';
 import { StudyPartnerApi } from './study-partner.js';
 import type { RetryPolicy } from '../net/retry.js';
 import type {
@@ -209,6 +210,7 @@ export class GambitClient {
   readonly analysis: AnalysisApi;
   readonly mistakes: MistakesApi;
   readonly puzzles: PuzzlesApi;
+  readonly notifications: NotificationsApi;
   readonly studyPartner: StudyPartnerApi;
   /** The read layer (ADR-0073). Degrades to null answers when the flag is off. */
   readonly graphql: GraphQLApi;
@@ -260,6 +262,7 @@ export class GambitClient {
     this.analysis = new AnalysisApi(this.execute);
     this.mistakes = new MistakesApi(this.execute);
     this.puzzles = new PuzzlesApi(this.execute);
+    this.notifications = new NotificationsApi(this.execute);
     this.studyPartner = new StudyPartnerApi(this.execute);
     this.graphql = new GraphQLApi(this.execute);
   }

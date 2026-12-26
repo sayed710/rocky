@@ -53,6 +53,10 @@
         </form>
       </nav>
       <span id="auth-status" role="status" aria-live="polite">Not signed in</span>
+      <button type="button" class="button" id="open-bell" popovertarget="bell-panel" hidden>
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3a6 6 0 0 0-6 6v4l-2 4h16l-2-4V9a6 6 0 0 0-6-6zM10 20a2.2 2.2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" /></svg>
+      </button>
+      <div popover="auto" id="bell-panel" tabindex="-1" role="dialog" aria-labelledby="bell-heading"></div>
       <button type="button" class="button" id="open-settings" popovertarget="site-settings" data-i18n="shell.settings">Settings</button>
       <div popover="auto" id="site-settings" role="group" aria-labelledby="settings-heading">
         <div class="settings-title">
