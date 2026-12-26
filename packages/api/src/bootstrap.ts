@@ -55,6 +55,7 @@ import type { MessagingRepository } from '@chess-platform/messaging';
 import type { CommunityRepository } from '@chess-platform/community';
 import type { EmailSender } from './ports/email';
 import { createEmailSenderFromEnv } from './email/composition';
+import { GoogleSignIn, resolveGoogleConfig } from './auth/google';
 import { JsonLogger } from './ports/logger';
 import type { Logger, LogLevel } from './ports/logger';
 import { InMemoryMetrics } from './ports/metrics';
@@ -526,6 +527,7 @@ export function createPgDependencies(options: PgBootstrapOptions = {}): {
       sampler,
     });
 
+  const googleConfig = resolveGoogleConfig();
   // Every optional dependency, named in one place. `OptionalDependencies` makes each key
   // mandatory here, so composing a feature above and forgetting it below is a build failure rather
   // than a deployment that configured the feature and still answers 503. That is the production
@@ -559,6 +561,7 @@ export function createPgDependencies(options: PgBootstrapOptions = {}): {
     puzzleGeneration,
     openingExploration,
     endgameTraining,
+    google: googleConfig ? new GoogleSignIn(googleConfig, config.accessTokenSecret, () => clock.now()) : undefined,
     coach,
     studyPartner,
     tournamentCommentary,

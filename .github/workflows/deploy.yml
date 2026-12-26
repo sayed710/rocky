@@ -162,6 +162,8 @@ jobs:
       TARGET_COLOR: ${{ needs.validate.outputs.target_color }}
       EMAIL_FROM: ${{ vars.EMAIL_FROM }}
       PUBLIC_WEB_ORIGIN: ${{ vars.PUBLIC_WEB_ORIGIN }}
+      # Optional: sign-in with Google stays off while this is empty (ADR-0189).
+      GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -451,6 +453,7 @@ jobs:
           EMAIL_ARGS=(
             "--set-string" "email.from=${EMAIL_FROM}"
             "--set-string" "email.publicWebOrigin=${PUBLIC_WEB_ORIGIN}"
+            "--set-string" "google.clientId=${GOOGLE_CLIENT_ID}"
           )
 
           # Build extra set parameters based on selected rollout strategy (ADR-0075)

@@ -348,6 +348,40 @@ export class PgUsersRepository implements UsersRepository {
     });
   }
 
+  async findByGoogle(subject: string): Promise<UserRow | null> {
+    const res = await this.pool.query<UserDbRow>(
+      `SELECT u.id, u.handle, u.email, u.email_verified_at, u.email_hash, u.country, u.flags, u.created_at
+         FROM google_accounts g JOIN users u ON u.id = g.user_id WHERE g.subject = $1`,
+      [subject],
+    );
+    return res.rows[0] ? toUser(res.rows[0]) : null;
+  }
+
+  async linkGoogle(userId: string, subject: string): Promise<boolean> {
+    const res = await this.pool.query(
+      'INSERT INTO google_accounts (subject, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [subject, userId]);
+    return res.rowCount === 1;
+  }
+
+  createWithGoogle(user: NewUser, subject: string, guestId: string | null, ownsEmail: boolean): Promise<UserRow> {
+    return this.accountTransaction(async (client) => {
+      // Someone who upgraded in another tab meanwhile is no guest any more: they get a new account, as with a password.
+      const guest = guestId === null ? null
+        : await client.query("DELETE FROM roles WHERE user_id = $1 AND role = 'guest'", [guestId]);
+      const id = guestId !== null && guest?.rowCount === 1 ? guestId : user.id;
+      const saved = await client.query<UserDbRow>(
+        `INSERT INTO users (id, handle, email, email_hash, email_verified_at) VALUES ($1, $2, $3, $4, CASE WHEN $5::boolean THEN now() END)
+         ON CONFLICT (id) DO UPDATE SET handle = EXCLUDED.handle, email = EXCLUDED.email,
+           email_hash = EXCLUDED.email_hash, email_verified_at = EXCLUDED.email_verified_at
+         RETURNING id, handle, email, email_verified_at, email_hash, country, flags, created_at`,
+        [id, user.handle, user.email ?? null, user.emailHash ?? null, ownsEmail],
+      );
+      await this.grantFirstRole(client, id, 'user');
+      await client.query('INSERT INTO google_accounts (subject, user_id) VALUES ($1, $2)', [subject, id]);
+      return toUser(saved.rows[0]!);
+    });
+  }
+
   deleteAccount(userId: string): Promise<AccountDeletion> {
     return retryPlayerLockContention(() => this.accountTransaction((client) => deleteAccount(client, userId)), 3000);
   }
