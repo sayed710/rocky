@@ -60,6 +60,52 @@ test('games move by themselves, and an ended one says so before another takes it
   await expect(cards.nth(1)).toHaveAttribute('href', '/game/g2');
 });
 
+test('the finished games are renewed, and the page empties when all have ended', async ({ page }) => {
+  let answer: Answer | null = { live: [playing('g1', 'rana')], finished: [ended('g0', 'tariq')] };
+  await watch(page, () => answer);
+  const past = page.locator('.watch-past .watch-card');
+  await expect(past).toHaveCount(1);
+
+  answer = { live: [], finished: [ended('g1', 'rana'), ended('g0', 'tariq')] };
+  await page.clock.runFor(3_000);
+  await expect(page.locator('.watch-games').first()).toContainText('1-0');
+  await expect(past).toHaveCount(2);
+  await expect(past.first()).toHaveAttribute('href', '/game/g1');
+  await expect(async () => {
+    await page.clock.runFor(3_000);
+    await expect(page.getByText('Nobody is playing here right now.')).toBeVisible({ timeout: 300 });
+  }).toPass();
+
+  answer = null;
+  await expect(async () => {
+    await page.clock.runFor(3_000);
+    await expect(page.getByText('The games have stopped updating. Trying again…')).toBeVisible({ timeout: 200 });
+  }).toPass();
+  answer = { live: [playing('g2', 'sara')], finished: [] };
+  await page.clock.runFor(11_000);
+  await expect(page.locator('.watch-games').first().locator('.watch-card')).toHaveCount(1);
+  await expect(page.locator('.watch-note')).toBeEmpty();
+});
+
+test('on a full page a game that ends still shows its result, and one that made room does not', async ({ page }) => {
+  const many = Array.from({ length: 24 }, (_, i) => playing(`g${i}`, `p${i}`));
+  let answer: Answer = { live: many, finished: [] };
+  await watch(page, () => answer);
+  const cards = page.locator('.watch-games').first().locator('.watch-card');
+  await expect(cards).toHaveCount(24);
+  // g0 ended and g1 made room; the end of g0 is known one answer later.
+  answer = { live: [...many.slice(2), playing('n1', 'new1'), playing('n2', 'new2')], finished: [] };
+  await page.clock.runFor(3_000);
+  await expect(cards.first()).toHaveAttribute('href', '/game/g0');
+  answer = { ...answer, finished: [ended('g0', 'p0')] };
+  await expect(async () => {
+    await page.clock.runFor(1_000);
+    await expect(cards.first()).toContainText('1-0', { timeout: 200 });
+  }).toPass();
+  await expect(cards.nth(1)).toHaveAttribute('href', /\/game\/n[12]$/);
+  await expect(cards).toHaveCount(24);
+});
+
 test('a speed can be chosen, and stays in the address', async ({ page }) => {
   const asked: (string | null)[] = [];
   await watch(page, (query) => { asked.push(query.get('speed')); return { live: query.get('speed') === 'rapid' ? [] : [playing('g1', 'rana')], finished: [] }; });
