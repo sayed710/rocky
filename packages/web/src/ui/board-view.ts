@@ -92,6 +92,9 @@ export type MoveFeedback =
   | { readonly kind: 'illegal'; readonly from: Square; readonly to: Square }
   | { readonly kind: 'clear' };
 
+/** Something to say about a piece beyond what it is: a short mark on its square, and the words for a screen reader. */
+export interface BoardNote { readonly mark: string; readonly words: string }
+
 /** Construction-time options for {@link BoardView}. */
 export interface BoardViewOptions {
   readonly i18n?: I18n;
@@ -128,6 +131,7 @@ export class BoardView {
   private suggestion: {uci:string;cls:string} | null = null;
   private verdict: {move:string;grade:string;color:string}|null=null;
   private pieces = new Map<Square, Piece>();
+  private notes: ReadonlyMap<Square, BoardNote> = new Map();
 
   private dragFrom: Square | null = null;
   private dragging = false;
@@ -216,6 +220,9 @@ export class BoardView {
     this.root.removeEventListener('pointerdown', this.onPointerDown);
     this.root.removeEventListener('keydown', this.onKeyDown);
   }
+
+  /** Notes on squares; they are drawn with the next position. */
+  setNotes(notes: ReadonlyMap<Square, BoardNote>): void { this.notes = notes; }
 
   /** Set the position: updates both the rendered pieces and the interaction. */
   setPosition(fen: string): void {
@@ -820,9 +827,10 @@ export class BoardView {
         if (legal.has(sq)) classes.push(piece ? 'cb-capture' : 'cb-legal');
         const label = escapeAttribute(squareAccessibleLabel(this.i18n, sq, piece));
         const dragged = this.dragging && sq === this.dragFrom ? ' cb-dragging' : '';
-        const inner = piece
+        const note = this.notes.get(sq);
+        const inner = (piece
           ? `<span class="cb-piece ${pieceClass(piece.color, piece.role)}${dragged}" aria-hidden="true"></span>`
-          : '';
+          : '') + (note ? `<span class="cb-note" aria-hidden="true">${escapeAttribute(note.mark)}</span>` : '');
         // Algebraic coordinates belong to the board, so they move with its orientation. Rank labels
         // live on the visible left edge and file labels on the visible bottom edge: exactly once per
         // rank/file, never a second gutter that can desynchronise when the board flips.
@@ -833,7 +841,7 @@ export class BoardView {
           ? `<span class="cb-coordinate cb-file" aria-hidden="true">${String.fromCharCode(97 + file)}</span>`
           : '';
 
-        const states: string[] = [];
+        const states: string[] = note ? [note.words] : [];
         if (legal.has(sq)) {
           states.push(this.i18n.t(piece ? 'board.state.capture' : 'board.state.legal'));
         }

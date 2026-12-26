@@ -53,6 +53,7 @@ const STATIC_SPECS = new Set([
   'mistakes.spec.ts',
   'puzzle-trainer.spec.ts',
   'puzzle-runs.spec.ts',
+  'solo-chess.spec.ts',
   'review-position.spec.ts',
   'game-link-share.spec.ts',
   'tournament-standings-links.spec.ts',

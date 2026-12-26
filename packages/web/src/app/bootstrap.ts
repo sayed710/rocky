@@ -81,6 +81,7 @@ import { mountTrainingBar } from './training-bar.js';
 import { mountTrainingPage } from './training-page.js';
 import { mountPuzzleRun } from './puzzle-run.js';
 import { mountPuzzleThemes } from './puzzle-themes.js';
+import { mountSolo } from './solo-page.js';
 import { mountMistakesPage } from './mistakes-page.js';
 import { mountPuzzleTrainer } from './puzzle-trainer.js';
 import { mountPublicDocument, type MountedPublicDocument } from './public-document.js';
@@ -699,6 +700,12 @@ export function bootstrap(
     });
     gameSessionHandler = trainer.onSessionChange;
     return createBootstrapped(app, auth, theme, shellLocalization, { analysis: trainer });
+  }
+
+  // --- Solo chess (/solo) ---
+  const soloEl = doc.getElementById('solo');
+  if (soloEl && route.name === 'solo') {
+    return createBootstrapped(app, auth, theme, shellLocalization, { analysis: mountSolo({ doc, root: soloEl, i18n: app.i18n, mode: route.mode }) });
   }
 
   // --- Puzzles without a rating: a run, a theme, those missed ---

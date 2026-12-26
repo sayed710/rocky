@@ -1,0 +1,28 @@
+/* Solo chess (ADR-0198). */
+.cb-note{display:inline-grid;place-items:center;min-width:1.35em;height:1.35em;border-radius:50%;background:var(--brand);color:#14231d;font-size:.8rem;font-weight:800;line-height:1}
+.cb-note:empty{display:none}
+.cb-sq>.cb-note{position:absolute;inset-block-start:4%;inset-inline-end:4%;z-index:5;font-size:clamp(.62rem,1.5vw,.95rem);pointer-events:none}
+.solo-tabs{margin:0!important}
+.solo-tabs a{display:inline-flex;align-items:center;min-height:40px;padding:4px 14px;border:1px solid var(--line);border-radius:999px;color:var(--fg);font-size:.9rem;text-decoration:none}
+.solo-tabs a:hover{border-color:var(--brand)}
+.solo-tabs a[aria-current]{border-color:var(--brand);background:var(--panel-strong);font-weight:700}
+.solo-tabs a:focus-visible{outline:3px solid var(--sel);outline-offset:2px}
+#solo .learn-said{min-height:5.4rem}
+#solo-board.is-waiting .cb-piece{opacity:.35}
+#solo .is-short{color:var(--review-miss)}
+.solo-actions{flex-wrap:wrap}
+.solo-actions .button{flex:1 1 30%}
+.solo-actions .button.primary{flex:1 1 100%}
+.solo-levels:not([hidden]){display:flex;gap:4px;align-items:stretch}
+.solo-levels>.button{flex:none;min-width:36px;padding:0}
+.solo-ladder{flex:1;display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin:0;padding:0;list-style:none}
+.solo-ladder button{width:100%;min-height:36px;padding:0;border:1px solid var(--line);border-radius:8px;background:none;color:var(--fg);font:inherit;font-size:.9rem;font-weight:600;cursor:pointer}
+.solo-ladder button:hover{border-color:var(--brand)}
+.solo-ladder button:focus-visible{outline:3px solid var(--sel);outline-offset:1px}
+.solo-ladder .is-clean{background:color-mix(in srgb,var(--review-excellent) 26%,transparent);border-color:var(--review-excellent)}
+.solo-ladder .is-done{border-color:var(--review-excellent)}
+.solo-ladder [aria-current]{box-shadow:0 0 0 2px var(--brand)}
+/* Against the clock the clock stays in sight. */
+@media(max-width:719px){#solo.is-rush .learn-counts{order:-4}}
+.solo-rules h2{margin:0 0 6px;font-size:1rem}
+.solo-rules ul{display:grid;gap:6px;margin:0;padding-inline-start:1.1rem;color:var(--muted);font-size:.92rem;line-height:1.6}
