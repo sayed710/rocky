@@ -43,6 +43,7 @@ const STATIC_SPECS = new Set([
   'public-documents.spec.ts',
   'analysis-page.spec.ts',
   'endgames.spec.ts',
+  'openings.spec.ts',
   'notifications.spec.ts',
   'rating-stats.spec.ts',
   'watch.spec.ts',

@@ -53,6 +53,9 @@ import { ENDGAMES } from './endgame-catalog.js';
 import { mountWatch } from './watch-page.js';
 import { mountEndgameList } from './endgame-list.js';
 import { mountEndgameTrainer } from './endgame-trainer.js';
+import { OPENINGS } from './opening-catalog.js';
+import { mountOpeningList } from './opening-list.js';
+import { mountOpeningTrainer } from './opening-trainer.js';
 import type { StudiesController } from './studies-controller.js';
 import { mountStudiesList, mountStudyChapter, mountStudyDetail } from './studies-mounts.js';
 import { mountConversation, mountMessagesInbox } from './messaging-mounts.js';
@@ -99,6 +102,7 @@ export interface BootstrappedDisposables {
   readonly forum: ForumController | null;
   readonly learning: LearningController | null;
   readonly endgames: { dispose(): void } | null;
+  readonly openings: { dispose(): void } | null;
   readonly watch: { dispose(): void } | null;
   readonly studies: StudiesController | null;
   readonly passkeys: { dispose: () => void } | null;
@@ -143,6 +147,7 @@ function createBootstrapped(
     forum: null,
     learning: null,
     endgames: null,
+    openings: null,
     watch: null,
     studies: null,
     passkeys: null,
@@ -227,7 +232,7 @@ export function bootstrap(
   const activeResetToken = showPasswordReset ? captureAndStripToken('/password-reset') : null;
   const activeVerificationToken = showEmailVerify ? captureAndStripToken('/email-verify') : null;
   // Complete route surfaces of their own: the sign-in form would sit above the page's content.
-  const hideAuthSection = route.name === 'puzzle-library' || route.name === 'watch' || route.name === 'endgames' || route.name === 'endgame' || showPasswordReset || showEmailVerify || route.name === 'not-found'
+  const hideAuthSection = route.name === 'puzzle-library' || route.name === 'watch' || route.name === 'endgames' || route.name === 'endgame' || route.name === 'openings' || route.name === 'opening' || showPasswordReset || showEmailVerify || route.name === 'not-found'
     || route.name === 'public-document';
 
   const config = deps?.config ?? resolveConfig();
@@ -862,6 +867,17 @@ export function bootstrap(
   if (endgamePage && route.name === 'endgame') {
     const endgame = ENDGAMES.find(({ id }) => id === route.id)!;
     return createBootstrapped(app, auth, theme, shellLocalization, { endgames: mountEndgameTrainer({ doc, root: endgamePage, i18n: app.i18n, endgame }) });
+  }
+
+  // --- Opening trainer (/openings, /openings/:id) ---
+  const openingList = doc.getElementById('opening-list');
+  if (openingList && route.name === 'openings') {
+    return createBootstrapped(app, auth, theme, shellLocalization, { openings: mountOpeningList({ doc, root: openingList, i18n: app.i18n }) });
+  }
+  const openingPage = doc.getElementById('opening-page');
+  if (openingPage && route.name === 'opening') {
+    const opening = OPENINGS.find(({ id }) => id === route.id)!;
+    return createBootstrapped(app, auth, theme, shellLocalization, { openings: mountOpeningTrainer({ doc, root: openingPage, i18n: app.i18n, opening }) });
   }
 
   // --- Games being played now (/watch) ---

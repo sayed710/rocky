@@ -545,9 +545,11 @@ export const enMessages = {
 
   // Learning, Endgames, & Studies
   'learning.navCourses': 'Courses',
+  'learning.navOpenings': 'Opening Trainer',
   'learning.navEndgames': 'Endgame Trainer',
   'watch.title': 'Watch live games',
   'learning.navStudies': 'Studies',
+  'learning.openings.title': 'Opening trainer',
   'learning.endgames.title': 'Endgame trainer',
   'learning.mistakes.title': 'Learn from your mistakes',
   'learning.puzzles.title': 'Puzzles',
@@ -680,6 +682,7 @@ export const enMessages = {
   'community.messages.inboxAria': 'Inbox',
   'community.messages.conversationAria': 'Conversation',
   'community.messages.threadAria': 'Message thread',
+  'learning.openings.aria': 'Opening trainer',
   'learning.endgames.aria': 'Endgame trainer',
   'learning.navAria': 'Learn navigation',
   'learning.courses.aria': 'Courses',
