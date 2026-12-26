@@ -341,8 +341,15 @@ select :is(option,optgroup){background-color:var(--bg);color:var(--fg)}
 .nav-group:has([aria-expanded=true]) :is(a,.nav-toggle){color:var(--brand)}
 .nav-flyout{position:fixed;inset:auto;margin:0;padding:6px;box-sizing:border-box;width:min(16rem,calc(100vw - 16px));overflow:auto;overscroll-behavior:contain;border:1px solid var(--line);border-radius:14px;color:var(--fg);background:var(--bg);box-shadow:0 14px 36px #0004}
 .nav-flyout button{background:transparent;color:inherit;font:inherit;font-size:.94rem;text-align:start;display:flex;align-items:center;gap:12px;width:100%;border:0;border-radius:9px;min-height:44px;padding:6px 10px;cursor:pointer}
-.nav-flyout button span{width:26px;text-align:center;color:var(--brand);font:1.4rem/1 Georgia,serif}
+.nav-flyout button span{flex:none;width:26px;text-align:center;color:var(--brand);font:1.4rem/1 Georgia,serif}
 .nav-flyout button:is(:hover,:focus-visible){background:var(--panel-strong)}
+.nav-flyout [role=group]:not(:has(button)){display:none}
+.nav-flyout [role=group] strong{display:block;padding:10px 10px 4px;color:var(--muted);font-size:.84rem}
+@media(min-width:900px){
+  .nav-flyout:popover-open:has([role=group]){display:grid;grid-template:auto 1fr/repeat(3,minmax(0,1fr));gap:0 6px;width:min(50rem,calc(100vw - 16px));padding:8px}
+  /* Two long lists, and the short ones below each other. */
+  .nav-flyout [role=group]:nth-of-type(-n+2){grid-row:span 2}
+}
 @media(pointer:coarse){.nav-group .nav-toggle{width:32px;min-height:40px}}
 @media(max-width:1050px){
   .home-studio{grid-template-columns:minmax(0,1fr)}

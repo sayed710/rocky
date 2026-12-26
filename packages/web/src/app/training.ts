@@ -1000,10 +1000,19 @@ export function mountTraining(doc:Document,api:GambitClient,i18n:I18n){
     const day=today();
     previewDay=day;
     const grid=el('div','','practice-menu');
-    const rated=el('a',t('ألغاز على مستواك','Puzzles at your level'),'button');
-    rated.href='/puzzles';rated.dataset.route='puzzles';
-    rated.append(el('small',t('بتقييم خاص بك','With your own rating')));
-    grid.append(rated);
+    for(const [path,label,detail] of [
+      ['/puzzles',t('ألغاز على مستواك','Puzzles at your level'),t('بتقييم خاص بك','With your own rating')],
+      ['/puzzles/streak',t('سلسلة الألغاز','Puzzle streak'),t('حتى أول خطأ','Until the first mistake')],
+      ['/solo',t('شطرنج فردي','Solo chess'),t('اترك قطعة واحدة','Leave one piece')],
+      ['/guess-the-rating',t('خمّن التقييم','Guess the rating'),t('5 مباريات','5 games')],
+    ] as const){
+      const link=el('a',label,'button');
+      link.href=path;
+      // A server without puzzles takes its links off the page.
+      link.dataset.route=path.startsWith('/puzzles')?'puzzles':path==='/solo'?'solo':'rating-guess';
+      link.append(el('small',detail));
+      grid.append(link);
+    }
     const complete=completedLessons();
     const lesson=lessons.find(l=>!complete.has(lessonId(l)))??lessons[0]!;
     const [,,,,startPosition]=lesson;
