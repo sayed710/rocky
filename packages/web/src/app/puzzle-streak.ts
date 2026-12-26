@@ -1,3 +1,4 @@
+import { keepText, readKept } from './browser-store.js';
 import type { Puzzle } from './puzzle-library.js';
 
 /** A run of puzzles that get harder until the first miss (ADR-0197). The seed alone decides which ones, so a friend can be given the same run. */
@@ -9,7 +10,8 @@ export interface Run {
   /** What a friend reached on the same run. */
   readonly beat: number | null;
 }
-export interface Streaks { readonly best: number; readonly run: Run | null }
+/** `before` is the best from before the open run. */
+export interface Streaks { readonly best: number; readonly before: number; readonly run: Run | null }
 
 const KEY = 'morphy.streak';
 export const RUN_LENGTH = 120;
@@ -33,7 +35,7 @@ function numbers(seed: string): () => number {
   };
 }
 
-/** Every puzzle of a run, in order. */
+/** Every puzzle of a run, in order. Neighbouring levels reach into each other, so the drawn ones are put in order at the end. */
 export function runOf(rows: readonly Puzzle[], seed: string): readonly Puzzle[] {
   const random = numbers(seed), used = new Set<string>();
   return Array.from({ length: RUN_LENGTH }, (_, place) => {
@@ -43,26 +45,24 @@ export function runOf(rows: readonly Puzzle[], seed: string): readonly Puzzle[] 
     const chosen = near[Math.floor(random() * near.length)]!;
     used.add(chosen[0]);
     return chosen;
-  });
+  }).sort((a, b) => a[3] - b[3]);
 }
 
 export const placeOf = ({ solved, skippedAt }: Run): number => solved + (skippedAt === null ? 0 : 1);
 
 export function readStreaks(win: Window): Streaks {
   try {
-    const { best, run } = JSON.parse(win.localStorage.getItem(KEY) ?? '{}') as { best?: unknown; run?: Partial<Run> | null };
+    const { best, before, run } = JSON.parse(readKept(win, KEY) ?? '{}') as { best?: unknown; before?: unknown; run?: Partial<Run> | null };
     const whole = run && isSeed(run.seed) && isCount(run.solved);
     return {
-      best: isCount(best) ? best : 0,
+      best: isCount(best) ? best : 0, before: isCount(before) ? before : isCount(best) ? best : 0,
       run: whole ? { seed: run.seed!, solved: run.solved!, skippedAt: isCount(run.skippedAt) ? run.skippedAt : null, beat: isCount(run.beat) ? run.beat : null } : null,
     };
   } catch {
-    return { best: 0, run: null };
+    return { best: 0, before: 0, run: null };
   }
 }
-export function saveStreaks(win: Window, streaks: Streaks): void {
-  try { win.localStorage.setItem(KEY, JSON.stringify(streaks)); } catch { /* The best run counts for this visit only. */ }
-}
+export const saveStreaks = (win: Window, streaks: Streaks): void => keepText(win, KEY, JSON.stringify(streaks));
 
 /** The run a friend sent, if the address holds one. */
 export function sentRun(search: string): Run | null {

@@ -146,7 +146,7 @@ export function mountSolverBoard({ boardEl, feedbackEl, i18n, solver }: { readon
     /** `open` lets the player move. */
     paint(open: boolean): void {
       const { puzzle, phase, at, hinted, wrong, steps, otherMate, answered } = solver;
-      const asking = open && phase === 'asking', key = [puzzle?.id, phase, asking, at, hinted, wrong].join();
+      const asking = open && phase === 'asking', key = [puzzle?.id, phase, asking, at, hinted, wrong, otherMate?.uci].join();
       if (drawn === key) return;
       drawn = key;
       board.setInputEnabled(asking);

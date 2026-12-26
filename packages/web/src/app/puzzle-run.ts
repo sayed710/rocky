@@ -54,6 +54,7 @@ export function mountPuzzleRun({ doc, root: page, client, i18n, restored, sessio
   let owner: string | undefined;
   let started = false;
   let disposed = false;
+  let loads = 0;
   let timer: number | undefined;
   let draw = (): void => {};
   let tearDown = (): void => {};
@@ -74,7 +75,7 @@ export function mountPuzzleRun({ doc, root: page, client, i18n, restored, sessio
       if (solved) {
         run = { ...run, solved: run.solved + 1 };
         best = Math.max(best, run.solved);
-        saveStreaks(win, { best, run });
+        saveStreaks(win, { best, before: toBeat, run });
       } else end(solver.wrong);
     },
     changed() {
@@ -88,7 +89,7 @@ export function mountPuzzleRun({ doc, root: page, client, i18n, restored, sessio
 
   function end(wrong: string | null): void {
     over = { wrong };
-    saveStreaks(win, { best, run: null });
+    saveStreaks(win, { best, before: best, run: null });
     // The address of a friend's run would start it again, with the answers known.
     win.history.replaceState(win.history.state, '', '/puzzles/streak');
     if (wrong !== null) solver.reveal();
@@ -116,51 +117,53 @@ export function mountPuzzleRun({ doc, root: page, client, i18n, restored, sessio
   function skip(): void {
     rememberPuzzle(win, owner, solver.puzzle!.id, false);
     run = { ...run, skippedAt: run.solved };
-    saveStreaks(win, { best, run });
+    saveStreaks(win, { best, before: toBeat, run });
     open();
   }
 
-  function startRun(from: Run): void {
+  function startRun(from: Run, before = best): void {
     run = from;
     over = null;
     shared = '';
-    toBeat = best;
-    saveStreaks(win, { best, run });
+    toBeat = before;
+    saveStreaks(win, { best, before, run });
     queue = runOf(rows, run.seed);
     open();
   }
 
   async function load(): Promise<void> {
+    // Another player may sign in while the puzzles of this one are on their way.
+    const mine = ++loads, stale = (): boolean => disposed || mine !== loads;
     started = true;
     owner = session()?.userId;
     state = 'loading';
     draw();
     try {
       rows = await loadPuzzles();
-      if (disposed) return;
+      if (stale()) return;
       if (streak) {
         const kept = readStreaks(win);
         best = kept.best;
-        const mine = kept.run && (!sent || sent.seed === kept.run.seed) ? kept.run : null;
-        startRun(mine ?? sent ?? { seed: newSeed(), solved: 0, skippedAt: null, beat: null });
+        if (kept.run && (!sent || sent.seed === kept.run.seed)) startRun(kept.run, kept.before);
+        else startRun(sent ?? { seed: newSeed(), solved: 0, skippedAt: null, beat: null });
         return;
       }
       const { solved, missed } = readBank(win, owner);
       if (set.of === 'theme') {
         const level = owner === undefined ? 0 : await client.puzzles.player().then(({ rating }) => rating - EASIER, () => 0);
-        if (disposed) return;
+        if (stale()) return;
         all = puzzlesOf(rows, set.theme);
         const unsolved = left();
         queue = [...unsolved.filter(([, , , rating]) => rating >= level), ...unsolved.filter(([, , , rating]) => rating < level).reverse()];
       } else {
         const elsewhere = owner === undefined ? [] : await client.puzzles.themes().then((known) => known.missed, () => []);
-        if (disposed) return;
+        if (stale()) return;
         const ids = new Set([...missed, ...elsewhere.filter((id) => !solved.has(id))]);
         queue = rows.filter(([id]) => ids.has(id)).sort((a, b) => a[3] - b[3]);
       }
       open();
     } catch {
-      if (disposed) return;
+      if (stale()) return;
       state = 'failed';
       draw();
     }
