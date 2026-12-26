@@ -345,6 +345,9 @@ test('the history of a pool is read as its player saw it, in the order ratings w
     assert.ok(theirs[0]!.at instanceof Date);
     assert.deepEqual((await repo.ratedGames(a, 'standard', 'blitz', 1)).map((game) => game.score), [0.5], 'the latest ones');
     assert.deepEqual(await repo.ratedGames(a, 'standard', 'bullet', 10), []);
+    const second_ = theirs[1]!.gameId, before = await repo.ratingsBefore([second_, '00000000-0000-4000-8000-0000000000ff']);
+    assert.deepEqual([...before], [[second_, { white: first.black.rating, black: first.white.rating }]]);
+    assert.equal((await repo.ratingsBefore([])).size, 0);
 
     // Rows from before the order was kept get the same order, and a rating applied since stays after them.
     const latest = (await pool.query('SELECT max(position) AS position FROM rating_applications')).rows[0]!.position as string;

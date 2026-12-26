@@ -49,6 +49,9 @@ export function mountInsightPage({ doc, root, client, i18n, restored, session }:
   let candidates: ReturnType<typeof habits> = [];
   let asked: { source: GameSource; name: string; most: number } = remembered();
   let run = 0;
+  let studied = false;
+  /** Whose session the games were read in. */
+  let owner: string | null = null;
   /** What the engine was last asked to look at. */
   let looking = '';
   let disposed = false;
@@ -123,6 +126,8 @@ export function mountInsightPage({ doc, root, client, i18n, restored, session }:
   }
 
   async function study(): Promise<void> {
+    owner = session()?.userId ?? null;
+    studied = true;
     const mine = ++run, alive = (): boolean => !disposed && mine === run;
     games = [];
     engine.want([], 1);
@@ -155,9 +160,9 @@ export function mountInsightPage({ doc, root, client, i18n, restored, session }:
       else if (asked.source === 'morphy') { asked = { source: 'lichess', name: '', most: asked.most }; drawForm(); }
     } catch (error) {
       if (!alive()) return;
-      const reason = error instanceof ImportError ? error.reason : 'offline';
+      const reason = error instanceof ImportError ? error.reason : (error as { status?: unknown } | null)?.status === 429 ? 'busy' : 'offline';
       status.textContent = reason === 'missing' ? t('There is no account with this name there.', 'لا يوجد حساب بهذا الاسم هناك.')
-        : reason === 'busy' ? t('That site asks us to slow down. Try again in a minute.', 'طلبات كثيرة على ذلك الموقع. حاول مرة أخرى بعد دقيقة.')
+        : reason === 'busy' ? t('Many requests at once. Try again in a minute.', 'طلبات كثيرة في وقت واحد. حاول مرة أخرى بعد دقيقة.')
         : t('The games did not load. Check your connection and try again.', 'تعذّر تحميل المباريات. تأكّد من اتصالك ثم حاول مرة أخرى.');
     } finally { if (alive()) bar.hidden = true; }
   }
@@ -214,14 +219,17 @@ export function mountInsightPage({ doc, root, client, i18n, restored, session }:
     const card = (kind: 'good' | 'bad' | 'plain', title: (Node | string)[], text: string, ...inside: Node[]): HTMLElement =>
       el(doc, 'li', { class: `in-card is-${kind}` }, el(doc, 'strong', {}, ...title), el(doc, 'p', {}, text), ...inside);
     const side = (one: PlayedOpening): string => (one.white ? t('White', 'الأبيض') : t('Black', 'الأسود'));
+    // Unrated games promise nothing: there the player's usual result is all there is to compare with.
+    const than = ({ games: met }: PlayedOpening): readonly [string, string] => (met.some(({ rating, opponentRating }) => rating !== null && opponentRating !== null)
+      ? ['your rating promises', 'مما يعد به تقييمك'] : ['you usually make', 'مما تجمعه عادةً']);
     const points = (value: number): string => pointsWord(Math.round(Math.abs(value) * 2) / 2, ar());
     const fix = openingToFix(openings), best = bestOpening(openings);
     const cards = [
       ...(fix ? [card('bad', [t('Fix first: ', 'أصلح هذا أولًا: '), familyName(fix.family)],
-        t(`With ${side(fix)} you made ${points(fix.against)} fewer than your rating promises, over ${fix.record.games} games.`, `باللون ${side(fix)} جمعت ${points(fix.against)} أقل مما يعد به تقييمك، في ${gamesWord(fix.record.games, true)}.`),
+        t(`With ${side(fix)} you made ${points(fix.against)} fewer than ${than(fix)[0]}, over ${fix.record.games} games.`, `باللون ${side(fix)} جمعت ${points(fix.against)} أقل ${than(fix)[1]}، في ${gamesWord(fix.record.games, true)}.`),
         meter(fix.record), button(t('See where it goes wrong', 'انظر أين تتعثر'), () => explore(fix)))] : []),
       ...(best ? [card('good', [t('Keep playing: ', 'استمر في لعب: '), familyName(best.family)],
-        t(`With ${side(best)} you made ${points(best.against)} more than your rating promises, over ${best.record.games} games.`, `باللون ${side(best)} جمعت ${points(best.against)} أكثر مما يعد به تقييمك، في ${gamesWord(best.record.games, true)}.`), meter(best.record))] : []),
+        t(`With ${side(best)} you made ${points(best.against)} more than ${than(best)[0]}, over ${best.record.games} games.`, `باللون ${side(best)} جمعت ${points(best.against)} أكثر ${than(best)[1]}، في ${gamesWord(best.record.games, true)}.`), meter(best.record))] : []),
       ...findings(facts(shown())).slice(0, 4).map((finding) => {
         const { title, text } = findingWords(finding, ar());
         return card(finding.record.score < finding.rest.score ? 'bad' : 'good', [title], text, meter(finding.record), meter(finding.rest));
@@ -441,10 +449,19 @@ export function mountInsightPage({ doc, root, client, i18n, restored, session }:
 
   const signedIn = (): void => {
     if (disposed) return;
+    // Another player's games go away with their account, also those still on their way.
+    if (studied && asked.source === 'morphy' && owner !== (session()?.userId ?? null)) {
+      run++;
+      studied = false;
+      games = [];
+      engine.want([], 1);
+      found.hidden = bar.hidden = true;
+      status.textContent = '';
+    }
     drawForm();
     checkSlips();
     // The games of this site need no question: whoever is signed in sees theirs at once.
-    if (!run && asked.source === 'morphy' && session()) { asked = { ...asked, name: session()!.handle }; void study(); }
+    if (!studied && asked.source === 'morphy' && session()) { asked = { ...asked, name: session()!.handle }; void study(); }
   };
   drawForm();
   void restored.then(signedIn, signedIn);
