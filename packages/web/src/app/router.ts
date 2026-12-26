@@ -17,6 +17,7 @@
  * - `/tournaments/{id}` → tournament detail
  * - `/watch` → the games being played now
  * - `/puzzles/streak`, `/puzzles/missed`, `/puzzles/themes/:theme` → puzzles without a rating
+ * - `/solo`, `/solo/today`, `/solo/rush` → solo chess
  * - `/puzzles/themes` → every theme, and how the player does in it
  * - `/training` → today's training
  * - `/insights` → what a player's own games say about them
@@ -32,6 +33,7 @@
 import { broadcastPath, isBroadcastId } from './broadcast-api.js';
 import { isTheme } from './puzzle-library.js';
 import type { PuzzleSet } from './puzzle-run.js';
+import { SOLO_MODES, soloPath, type SoloMode } from './solo-chess.js';
 import { ENDGAMES } from './endgame-catalog.js';
 import { OPENINGS } from './opening-catalog.js';
 
@@ -52,6 +54,7 @@ export type Route =
   | { readonly name: 'puzzle-library' }
   | { readonly name: 'puzzle-themes' }
   | ({ readonly name: 'puzzle-run' } & PuzzleSet)
+  | { readonly name: 'solo'; readonly mode: SoloMode }
   | { readonly name: 'analysis' }
   | { readonly name: 'mistakes' }
   | { readonly name: 'game'; readonly gameId: string }
@@ -99,6 +102,10 @@ export function parseRoute(pathname: string): Route {
     if (of !== 'themes' || segments.length > 3) return { name: 'not-found' };
     if (theme === undefined) return { name: 'puzzle-themes' };
     return isTheme(theme) ? { name: 'puzzle-run', of: 'theme', theme } : { name: 'not-found' };
+  }
+  if (segments[0] === 'solo') {
+    const mode = SOLO_MODES.find((one) => soloPath(one) === `/${segments.join('/')}`);
+    return mode ? { name: 'solo', mode } : { name: 'not-found' };
   }
   if (segments.length === 1 && segments[0] === 'analysis') return { name: 'analysis' };
   if (segments.length === 1 && segments[0] === 'mistakes') return { name: 'mistakes' };
@@ -212,6 +219,7 @@ export function routeToPath(route: Route): string {
   switch (route.name) {
     case 'puzzles': return '/puzzles';
     case 'puzzle-library': return '/puzzles/library';
+    case 'solo': return soloPath(route.mode);
     case 'puzzle-themes': return '/puzzles/themes';
     case 'puzzle-run': return route.of === 'theme' ? `/puzzles/themes/${route.theme}` : `/puzzles/${route.of}`;
     case 'analysis': return '/analysis';

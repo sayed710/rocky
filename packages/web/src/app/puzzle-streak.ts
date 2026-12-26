@@ -22,8 +22,8 @@ const isCount = (value: unknown): value is number => Number.isInteger(value) && 
 export const newSeed = (random = Math.random): string => Math.floor(random() * 2 ** 32).toString(36);
 export const levelOf = (place: number): number => Math.min(HARDEST, EASIEST + STEP * place);
 
-/** Mulberry32: small, and the same on every device. */
-function numbers(seed: string): () => number {
+/** Mulberry32: small, and the same on every device. The seed is a number written in base 36. */
+export function numbers(seed: string): () => number {
   let state = Number.parseInt(seed, 36) >>> 0;
   return () => {
     state = (state + 0x6d2b79f5) >>> 0;

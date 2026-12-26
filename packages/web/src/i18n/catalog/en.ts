@@ -549,6 +549,7 @@ export const enMessages = {
   'learning.navOpenings': 'Opening Trainer',
   'learning.navEndgames': 'Endgame Trainer',
   'learning.themes.title': 'Puzzle themes',
+  'learning.solo.title': 'Solo chess',
   'training.title': 'Today’s training',
   'training.about': 'A short plan for every day, made of what you need.',
   'insights.title': 'My games, studied',

@@ -507,6 +507,7 @@ export const arMessages = {
   "learning.navOpenings": "تدريب الافتتاحيات",
   "learning.navEndgames": "تدريب النهايات",
   'learning.themes.title': 'مواضيع الألغاز',
+  'learning.solo.title': 'شطرنج فردي',
   'training.title': 'تدريب اليوم',
   'training.about': 'خطة قصيرة كل يوم، مبنية على ما تحتاجه أنت.',
   'insights.title': 'تحليل مبارياتي',
