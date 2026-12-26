@@ -16,12 +16,13 @@ on another site, not on this one.
    Nothing of it is sent to or kept on our servers.
 2. `GET /v1/users/{handle}/games?pgn=true` adds the moves of finished games, which anyone could already read one by one.
    They come from the event log (ADR-0154), at most thirty games a page and one after the other, so that a page never
-   takes more than one connection. A game whose log cannot be read is listed without moves.
+   takes more than one connection, and an address may ask a hundred times a minute. A game whose log cannot be read is listed without
+   moves. Rated games carry what both players were rated when they began.
 3. An opening is judged by the points made in it less the points that the two ratings promised, and less what the player
    usually makes with that colour. Losing to stronger players is then not the opening's fault.
-4. A habit is only told as a finding when chance would explain it less than once in twenty times, with ten games on each
-   side. All the numbers behind it are on the page as well.
-5. Repeated mistakes are moves played at least three times in the first fifteen, after the first two. The site's engine
+4. A habit is only told as a finding with ten games on each side, and when chance would put anything at all among the
+   findings less than once in twenty times, however many comparisons were made. All the numbers behind it are on the page as well.
+5. Repeated mistakes are moves played at least three times in the first fifteen, after White's second move. The site's engine
    looks at the two dozen that went worst. A move counts as a mistake when it gives away seven hundredths of the winning
    chances, or fifteen when it has a name of its own, because a gambit is a choice. They are practised on the same board;
    any move close to the best is right.
