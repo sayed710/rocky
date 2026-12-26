@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test, { afterEach } from 'node:test';
 import type { GambitClient } from '../src/api/client.js';
 import type { AnalysisResponse } from '../src/api/models.js';
-import { bestOpening, branches, facts, findings, habits, milestones, openingToFix, openingsOf } from '../src/app/insight-facts.js';
+import { bestOpening, branches, byChance, facts, findings, habits, milestones, openingToFix, openingsOf } from '../src/app/insight-facts.js';
 import { materialOf, paceOf, positionKey, readGames, studyGame, type StudiedGame } from '../src/app/insight-games.js';
 import { mistakesAmong } from '../src/app/insight-slips.js';
 import { factWords, findingWords, gamesWord } from '../src/app/insight-words.js';
@@ -100,6 +100,10 @@ test('games are split into habits, and only what chance does not explain is told
   assert.deepEqual([clearest!.name, clearest!.key === 'night' ? clearest!.record.score : clearest!.rest.score], ['hour', 0.2]);
   assert.equal(findings(facts(many(60, (i) => game(OPEN, i % 2 ? 1 : 0, { at: NOON + i * day })))).length, 0);
   assert.equal(findings(facts([...many(20, (i) => game(OPEN, 1, { theirs: 1200, at: NOON + 2 * i * day })), ...many(20, (i) => game(OPEN, 0, { theirs: 1800, at: NOON + (2 * i + 7) * day }))])).length, 0, 'beating the weak is no news');
+  assert.deepEqual([1.96, 2.576, 3.291].map((errors) => Math.round(byChance(errors) * 1000)), [50, 10, 1]);
+  // One weekday stands out by a little more than two standard errors, which among a dozen comparisons is nothing.
+  const luck = many(140, (i) => game(OPEN, i % 7 ? (i % 2 ? 1 : 0) : i % 28 === 0 ? 0 : 1, { at: new Date(2026, 0, 1 + i, 12).getTime() }));
+  assert.equal(findings(facts(luck)).length, 0);
   const tilt = [game(OPEN, 0, { at: NOON }), game(OPEN, 0, { at: NOON + HOUR }), game(OPEN, 1, { at: NOON + 20 * HOUR })];
   assert.deepEqual(facts(tilt).find(({ name }) => name === 'streak'), undefined, 'one side only is no split');
   for (const ar of [true, false]) {
@@ -129,6 +133,12 @@ test('games are read page by page up to the number asked for, here and elsewhere
   assert.deepEqual([mine[0]!.id, mine[0]!.white, mine[0]!.score, mine[0]!.pace, mine[0]!.ending], ['g0', false, 1, 'rapid', 'time']);
   assert.deepEqual(asked, [['me', { limit: 30, pgn: true }], ['me', { limit: 30, pgn: true, before: 'g29' }]]);
   assert.ok(counts.every((count, i) => i === 0 || count >= counts[i - 1]!));
+
+  // Somebody who plays only other kinds of chess is not read to the end.
+  let pages = 0;
+  const atomic = { users: { games: async () => { pages++; return many(30, (i) => ({ id: `a${i}`, whiteId: 'me', variant: 'atomic', speed: 'blitz', startedAt: '2026-12-01T00:00:00Z', endedAt: null, pgn: null }) as never); } } } as unknown as GambitClient;
+  assert.deepEqual(await readGames(atomic, { source: 'morphy', name: 'me', most: 100 }, 'me', () => true, () => {}), []);
+  assert.equal(pages, 10);
 
   const urls: URL[] = [];
   globalThis.fetch = (async (url: string) => {
