@@ -337,8 +337,9 @@ describe('mount subscription, state preservation, dynamic relocalization, and di
       // 9. change locale again
       i18n.setLocale('en');
 
-      // 10. assert the disposed mount no longer reacts
-      assert.ok(ratingsEl.textContent.includes('قياسي · خاطف2882 (RD 32)'));
+      // 10. assert the disposed mount no longer reacts, and left no ratings for the next profile
+      assert.equal(ratingsEl.textContent, '');
+      assert.equal(handleEl.textContent, 'MagnusCarlsen');
     } finally {
       mounted.profile.dispose();
     }
