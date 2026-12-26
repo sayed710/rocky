@@ -11,8 +11,9 @@ saw a form and had to scroll past it to find out what the page was.
 
 ## Decision
 
-1. The card starts open only where the page is for playing or belongs to one person: the lobby, a game,
-   analysis, puzzles, mistakes, messages and your own profile. On every other page it is closed.
+1. The card starts open only where the page is for playing or belongs to one person: the lobby,
+   analysis, puzzles, mistakes, messages and your own profile. On every other page it is closed, a game
+   that somebody came to watch included.
 2. Where it is closed, the header has a "Sign in" button that opens it. It is the button a guest already
    had for "Register" (ADR-0179), and it appears only once the saved sign-in has been tried, so a member
    never sees it flash by. "Sign in" links inside a page open the same card.

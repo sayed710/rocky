@@ -236,8 +236,8 @@ export function bootstrap(
   // Pages that come to little without an account, or whose content stands above the sign-in card.
   // Everywhere else the card would push down what the visitor came to read, so it waits behind the
   // header's button.
-  const authStartsOpen = route.name === 'lobby' || route.name === 'game' || route.name === 'analysis' || route.name === 'puzzles'
-    || route.name === 'mistakes' || route.name === 'messages' || route.name === 'conversation'
+  const authStartsOpen = route.name === 'lobby' || route.name === 'analysis' || route.name === 'puzzles' || route.name === 'mistakes'
+    || route.name === 'messages' || route.name === 'conversation'
     || (route.name === 'profile' && route.handle === null);
 
   const config = deps?.config ?? resolveConfig();

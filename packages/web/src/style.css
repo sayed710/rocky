@@ -1800,6 +1800,9 @@ a.game-row:focus-visible {
   gap: 24px;
 }
 .leaderboard-top h3 { margin: 0 0 8px; }
+.leaderboard-top .panel-row > .count { flex: none; }
+.leaderboard-top .row-main { min-width: 0; }
+.leaderboard-top .row-main > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .leaderboard-top h3 a { display: inline-flex; align-items: center; min-height: 44px; }
 .leaderboard-player-unresolved {
   color: var(--muted);
