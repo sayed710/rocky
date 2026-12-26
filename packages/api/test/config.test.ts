@@ -42,13 +42,13 @@ describe('resolveConfig messaging admission', () => {
 
 describe('resolveConfig community admission', () => {
   const USER_AND_IP = ['perUser', 'perIp'] as const;
-  const WRITE_BUDGETS: ReadonlyArray<readonly [keyof typeof DEFAULT_RATE_LIMIT, readonly string[]]> = [
+  const BUDGETS: ReadonlyArray<readonly [keyof typeof DEFAULT_RATE_LIMIT, readonly string[]]> = [
     ['seekCreation', USER_AND_IP], ['conversationCreation', USER_AND_IP], ['messageSend', USER_AND_IP],
     ['socialInitiation', USER_AND_IP], ['teamCreation', USER_AND_IP], ['teamJoin', USER_AND_IP],
     ['forumThreadCreation', USER_AND_IP], ['forumPostCreation', USER_AND_IP], ['friendRequestRepeat', ['perPair']],
     ['playerReport', ['perUser', 'perUserDaily', 'perIp']], ['playerReportRepeat', ['perPair']],
     ['engineGame', USER_AND_IP],
-    ['guest', ['perIp']],
+    ['guest', ['perIp']], ['playerGames', ['perIp']], ['ratingStats', ['perIp']],
   ];
 
   it('defaults every community budget to its account limit with a 10-account address margin', () => {
@@ -75,7 +75,7 @@ describe('resolveConfig community admission', () => {
     assert.deepEqual(rateLimit.playerReportRepeat, rateLimit.friendRequestRepeat);
   });
 
-  it('refuses at startup any write budget that is missing, malformed or out of range', () => {
+  it('refuses at startup any budget that is missing, malformed or out of range', () => {
     const badLimits: unknown[] = [
       undefined, null, 'x', {},
       { maxRequests: 0, windowMs: 60_000 }, { maxRequests: -1, windowMs: 60_000 },
@@ -85,7 +85,7 @@ describe('resolveConfig community admission', () => {
       { maxRequests: 5, windowMs: 0 }, { maxRequests: 5, windowMs: -60_000 }, { maxRequests: 5, windowMs: 0.5 },
       { maxRequests: 5, windowMs: Number.MAX_SAFE_INTEGER + 1 }, { maxRequests: 5, windowMs: '60000' },
     ];
-    for (const [name, dimensions] of WRITE_BUDGETS) {
+    for (const [name, dimensions] of BUDGETS) {
       for (const dimension of dimensions) {
         for (const bad of badLimits) {
           const rateLimit = {

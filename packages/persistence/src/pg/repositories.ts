@@ -816,10 +816,11 @@ export class PgGamesRepository implements GamesRepository {
   }
 
   async latestFinished(speed: Speed | undefined, limit: number): Promise<GameSummaryRow[]> {
-    // A speed that nobody plays must not lead through every game there ever was.
+    // Speed by speed, so that one index answers for each of them and for all together.
     const { rows } = await this.pool.query<GameDbRow>(
-      `SELECT * FROM (SELECT ${GAME_COLS} FROM games WHERE result <> '*' AND ply_count >= 10 ORDER BY ended_at DESC LIMIT 1000) g
-       WHERE $1::text IS NULL OR speed = $1 ORDER BY ended_at DESC, id DESC LIMIT $2`, [speed ?? null, limit]);
+      `SELECT g.* FROM unnest($1::text[]) s(speed) CROSS JOIN LATERAL (
+         SELECT ${GAME_COLS} FROM games WHERE speed = s.speed AND result <> '*' AND ply_count >= 10 ORDER BY ended_at DESC, id DESC LIMIT $2
+       ) g ORDER BY g.ended_at DESC, g.id DESC LIMIT $2`, [speed ? [speed] : SPEEDS, limit]);
     return rows.map(toGame);
   }
 }

@@ -709,6 +709,7 @@ test('games to watch: the strongest running ones, then the latest finished ones'
     await add({ result: '*', endedAgo: 500 });
     await add({ result: '0-1', plies: 3, endedAgo: 500 });
     assert.deepEqual(ids(await games.latestFinished(undefined, 10)), [newer, older]);
+    assert.deepEqual(ids(await games.latestFinished(undefined, 1)), [newer]);
     assert.deepEqual(ids(await games.latestFinished('blitz', 10)), [older]);
   }, isolated);
 });

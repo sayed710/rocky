@@ -8,9 +8,7 @@ import type { Clock } from './ports/clock';
 const MOST_LIVE = 24;
 const MOST_FINISHED = 12;
 /** Every page asks for the same thing every few seconds, so one answer serves them all. */
-const LIVE_MS = 2_000;
-/** Short enough for the page to show how a game ended before it gives its place away. */
-const FINISHED_MS = 5_000;
+const KEPT_MS = 2_000;
 
 export interface WatchedGame {
   readonly game: GameSummaryWithPlayers;
@@ -35,12 +33,12 @@ export class WatchService {
   ) {}
 
   async live(speed?: Speed): Promise<readonly WatchedGame[]> {
-    return this.ticked(await this.once(`live ${speed ?? ''}`, LIVE_MS, async () =>
+    return this.ticked(await this.once(`live ${speed ?? ''}`, async () =>
       this.show(await this.repos.games.live({ ...(speed ? { speed } : {}) }, this.now(), MOST_LIVE), true)));
   }
 
   async finished(speed?: Speed): Promise<readonly WatchedGame[]> {
-    return this.ticked(await this.once(`finished ${speed ?? ''}`, FINISHED_MS, async () =>
+    return this.ticked(await this.once(`finished ${speed ?? ''}`, async () =>
       this.show(await this.repos.games.latestFinished(speed, MOST_FINISHED), false)));
   }
 
@@ -59,12 +57,12 @@ export class WatchService {
     return new Date(this.clock.now());
   }
 
-  private once(key: string, ms: number, load: () => Promise<readonly Kept[]>): Promise<readonly Kept[]> {
+  private once(key: string, load: () => Promise<readonly Kept[]>): Promise<readonly Kept[]> {
     const now = this.clock.now(), kept = this.kept.get(key);
     if (kept && kept.until > now) return kept.games;
     const games = load();
-    this.kept.set(key, { until: now + ms, games });
-    games.catch(() => this.kept.delete(key));
+    this.kept.set(key, { until: now + KEPT_MS, games });
+    games.catch(() => { if (this.kept.get(key)?.games === games) this.kept.delete(key); });
     return games;
   }
 

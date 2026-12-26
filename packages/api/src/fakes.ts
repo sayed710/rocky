@@ -51,7 +51,7 @@ import type { Clock } from './ports/clock';
 import { InMemoryEventStore } from '@chess-platform/persistence';
 import { InMemoryStudyPartnerRepository, InMemoryMistakesRepository, InMemoryPuzzleRatingsRepository, InMemoryNotificationsRepository, InMemoryPlayerReportsRepository, playerReportAuditMeta } from '@chess-platform/persistence';
 import { InMemoryAntiCheatReportRepository, InMemoryBotBehaviorReportRepository } from '@chess-platform/anti-cheat';
-import type { GameEvent } from '@chess-platform/game';
+import { flagDeadline, Game, type GameEvent } from '@chess-platform/game';
 import { systemClock } from './ports/clock';
 import type { Repositories } from './deps';
 
@@ -462,6 +462,9 @@ export class InMemoryRatingsRepository implements RatingsRepository {
 export class InMemoryGamesRepository implements GamesRepository {
   private readonly byId = new Map<string, GameSummaryRow>();
 
+  /** What {@link live} reads its clocks and ratings from. */
+  constructor(private readonly watched?: { readonly events: InMemoryEventStore; readonly ratings: InMemoryRatingsRepository }) {}
+
   async start(game: GameStart): Promise<void> {
     const row: GameSummaryRow = {
       id: game.id,
@@ -515,14 +518,30 @@ export class InMemoryGamesRepository implements GamesRepository {
     return [...table.values()].sort((a,b)=>3*(b.wins-a.wins)+b.draws-a.draws||b.wins-a.wins||a.player.localeCompare(b.player)).slice(0,50);
   }
 
-  async live({ speed, playerId }: { readonly speed?: Speed; readonly playerId?: string }, _now: Date, limit: number): Promise<GameSummaryRow[]> {
-    return [...this.byId.values()].filter((game) => game.result === null && (speed ? game.speed === speed : game.speed !== 'correspondence')
-      && (!playerId || [game.whiteId, game.blackId].includes(playerId))).sort((a, b) => Number(b.rated) - Number(a.rated)).slice(0, limit);
+  async live({ speed, playerId }: { readonly speed?: Speed; readonly playerId?: string }, now: Date, limit: number): Promise<GameSummaryRow[]> {
+    const asked = [...this.byId.values()].filter((game) => game.result === null && (speed ? game.speed === speed : game.speed !== 'correspondence')
+      && (!playerId || [game.whiteId, game.blackId].includes(playerId)));
+    const found = await Promise.all(asked.map(async (game) => {
+      const strength = await Promise.all([game.whiteId, game.blackId].map(async (id) => (id ? (await this.watched?.ratings.get(id, game.variant, game.speed))?.rating : 0) ?? 0));
+      return { game, due: await this.due(game.id), strength: strength[0]! + strength[1]! };
+    }));
+    return found.filter(({ due }) => due !== null && due > now.getTime())
+      .sort((a, b) => Number(b.game.rated) - Number(a.game.rated) || b.strength - a.strength || a.game.id.localeCompare(b.game.id))
+      .slice(0, limit).map(({ game }) => game);
+  }
+
+  /** When the side to move runs out of time. A game that is over but whose row lags behind still counts as running. */
+  private async due(gameId: string): Promise<number | null> {
+    const stored = (await this.watched?.events.load(gameId)) ?? [];
+    if (stored.length === 0) return null;
+    const game = Game.fromEvents(stored.map(({ event }) => event));
+    const { clock, status, timeControl } = game.snapshot();
+    return status.over ? Infinity : flagDeadline(clock, game.turn, timeControl);
   }
 
   async latestFinished(speed: Speed | undefined, limit: number): Promise<GameSummaryRow[]> {
     return [...this.byId.values()].filter((game) => game.endedAt && game.result !== '*' && game.plyCount >= 10 && (!speed || game.speed === speed))
-      .sort((a, b) => b.endedAt!.getTime() - a.endedAt!.getTime()).slice(0, limit);
+      .sort((a, b) => b.endedAt!.getTime() - a.endedAt!.getTime() || b.id.localeCompare(a.id)).slice(0, limit);
   }
 
   async recordForUser(userId: string, opponentId?: string) {
@@ -1210,9 +1229,10 @@ export interface InMemoryRepositories extends Repositories {
 
 /** Construct a fresh set of in-memory repositories sharing a clock. */
 export function createInMemoryRepositories(clock: Clock = systemClock): InMemoryRepositories {
-  const games = new InMemoryGamesRepository();
   const users = new InMemoryUsersRepository(clock);
   const events = new InMemoryEventStore(() => clock.now());
+  const ratings = new InMemoryRatingsRepository(clock);
+  const games = new InMemoryGamesRepository({ events, ratings });
   const seeks = new InMemorySeeksRepository(clock, games, users, events);
   const audit = new InMemoryAuditRepository();
   // A transition and its audit row land together, as they do in one Postgres transaction.
@@ -1227,7 +1247,7 @@ export function createInMemoryRepositories(clock: Clock = systemClock): InMemory
     events,
     users,
     sessions: new InMemorySessionsRepository(clock),
-    ratings: new InMemoryRatingsRepository(clock),
+    ratings,
     games,
     seeks,
     audit,
