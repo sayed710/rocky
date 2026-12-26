@@ -1,4 +1,5 @@
 import { Position, validateFen, type Variant } from '@chess-platform/core';
+import type { AnalysisEvaluation } from '../api/models.js';
 
 /** One position of an analysis. The first child is the main line; the others are variations. */
 export interface MoveNode {
@@ -11,6 +12,10 @@ export interface MoveNode {
   /** Half-moves from the starting position. */
   readonly ply: number;
   comment: string;
+  /** What the player who made this move had left on the clock, in seconds, when the game says so. */
+  clock?: number;
+  /** What an engine made of the position after this move, for the side to move, when the game says so. */
+  told?: AnalysisEvaluation;
   children: readonly MoveNode[];
 }
 
@@ -137,6 +142,13 @@ export function parsePgn(text: string): ParsedGame {
       if (!back) throw new Error('Unopened variation');
       at = back;
     } else if (braced !== undefined || line !== undefined) {
+      const clock = /\[%clk\s+(\d+):(\d+):(\d+)/.exec(braced ?? '');
+      if (clock && at.parent) at.clock = Number(clock[1]) * 3600 + Number(clock[2]) * 60 + Number(clock[3]);
+      const told = /\[%eval\s+(#?)([+-]?\d+(?:\.\d+)?)/.exec(braced ?? '');
+      if (told && at.parent) {
+        const mate = told[1] !== '', white = mate ? Number(told[2]) : Math.round(Number(told[2]) * 100);
+        at.told = { type: mate ? 'mate' : 'cp', value: at.position.turn === 'b' ? -white : white };
+      }
       // Clock and evaluation commands are for programs, not readers.
       const comment = (braced ?? line ?? '').replace(/\[%[^\]]*\]/g, '').replace(/\s+/g, ' ').trim();
       if (comment) at.comment = at.comment ? `${at.comment} ${comment}` : comment;

@@ -2,9 +2,9 @@ import { gradeMark } from '../ui/grade-mark.js';
 import { el } from './dom.js';
 import { moveNumber, type MoveNode } from './move-tree.js';
 
-/** The main line in two columns, with every variation written out under the move it replaces. */
+/** The main line in two columns, with every variation written out under the move it replaces. Nothing after `until` is told. */
 export function moveTable(doc: Document, root: MoveNode, current: MoveNode, gradeOf: (node: MoveNode) => string | undefined,
-  visit: (node: MoveNode) => void): HTMLElement[] {
+  visit: (node: MoveNode) => void, until?: MoveNode): HTMLElement[] {
   const move = (node: MoveNode, number = ''): HTMLButtonElement => {
     const grade = gradeOf(node);
     const button = el(doc, 'button', { type: 'button', class: 'lab-move', dir: 'ltr' },
@@ -31,7 +31,7 @@ export function moveTable(doc: Document, root: MoveNode, current: MoveNode, grad
 
   const rows: HTMLElement[] = note(root).map((text) => el(doc, 'div', { class: 'lab-variation' }, text));
   let row: HTMLElement | null = null;
-  for (let at = root; at.children[0];) {
+  for (let at = root; at.children[0] && at !== until;) {
     const [main, ...others] = at.children as [MoveNode, ...MoveNode[]];
     const white = moveNumber(main) !== '';
     if (white || !row) {

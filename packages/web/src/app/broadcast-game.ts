@@ -1,0 +1,385 @@
+import type { GambitClient } from '../api/client.js';
+import type { Square } from '../core/board.js';
+import type { I18nManager } from '../i18n/manager.js';
+import { evaluationOf } from './analysis-format.js';
+import { moveTable } from './analysis-moves.js';
+import { mountBoard } from './board.js';
+import { broadcastPath, followRound, gamePgn, type BroadcastGame, type RoundPage } from './broadcast-api.js';
+import { castClock, clockNow } from './broadcast-boards.js';
+import { broadcastWords } from './broadcast-words.js';
+import { el } from './dom.js';
+import { mountEvalBar, type Evaluation } from './eval-bar.js';
+import { GUESS_LINES, GUESS_POINTS, judgeGuess } from './guess-moves.js';
+import { moveAudio } from './move-sounds.js';
+import { lineEnd, moveNumber, parsePgn, pathTo, type MoveNode, type ParsedGame } from './move-tree.js';
+import { positionEngine } from './position-engine.js';
+import { onReviewPreferences, reviewPreferences } from './review-preferences.js';
+import { goTo } from './router.js';
+import { onStepKeys } from './step-keys.js';
+
+export interface BroadcastGameOptions {
+  readonly doc: Document;
+  readonly root: HTMLElement;
+  readonly client: GambitClient;
+  readonly i18n: I18nManager;
+  readonly roundId: string;
+  readonly gameId: string;
+  readonly restored: Promise<unknown>;
+  readonly session: () => unknown;
+}
+
+type GuessSide = 'both' | 'w' | 'b';
+interface Guessing {
+  side: GuessSide;
+  /** A move foretold before it was played. */
+  foretold: string | null;
+  asked: number;
+  points: number;
+  exact: number;
+  /** What was said about the last guess, in the language of the page. */
+  said: () => string;
+}
+
+/** The moves of the side that is not guessed play themselves after this long. */
+const REPLY_MS = 600;
+const ltr = (text: string): string => `\u2066${text}\u2069`;
+
+/** One broadcast game: followed live, stepped through, or guessed move by move. */
+export function mountBroadcastGame({ doc, root: page, client, i18n, roundId, gameId, restored, session }: BroadcastGameOptions) {
+  const win = doc.defaultView!;
+  const sounds = moveAudio(win);
+  const words = broadcastWords(doc, i18n), { t } = words;
+  let round: RoundPage | null = null;
+  let game: BroadcastGame | null = null;
+  let heardAt = 0;
+  let parsed: ParsedGame = parsePgn('');
+  let node: MoveNode = parsed.root;
+  let trouble: unknown = null;
+  /** The position and result the moves on the page were read for. */
+  let readFor = '';
+  let reading = false;
+  let guessing: Guessing | null = null;
+  let timer = 0;
+  let disposed = false;
+  let draw = (): void => {};
+  let tearDown = (): void => {};
+
+  const engine = positionEngine((body) => client.analysis.analyse(body), () => draw());
+  const question = (at: MoveNode) => ({ fen: at.fen, variant: at.position.variant });
+  const tip = (): MoveNode => lineEnd(parsed.root);
+  const live = (): boolean => game !== null && game.result === null;
+  const isOver = (at: MoveNode): boolean => at.position.status().over;
+
+  function look(): void {
+    const wanted = reviewPreferences(doc).engine && session() && !isOver(node);
+    engine.want(wanted ? [question(node)] : [], guessing ? GUESS_LINES : 1);
+  }
+  function go(to: MoveNode, sound = true): void {
+    if (to !== node && sound && to.san) void sounds.play(to.san);
+    node = to;
+    draw();
+    look();
+  }
+
+  // --- What was played ---
+
+  async function readMoves(): Promise<void> {
+    if (!game || reading) return;
+    const wanted = `${game.fen} ${game.result}`;
+    if (wanted === readFor) return;
+    reading = true;
+    try {
+      const next = parsePgn(await gamePgn(roundId, gameId));
+      if (disposed) return;
+      readFor = wanted;
+      take(next);
+    } catch (error) {
+      if (!disposed) { trouble = error; draw(); }
+    } finally { reading = false; }
+  }
+  /** The game as it stands now. Whoever stood on the last move stays on the last move; others stay where they are. */
+  function take(next: ParsedGame): void {
+    const first = !parsed.root.children.length, following = node === tip() && !guessing;
+    const before = node.ply, path = pathTo(node).map(({ uci }) => uci);
+    parsed = next;
+    // Side lines in a broadcast are moves the board's sensors misread, and "Mistake. Nf3 was best." is said by a program.
+    for (let main: MoveNode | undefined = next.root; main; main = main.children[0]) {
+      main.children = main.children.slice(0, 1);
+      main.comment = main.comment.replace(/(?:^|(?<=[.!?] ))[^.]+\. \S+ was best\./, '').trim();
+    }
+    let at = next.root;
+    for (const uci of path) {
+      const same = at.children[0];
+      // The arbiter may take a move back.
+      if (same?.uci !== uci) break;
+      at = same;
+    }
+    if (guessing) {
+      node = at;
+      const { foretold } = guessing;
+      if (foretold && node.children[0]) settle(foretold);
+      else ask();
+    } else {
+      node = following ? tip() : at;
+      if (following && !first && node.ply > before) void sounds.play(node.san);
+      draw();
+      look();
+    }
+  }
+
+  // --- Guess the moves ---
+
+  function startGuessing(): void {
+    const { result } = game ?? {};
+    // The winner's moves teach most. A game still played, or a draw, asks for both sides.
+    guessing = { side: result === '1-0' ? 'w' : result === '0-1' ? 'b' : 'both', foretold: null, asked: 0, points: 0, exact: 0, said: () => '' };
+    // At the end of a finished game there is nothing left to guess.
+    if (!live() && !node.children.length) node = parsed.root;
+    ask();
+  }
+  function stopGuessing(): void {
+    win.clearTimeout(timer);
+    guessing = null;
+    draw();
+    look();
+  }
+  const mine = (): boolean => !!guessing && !isOver(node) && (guessing.side === 'both' || guessing.side === node.position.turn) && (node.children.length > 0 || live());
+  /** The other side's moves play by themselves; the guesser is asked for the rest. */
+  function ask(): void {
+    win.clearTimeout(timer);
+    draw();
+    look();
+    const next = node.children[0];
+    if (!mine() && next) timer = win.setTimeout(() => { void sounds.play(next.san); node = next; ask(); }, REPLY_MS);
+  }
+  function guess(uci: string): void {
+    if (!guessing || !mine()) return;
+    if (node.children[0]) { settle(uci); return; }
+    guessing.foretold = uci;
+    draw();
+  }
+  function sanOf(at: MoveNode, uci: string): string {
+    const move = at.position.legalMoves().find((one) => at.position.toUci(one) === uci);
+    return move ? at.position.toSan(move) : uci;
+  }
+  /** `uci` empty: the guesser asked to see the move. */
+  function settle(uci: string): void {
+    const played = node.children[0]!, tried = uci && ltr(sanOf(node, uci)), real = ltr(played.san);
+    const verdict = judgeGuess(uci, played.uci, engine.answer(question(node)));
+    const { white, black } = game!, who = (node.position.turn === 'w' ? white : black).name.split(',')[0]!;
+    guessing!.asked++;
+    guessing!.foretold = null;
+    guessing!.points += GUESS_POINTS[verdict];
+    if (verdict === 'same') guessing!.exact++;
+    guessing!.said = () => (!uci ? t(`${who} played ${real}.`, `لعب ${who} ${real}.`)
+      : verdict === 'same' ? t(`${real}: exactly what ${who} played.`, `${real}: هذه نقلة ${who} بالضبط.`)
+      : verdict === 'as-good' ? t(`${tried} is as strong as the move ${who} played, ${real}.`, `${tried} لا تقل قوة عن نقلة ${who}، وهي ${real}.`)
+      : t(`You guessed ${tried}. ${who} played ${real}.`, `توقّعت ${tried}، ولعب ${who} ${real}.`));
+    void sounds.play(played.san);
+    node = played;
+    ask();
+  }
+
+  function build(): void {
+    const button = (text: string, name: string, run: () => void, cls = 'button'): HTMLButtonElement => {
+      const made = el(doc, 'button', { type: 'button', class: cls, title: name, 'aria-label': name }, text);
+      made.addEventListener('click', run);
+      return made;
+    };
+    const boardEl = el(doc, 'section', { id: 'cast-board', 'aria-label': t('Chess board', 'رقعة الشطرنج') });
+    const feedback = el(doc, 'p', { class: 'error lab-illegal', role: 'status' });
+    const back = el(doc, 'a', { href: broadcastPath(roundId), 'data-route': 'broadcast' }, t('All boards', 'كل الرقع'));
+    const heading = el(doc, 'h1', { id: 'broadcast-game-title', class: 'sr-only' }, t('Broadcast game', 'مباراة منقولة'));
+    const seats = el(doc, 'div', { class: 'cast-seats' });
+    const title = el(doc, 'strong');
+    const said = el(doc, 'p', { role: 'status' });
+    const bubble = el(doc, 'div', { class: 'rg-coach learn-said' }, el(doc, 'div', { class: 'rg-head' }, title), said);
+    const score = el(doc, 'p', { class: 'cast-score' });
+    const side = el(doc, 'select', { 'aria-label': t('Whose moves to guess', 'نقلات من تتوقّع') },
+      ...([['both', t('Both sides', 'اللاعبَين')], ['w', t('White’s moves', 'نقلات الأبيض')], ['b', t('Black’s moves', 'نقلات الأسود')]] as const).map(([value, name]) => el(doc, 'option', { value }, name)));
+    side.addEventListener('change', () => { if (guessing) { guessing.side = side.value as GuessSide; guessing.foretold = null; ask(); } });
+    const play = button(t('Guess the moves', 'توقّع النقلات'), t('Guess the moves before you see them', 'توقّع النقلات قبل أن تراها'), startGuessing, 'button primary');
+    const show = button(t('Show the move', 'اعرض النقلة'), t('Show the move', 'اعرض النقلة'), () => { if (mine() && node.children[0]) settle(''); });
+    const stop = button(t('Stop guessing', 'أوقف التوقّع'), t('Stop guessing', 'أوقف التوقّع'), stopGuessing);
+    const analyse = button(t('Analyse', 'حلّلها'), t('Open on the analysis board', 'افتحها على رقعة التحليل'), () =>
+      void gamePgn(roundId, gameId).then((pgn) => { if (!disposed) goTo(win, '/analysis', { analysis: { pgn, at: pathTo(node).map(({ uci }) => uci) } }); }, (error) => { trouble = error; draw(); }));
+    const actions = el(doc, 'div', { class: 'rg-actions' }, play, show, stop, side, analyse);
+    const moves = el(doc, 'div', { class: 'lab-moves', role: 'group', 'aria-label': t('Moves', 'النقلات') });
+    const first = button('⇤', t('Start', 'البداية'), () => go(parsed.root, false));
+    const previous = button('‹', t('Previous move', 'النقلة السابقة'), () => { if (node.parent) go(node.parent, false); });
+    const next = button('›', t('Next move', 'النقلة التالية'), () => { if (node.children[0]) go(node.children[0]); });
+    const last = button('⇥', t('Last move', 'آخر نقلة'), () => go(tip()));
+    let flipped = false;
+    const flip = button('⇅', t('Flip board', 'اقلب الرقعة'), () => { flipped = !flipped; draw(); });
+    const nav = el(doc, 'div', { class: 'rg-nav', dir: 'ltr', role: 'group', 'aria-label': t('Step through the moves', 'التنقل بين النقلات') }, first, previous, next, last, flip);
+    const others = el(doc, 'select', { class: 'cast-others', 'aria-label': t('Other boards', 'الرقع الأخرى'), dir: 'auto' });
+    others.addEventListener('change', () => goTo(win, broadcastPath(roundId, others.value)));
+    const aside = el(doc, 'aside', { class: 'lab-side', 'aria-label': t('Game', 'المباراة') },
+      el(doc, 'p', { class: 'endgame-place' }, back), others, seats, bubble, score, actions, moves, nav, words.credit());
+    page.replaceChildren(heading, boardEl, feedback, aside);
+
+    const board = mountBoard({ boardEl, feedbackEl: feedback }, {
+      i18n, onMove: guess,
+      oracle: { setPosition: () => {}, destinations: (from) => node.position.legalMoves().map((move) => node.position.toUci(move))
+        .filter((uci) => uci.startsWith(from)).map((uci) => uci.slice(2, 4) as Square) },
+    });
+    const bar = mountEvalBar(doc, boardEl, t('Evaluation', 'التقييم'));
+
+    /** Clocks: running at the last move, and as they stood at an earlier one. */
+    const clocks = { w: el(doc, 'span', { class: 'watch-clock', dir: 'ltr' }), b: el(doc, 'span', { class: 'watch-clock', dir: 'ltr' }) };
+    function drawClocks(): void {
+      const atTip = !node.children.length, turn = node.position.turn;
+      for (const each of ['w', 'b'] as const) {
+        const moved = turn === each ? node.parent : node;
+        const left = !game ? null : atTip && live() ? clockNow(game, each, win.performance.now() - heardAt) : moved?.clock === undefined ? null : moved.clock * 1000;
+        const say = left === null ? '' : castClock(left);
+        if (clocks[each].textContent !== say) clocks[each].textContent = say;
+        clocks[each].classList.toggle('is-running', atTip && live() && turn === each && node.ply > 0);
+      }
+    }
+    const ticking = win.setInterval(drawClocks, 1000);
+
+    /** How long the move on the board took, from the clocks around it and the seconds added for every move. */
+    function thought(): string {
+      const before = node.parent?.parent?.clock, { clock } = node;
+      if (before === undefined || clock === undefined) return '';
+      const spent = before + Number(/\+(\d+)/.exec(parsed.tags['TimeControl'] ?? '')?.[1] ?? 0) - clock;
+      return spent > 0 ? t(`Took ${ltr(castClock(spent * 1000))}.`, `استغرقت ${ltr(castClock(spent * 1000))}.`) : '';
+    }
+    const resultText = (): string => {
+      const { result } = game!;
+      if (result === '1/2-1/2') return t('The game was drawn.', 'انتهت المباراة بالتعادل.');
+      const { name } = result === '1-0' ? game!.white : game!.black;
+      return t(`${name} won.`, `فاز ${name}.`);
+    };
+    function sentence(): string {
+      if (!game) return trouble ? words.trouble(trouble) : round ? t('This game is not in this round.', 'هذه المباراة ليست في هذه الجولة.') : t('Loading…', 'جارٍ التحميل…');
+      if (guessing) {
+        if (!node.children.length && !live()) {
+          const { asked, points, exact } = guessing;
+          return `${guessing.said()} ${asked ? t(`Finished: ${points} of ${asked * GUESS_POINTS.same} points, ${exact} moves exactly right.`, `انتهت: ${points} من ${asked * GUESS_POINTS.same} نقطة، و${exact} نقلة مطابقة تمامًا.`) : ''} ${resultText()}`.trim();
+        }
+        if (guessing.foretold) return t(`You foretell ${ltr(sanOf(node, guessing.foretold))}. Waiting for the move; you may still change your mind.`, `توقّعك ${ltr(sanOf(node, guessing.foretold))}. ننتظر النقلة، ويمكنك تغيير رأيك.`);
+        if (!mine()) return `${guessing.said()} ${node.children.length ? '' : t('Waiting for the other side.', 'ننتظر الطرف الآخر.')}`.trim();
+        const turn = node.position.turn === 'w' ? t('What does White play?', 'ماذا يلعب الأبيض؟') : t('What does Black play?', 'ماذا يلعب الأسود؟');
+        return `${guessing.said()} ${turn}`.trim();
+      }
+      const behind = tip().ply - node.ply;
+      const state = !live() ? (behind ? '' : resultText()) : !tip().ply ? t('The game has not started yet.', 'لم تبدأ المباراة بعد.')
+        : behind ? t('The game has gone on. Press ⇥ for the last move.', 'المباراة تقدّمت. اضغط ⇥ لآخر نقلة.') : t('This is the last move. The next one appears by itself.', 'هذه آخر نقلة. ستظهر التالية وحدها.');
+      return [thought(), state].filter(Boolean).join(' ');
+    }
+
+    let painted: MoveNode | null = null;
+    function paint(): void {
+      if (painted !== node) {
+        board.setPosition(node.fen);
+        board.setLastMove(null, null);
+        if (node.uci) board.view.showVerdict(node.uci, '', 'var(--last)', node.san.startsWith('O-O'), painted !== null);
+        painted = node;
+      }
+      const { engine: on, arrows } = reviewPreferences(doc);
+      board.view.setReviewSuggestion(guessing ? guessing.foretold : on && arrows ? engine.answer(question(node))?.lines[0]?.moves[0] ?? null : null);
+    }
+    function evaluation(): Evaluation | null {
+      const { bar: shown, engine: on } = reviewPreferences(doc);
+      const line = engine.answer(question(node))?.lines[0];
+      const told = line?.evaluation ?? node.told;
+      if (guessing || !shown || !on || (!session() && !told)) return null;
+      const status = node.position.status();
+      if (status.over) {
+        const winner = 'winner' in status ? status.winner : null;
+        return winner ? { score: winner === 'w' ? 1 : -1, text: winner === 'w' ? '1-0' : '0-1' } : { score: 0, text: '½-½' };
+      }
+      return told ? evaluationOf(told, node.fen) : { score: 0, text: '…' };
+    }
+
+    let listed = '', seated = '', written: unknown[] = [];
+    draw = () => {
+      board.setOrientation(flipped ? 'black' : 'white');
+      board.setInputEnabled(mine());
+      if (round) {
+        const place = [round.event.name, words.round(round.round.name)];
+        if (back.childElementCount !== 2 || back.textContent !== place.join(' · ')) back.replaceChildren(el(doc, 'bdi', {}, place[0]!), ' · ', el(doc, 'bdi', {}, place[1]!));
+        const names = round.games.map(({ id, white, black, result }) => ({ id, text: `${white.name} – ${black.name}${result ? ` · ${result.replaceAll('1/2', '½')}` : ''}` }));
+        const key = JSON.stringify(names);
+        if (key !== listed) {
+          listed = key;
+          others.replaceChildren(...names.map(({ id, text }) => el(doc, 'option', { value: id }, text)));
+          others.value = gameId;
+        }
+      }
+      others.hidden = !round || round.games.length < 2;
+      if (game) {
+        heading.textContent = `${game.white.name} – ${game.black.name}`;
+        const key = JSON.stringify([game.white.name, game.black.name, game.result, flipped, !!guessing]);
+        if (key !== seated) {
+          seated = key;
+          const row = (each: 'w' | 'b'): HTMLElement => el(doc, 'div', { class: `watch-seat${game!.result === (each === 'w' ? '1-0' : '0-1') && !guessing ? ' is-winner' : ''}` },
+            el(doc, 'i', { class: `watch-side is-${each}`, 'aria-hidden': 'true' }), ...words.player(each === 'w' ? game!.white : game!.black), clocks[each]);
+          seats.replaceChildren(...(flipped ? [row('w'), row('b')] : [row('b'), row('w')]));
+        }
+      }
+      drawClocks();
+      title.textContent = guessing ? t('Guess the move', 'توقّع النقلة') : node.parent ? ltr(moveNumber(node, true) + node.san) : parsed.tags['Opening'] ?? t('Start of the game', 'بداية المباراة');
+      const say = sentence();
+      if (said.textContent !== say) said.textContent = say;
+      score.hidden = !guessing?.asked;
+      if (guessing) score.textContent = t(`${guessing.points} of ${guessing.asked * GUESS_POINTS.same} points`, `${guessing.points} من ${guessing.asked * GUESS_POINTS.same} نقطة`);
+      play.hidden = guessing !== null || !game || (!tip().ply && !live());
+      stop.hidden = side.hidden = show.hidden = !guessing;
+      side.value = guessing?.side ?? 'both';
+      show.disabled = !mine() || !node.children.length;
+      analyse.hidden = guessing !== null || !tip().ply;
+      nav.hidden = guessing !== null;
+      first.disabled = previous.disabled = !node.parent;
+      next.disabled = last.disabled = !node.children.length;
+      last.classList.toggle('primary', live() && node.children.length > 0);
+      const now = [parsed, node, guessing !== null];
+      if (now.some((value, i) => value !== written[i])) {
+        written = now;
+        moves.replaceChildren(...moveTable(doc, parsed.root, node, () => undefined, (at) => { if (!guessing) go(at); }, guessing ? node : undefined));
+        const current = moves.querySelector<HTMLElement>('[aria-current]');
+        if (current) moves.scrollTop += current.getBoundingClientRect().top - moves.getBoundingClientRect().top - moves.clientHeight / 2;
+      }
+      paint();
+      bar.set(evaluation());
+    };
+    tearDown = () => { win.clearInterval(ticking); bar.dispose(); board.dispose(); };
+    draw();
+  }
+
+  build();
+  const stopRound = followRound(win, roundId, (heard) => {
+    round = heard;
+    game = heard.games.find(({ id }) => id === gameId) ?? null;
+    heardAt = win.performance.now();
+    trouble = null;
+    draw();
+    void readMoves();
+  }, (error) => { trouble = error; draw(); });
+  const offKeys = onStepKeys(doc, (key) => {
+    const to = guessing ? undefined : { ArrowRight: node.children[0], ArrowLeft: node.parent, Home: parsed.root, End: tip() }[key];
+    if (to) go(to, key === 'ArrowRight' || key === 'End');
+    return to !== undefined;
+  });
+  const offLocale = i18n.onLocaleChange(() => { tearDown(); build(); });
+  const offPreferences = onReviewPreferences(doc, () => { draw(); look(); });
+  const signedIn = (): void => { if (!disposed) { draw(); look(); } };
+  void restored.then(signedIn, signedIn);
+  return {
+    onSessionChange: signedIn,
+    dispose(): void {
+      disposed = true;
+      win.clearTimeout(timer);
+      stopRound();
+      sounds.close();
+      engine.dispose();
+      offKeys();
+      offLocale();
+      offPreferences();
+      tearDown();
+      page.replaceChildren();
+    },
+  };
+}

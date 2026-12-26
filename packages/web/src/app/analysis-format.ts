@@ -14,6 +14,7 @@
  * move delivers mate, so for Black to move it becomes White getting mated.
  */
 import type { AnalysisEvaluation } from '../api/models.js';
+import type { Evaluation } from './eval-bar.js';
 
 /**
  * The side to move, from a FEN's second field.
@@ -67,4 +68,10 @@ export function formatPrincipalVariation(moves: readonly string[], limit = 8): s
 export function formatSeconds(ms: number): string {
   if (!Number.isFinite(ms) || ms < 0) return '0.0 s';
   return `${(ms / 1000).toFixed(1)} s`;
+}
+
+/** The same evaluation for the bar beside the board. */
+export function evaluationOf(value: AnalysisEvaluation, fen: string): Evaluation {
+  const mine = sideToMove(fen) === 'b' ? -value.value : value.value;
+  return { score: value.type === 'mate' ? Math.sign(mine) : Math.tanh(mine / 400), text: formatEvaluation(value, fen) };
 }

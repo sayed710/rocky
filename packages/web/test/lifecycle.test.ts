@@ -40,6 +40,7 @@ function createMockBootstrapped(
     endgames: disposables.endgames as Bootstrapped['endgames'],
     openings: disposables.openings as Bootstrapped['openings'],
     watch: disposables.watch as Bootstrapped['watch'],
+    broadcasts: disposables.broadcasts as Bootstrapped['broadcasts'],
     studies: disposables.studies as Bootstrapped['studies'],
     passkeys: disposables.passkeys as Bootstrapped['passkeys'],
     passwordReset: disposables.passwordReset as Bootstrapped['passwordReset'],

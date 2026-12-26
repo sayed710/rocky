@@ -24,6 +24,7 @@
     <link rel="stylesheet" href="/src/review-summary.css" />
     <link rel="stylesheet" href="/src/rating-stats.css" />
     <link rel="stylesheet" href="/src/watch.css" />
+    <link rel="stylesheet" href="/src/broadcasts.css" />
     <link rel="stylesheet" href="/src/game-screen.css" />
     <link rel="stylesheet" href="/src/review.css" />
   </head>
@@ -406,6 +407,7 @@
       <section class="home-seeks">
       <h2 data-i18n="lobby.openSeeks">Open seeks</h2>
       <a class="watch-link" href="/watch" data-route="watch"><i class="watch-dot" aria-hidden="true"></i><span data-i18n="watch.title">Watch live games</span></a>
+      <a class="watch-link" href="/broadcasts" data-route="broadcasts"><i class="watch-dot" aria-hidden="true"></i><span data-i18n="broadcasts.title">Live world events</span></a>
       <div id="seek-filter" class="seek-filter"></div>
       <div id="seek-list" class="seek-list" role="list"></div>
       <p id="lobby-error" class="error" role="alert"></p>
@@ -413,6 +415,7 @@
       <div id="training-hub"></div>
     </section>
     <section id="puzzle-trainer" class="lab-main learn-main" hidden aria-labelledby="puzzle-trainer-title"></section>
+    <section id="broadcast-game" class="lab-main learn-main" hidden aria-labelledby="broadcast-game-title"></section>
     <section id="opening-page" class="lab-main learn-main" hidden aria-labelledby="opening-title"></section>
     <section id="endgame-page" class="lab-main learn-main" hidden aria-labelledby="endgame-title"></section>
     <section id="puzzle-page" hidden aria-labelledby="puzzle-title"></section>
@@ -708,6 +711,11 @@
       </form>
       <p id="conversation-error" class="error" role="alert"></p>
     </section>
+    <section id="broadcasts" class="watch cast" aria-labelledby="broadcasts-title" hidden>
+      <h2 id="broadcasts-title" data-i18n="broadcasts.title">Live world events</h2>
+      <div id="broadcast-list"></div>
+    </section>
+    <section id="broadcast" class="watch cast" aria-labelledby="broadcast-title" hidden></section>
     <section id="watch" class="watch" aria-labelledby="watch-title" hidden>
       <h2 id="watch-title" data-i18n="watch.title">Watch live games</h2>
       <div id="watched-games"></div>

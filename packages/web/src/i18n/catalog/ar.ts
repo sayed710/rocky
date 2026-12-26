@@ -506,6 +506,7 @@ export const arMessages = {
   "learning.navCourses": "الدورات",
   "learning.navOpenings": "تدريب الافتتاحيات",
   "learning.navEndgames": "تدريب النهايات",
+  'broadcasts.title': 'بطولات العالم مباشرة',
   "watch.title": "شاهد المباريات",
   "learning.navStudies": "الدراسات",
   "learning.openings.title": "تدريب الافتتاحيات",

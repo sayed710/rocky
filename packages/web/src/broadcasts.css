@@ -1,0 +1,60 @@
+/* Real tournaments. The boards share the cards of the live games. */
+.cast h1{margin:4px 0 8px;font-size:1.5rem;line-height:1.3}
+.cast h4{margin:18px 0 8px;color:var(--muted);font-size:.95rem;font-weight:600}
+.cast-find{display:flex;gap:8px;max-width:520px;margin-block-end:18px}
+.cast-find input{flex:1;min-width:0}
+.cast input{padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--fg);font:inherit}
+.cast input::placeholder{color:var(--muted);opacity:1}
+.cast-live{display:inline-flex;align-items:center;gap:6px;padding:2px 9px;border-radius:999px;color:#fff;background:#b3382d;font-size:.8rem;font-weight:700}
+.cast-live::before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor}
+@media(prefers-reduced-motion:no-preference){.cast-live::before{animation:cast-live 1.8s ease-in-out infinite}}
+@keyframes cast-live{50%{opacity:.25}}
+.cast-stage{padding:16px;border:1px solid var(--line);border-radius:16px;background:var(--panel)}
+.cast-stage-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-block-end:14px}
+.cast-stage-head h3{flex:1 1 14rem;margin:0;font-size:1.25rem;line-height:1.35}
+.cast-stage .watch-card{background:var(--bg)}
+.cast-stage .cast-boards{grid-template-columns:repeat(4,minmax(0,1fr))}
+.cast a.button{display:inline-flex;align-items:center;min-height:44px;text-decoration:none}
+.cast-events{display:grid;gap:0;margin:0 0 12px;padding:0;list-style:none;border-block-start:1px solid var(--line)}
+.cast-events li{border-block-end:1px solid var(--line)}
+.cast-event{display:grid;grid-template-columns:7.5rem minmax(0,1fr);align-items:center;gap:14px;min-height:60px;padding:8px 10px;color:inherit;text-decoration:none}
+.cast-event:hover{background:var(--panel)}
+.cast-event:focus-visible{outline:3px solid var(--sel);outline-offset:-3px}
+.cast-when{color:var(--muted);font-size:.9rem;font-variant-numeric:tabular-nums}
+.cast-what{display:grid;gap:3px;min-width:0}
+.cast-what strong{overflow-wrap:anywhere;font-weight:600}
+.cast-event.is-great strong{font-size:1.12rem;font-weight:750}
+.cast-what small,.cast-about{display:flex;flex-wrap:wrap;align-items:center;gap:2px 14px;color:var(--muted);font-size:.85rem}
+.cast-about{margin:0 0 16px;font-size:.92rem}
+.cast-about a,.cast-credit a{color:inherit}
+.cast-hint,.cast-credit{color:var(--muted);font-size:.85rem}
+.cast-credit{margin-block:20px 0}
+.cast-tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-block-end:16px}
+.cast-tools .watch-tabs{margin:0}
+.cast-tools :is(select,input){min-height:42px;min-width:0;max-width:100%}
+.cast-tools input{flex:0 1 16rem}
+.cast [hidden],.cast-boards li[hidden]{display:none}
+.cast-boards+.cast-table:not([hidden]){margin:0}
+.cast .watch-note:not(:empty){margin-block-end:16px}
+.cast-title{color:var(--muted);font-weight:700;font-size:.82em}
+.cast-country{color:var(--muted);font-size:.72rem;letter-spacing:.02em}
+.cast-table{overflow-x:auto}
+.cast-table table{width:100%;max-width:760px;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.cast-table th{color:var(--muted);font-size:.85rem;font-weight:600}
+.cast-table :is(th,td){padding:9px 10px;border-block-end:1px solid var(--line);text-align:start}
+.cast-table tr>:is(:first-child,:nth-child(n+3)){width:1%;white-space:nowrap;text-align:center}
+#broadcast-game .cast-seats{display:grid;gap:4px}
+#broadcast-game .cast-seats .watch-seat{min-height:38px;font-size:1rem}
+#broadcast-game .cast-seats .watch-clock{font-size:1.1rem}
+#broadcast-game .cast-others{width:100%;min-height:42px}
+#broadcast-game .cast-credit{margin:0}
+#broadcast-game .cast-score{font-weight:700}
+#broadcast-game .learn-said{min-height:6rem}
+#broadcast-game:not([hidden]){--bar:26px}
+@media(max-width:720px){
+  .cast-event{grid-template-columns:5.2rem minmax(0,1fr);gap:10px;padding-inline:4px}
+  .cast-stage{padding:10px}
+  .cast-stage .cast-boards{grid-template-columns:1fr 1fr}
+  .cast-tools :is(select,input){flex:1 1 100%}
+}
+@media(max-width:719px){#broadcast-game .cast-seats{order:-4}#broadcast-game .cast-score{order:-2}}

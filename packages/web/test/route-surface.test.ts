@@ -11,6 +11,9 @@ const SURFACE_IDS = [
   'mistakes-page',
   'game-main',
   'watch',
+  'broadcasts',
+  'broadcast',
+  'broadcast-game',
   'endgames',
   'endgame-page',
   'openings',
@@ -66,6 +69,9 @@ const ROUTE_CASES: Readonly<Record<Route['name'], RouteCase>> = {
   },
   courses: { route: { name: 'courses' }, activeSurfaceId: 'courses' },
   watch: { route: { name: 'watch' }, activeSurfaceId: 'watch' },
+  broadcasts: { route: { name: 'broadcasts' }, activeSurfaceId: 'broadcasts' },
+  broadcast: { route: { name: 'broadcast', roundId: 'round001' }, activeSurfaceId: 'broadcast' },
+  'broadcast-game': { route: { name: 'broadcast-game', roundId: 'round001', gameId: 'game0001' }, activeSurfaceId: 'broadcast-game' },
   endgames: { route: { name: 'endgames' }, activeSurfaceId: 'endgames' },
   endgame: { route: { name: 'endgame', id: 'lucena' }, activeSurfaceId: 'endgame-page' },
   openings: { route: { name: 'openings' }, activeSurfaceId: 'openings' },
@@ -128,7 +134,7 @@ test('every route shows only its top-level surface and exposes game controls onl
     }
 
     const isGameRoute = routeName === 'game';
-    assert.equal(surfaceDocument.bodyClasses.has('route-game'), isGameRoute || ['analysis', 'mistakes', 'puzzles', 'endgame', 'opening'].includes(routeName), 'these boards fill the window');
+    assert.equal(surfaceDocument.bodyClasses.has('route-game'), isGameRoute || ['analysis', 'mistakes', 'puzzles', 'endgame', 'opening', 'broadcast-game'].includes(routeName), 'these boards fill the window');
     assert.equal(surfaceDocument.elements.get('flip')?.hidden, !isGameRoute);
     assert.equal(surfaceDocument.elements.get('skip-board')?.hidden, !isGameRoute);
   }
