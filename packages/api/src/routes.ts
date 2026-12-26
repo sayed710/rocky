@@ -1345,12 +1345,13 @@ export function buildRouter(deps: RouteDeps): Router {
       summary: 'What is behind one rating of a player: its history, records, streaks and results',
       tags: ['users', 'ratings'],
       params: [pathParam('handle', 'User handle'), pathParam('variant', 'Variant code'), pathParam('speed', 'Speed class')],
-      responses: { 200: ['RatingStats', 'Statistics of the pool'], 404: ['Error', 'No such user, or no rated game in this pool'], 422: ['Error', 'Bad variant or speed'] },
+      responses: { 200: ['RatingStats', 'Statistics of the pool'], 404: ['Error', 'No such user, or no rated game in this pool'], 422: ['Error', 'Bad variant or speed'], 429: ['Error', 'Too many requests'] },
     }),
     PUBLIC,
     async (ctx) => {
       const variant = parseVariant(ctx.params['variant']!);
       const speed = parseSpeed(ctx.params['speed']!);
+      await admit([{ key: `rating-stats:ip:${ctx.ip ?? 'unknown'}`, limit: config.rateLimit.ratingStats.perIp }]);
       const user = await findUserByHandle(repos, ctx.params['handle']!);
       const games = await repos.ratings.ratedGames(user.id, variant, speed, MAX_RATED_GAMES);
       if (games.length === 0) throw HttpError.notFound('no rated games in this pool');

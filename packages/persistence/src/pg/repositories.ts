@@ -688,17 +688,17 @@ export class PgRatingsRepository implements RatingsRepository {
 
   async ratedGames(userId: string, variant: Variant, speed: Speed, limit: number): Promise<RatedGameRow[]> {
     const side = (own: 'white' | 'black', other: 'white' | 'black', score: string): string =>
-      `SELECT game_id, ${own === 'white'} AS white, ${score} AS score, ${own}_rating_after AS rating,
+      `(SELECT game_id, position, ${own === 'white'} AS white, ${score} AS score, ${own}_rating_after AS rating,
               ${other}_id AS opponent_id, ${other}_rating_before AS opponent_rating
-       FROM rating_applications WHERE ${own}_id = $1 AND variant = $2 AND speed = $3`;
-    // Ratings are applied in the order games end, and several can share one `applied_at`.
+       FROM rating_applications WHERE ${own}_id = $1 AND variant = $2 AND speed = $3
+       ORDER BY position DESC LIMIT $4)`;
     const { rows } = await this.pool.query<RatedGameRow>(
       `SELECT a.game_id AS "gameId", g.ended_at AS at, a.white, a.score, a.rating,
               a.opponent_id AS "opponentId", a.opponent_rating AS "opponentRating", g.termination
        FROM (${side('white', 'black', 'white_score')} UNION ALL ${side('black', 'white', '1 - white_score')}) a
        JOIN games g ON g.id = a.game_id
        WHERE g.ended_at IS NOT NULL
-       ORDER BY g.ended_at DESC, a.game_id DESC LIMIT $4`,
+       ORDER BY a.position DESC LIMIT $4`,
       [userId, variant, speed, limit],
     );
     return rows.reverse();

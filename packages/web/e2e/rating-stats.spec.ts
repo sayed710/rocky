@@ -87,3 +87,29 @@ test('it reads in Arabic and fits a phone', async ({ page }) => {
   const plot = (await stats.locator('.rt-plot svg').boundingBox())!;
   expect(plot.y + plot.height).toBeLessThan(facts.y);
 });
+
+test('an answer that comes late does not land on the next profile', async ({ page }) => {
+  await profile(page);
+  let answer = (): void => {};
+  await page.route('**/v1/users/rana/ratings/standard/rapid', async (route) => {
+    await new Promise<void>((resolve) => { answer = resolve; });
+    await route.fulfill({ json: RAPID });
+  });
+  await page.route('**/v1/users/sara', (route) => route.fulfill({ json: { user: { id: 'u2', handle: 'sara', country: null, createdAt: ago(5) }, ratings: [] } }));
+  const late = page.waitForRequest('**/ratings/standard/rapid');
+  await page.getByRole('button', { name: /Rapid/ }).click();
+  await late;
+  await page.evaluate(() => {
+    const link = Object.assign(document.createElement('a'), { href: '/profile/sara', id: 'next-profile', textContent: 'sara' });
+    link.dataset['route'] = 'profile';
+    document.querySelector('#profile')!.prepend(link);
+  });
+  await page.locator('#next-profile').click();
+  await expect(page.locator('#profile-handle')).toHaveText('sara');
+  const answered = page.waitForResponse('**/ratings/standard/rapid');
+  answer();
+  await answered;
+  await page.waitForTimeout(200);
+  await expect(page.locator('#profile-ratings .rating-row')).toHaveCount(0);
+  await expect(page.locator('#rating-stats')).toBeHidden();
+});

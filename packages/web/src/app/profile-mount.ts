@@ -852,6 +852,7 @@ export function mountProfile(deps: ProfileMountDependencies): MountedProfile {
     onDispose: () => {
       if (!routeActive) return;
       routeActive = false;
+      ratings?.clear();
       cardEl?.replaceChildren();
       clearAnnouncement();
       if (filterSelectEl) {

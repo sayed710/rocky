@@ -36,6 +36,10 @@ export function pointsWithin(points: readonly Point[], days: number, now: number
   return [{ at: new Date(from).toISOString(), rating: before.rating }, ...(first === -1 ? [] : points.slice(first))];
 }
 
+/** The periods that would hide something: not one that began before the first rated game. */
+export const usefulRanges = (points: readonly Point[], now: number): number[] =>
+  RANGES.filter((days) => days === 0 || Date.parse(points[0]!.at) < now - days * DAY);
+
 export function mountRatings({ doc, host, client, i18n }: { doc: Document; host: HTMLElement; client: GambitClient; i18n: I18nManager }) {
   const detail = doc.getElementById('rating-stats');
   let profile: UserProfile | null = null;
@@ -62,7 +66,7 @@ export function mountRatings({ doc, host, client, i18n }: { doc: Document; host:
       if (mine !== asked) return;
       stats = answer;
       // Start with the shortest range that has something to show.
-      range = RANGES.find((days) => days === 0 || pointsWithin(answer.points, days, Date.now()).length > 5) ?? 0;
+      range = usefulRanges(answer.points, Date.now()).find((days) => days === 0 || pointsWithin(answer.points, days, Date.now()).length > 5) ?? 0;
     } catch {
       if (mine !== asked) return;
       failed = true;
@@ -90,7 +94,7 @@ export function mountRatings({ doc, host, client, i18n }: { doc: Document; host:
       svg('path', { class: 'rt-line', d: `M${line}${points.length === 1 ? 'h0' : ''}` }), marker, here);
 
     const readout = el(doc, 'p', { class: 'rt-readout' });
-    const scrub = el(doc, 'input', { type: 'range', min: '0', max: String(points.length - 1), 'aria-label': t('Rating over time', 'التقييم مع الوقت') });
+    const scrub = el(doc, 'input', { type: 'range', id: 'rt-scrub', min: '0', max: String(points.length - 1), 'aria-label': t('Rating over time', 'التقييم مع الوقت') });
     const select = (i: number): void => {
       const point = points[i]!;
       const change = Math.round(point.rating) - Math.round(ratings[0]!);
@@ -124,12 +128,12 @@ export function mountRatings({ doc, host, client, i18n }: { doc: Document; host:
   }
 
   function ranges(all: readonly Point[]): HTMLElement | string {
-    const useful = RANGES.filter((days) => days === 0 || Date.parse(all[0]!.at) < Date.now() - days * DAY);
+    const useful = usefulRanges(all, Date.now());
     if (useful.length < 2) return '';
     const names: Record<number, string> = { 30: t('1 month', 'شهر'), 90: t('3 months', '3 أشهر'), 365: t('1 year', 'سنة'), 0: t('All', 'الكل') };
     return el(doc, 'div', { class: 'rt-ranges', role: 'group', 'aria-label': t('Period', 'المدة') }, ...useful.map((days) => {
       const button = el(doc, 'button', { type: 'button', 'aria-pressed': String(days === range), id: `rt-range-${days}` }, names[days]!);
-      button.addEventListener('click', () => { range = days; draw(); doc.getElementById(button.id)?.focus(); });
+      button.addEventListener('click', () => { range = days; draw(); });
       return button;
     }));
   }
@@ -181,10 +185,17 @@ export function mountRatings({ doc, host, client, i18n }: { doc: Document; host:
       again.addEventListener('click', () => void show(open));
       return detail.replaceChildren(title, el(doc, 'p', { role: 'status' }, failed ? t('The statistics could not be loaded.', 'تعذّر تحميل الإحصائيات.') : t('Loading…', 'جارٍ التحميل…')), ...(failed ? [again] : []));
     }
+    const focused = detail.contains(doc.activeElement) ? doc.activeElement as HTMLInputElement : null, at = focused?.value;
     detail.replaceChildren(
       el(doc, 'div', { class: 'rt-head' }, title, ranges(stats.points)), graph(stats.points), facts(stats),
       el(doc, 'div', { class: 'rt-pair' }, record(t('As White', 'بالأبيض'), stats.white), record(t('As Black', 'بالأسود'), stats.black)),
       el(doc, 'div', { class: 'rt-pair' }, endings(t('How they win', 'كيف يفوز'), stats.wonBy), endings(t('How they lose', 'كيف يخسر'), stats.lostBy)));
+    const again = focused?.id ? doc.getElementById(focused.id) as HTMLInputElement | null : null;
+    again?.focus();
+    if (again?.type === 'range') {
+      again.value = at!;
+      again.dispatchEvent(new Event('input'));
+    }
   }
 
   function draw(): void {

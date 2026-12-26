@@ -316,7 +316,7 @@ test('each variant × speed is an independent pool, and unlimited games rate in 
   });
 });
 
-test('the history of a pool is read as its player saw it, in the order games ended', { skip }, async () => {
+test('the history of a pool is read as its player saw it, in the order ratings were applied', { skip }, async () => {
   await withTestDatabase(async ({ pool }) => {
     await migrate(pool, MIGRATIONS);
     const [a, b] = await users(pool, 2) as [string, string];
@@ -324,10 +324,10 @@ test('the history of a pool is read as its player saw it, in the order games end
     await record(pool, params(b, a, { timeControl: BLITZ }), [move('e2e4'), move('e7e5'), agreeDraw]);
     await record(pool, params(a, b, { timeControl: RAPID }), [move('e2e4'), resign('w')]);
     await drain(pool);
-    // The games table is filled by the projector, which this suite does not run.
+    // The games table is filled by the projector, which this suite does not run. Its times disagree with the ratings.
     await pool.query(`INSERT INTO games (id, variant, rated, speed, white_id, black_id, result, termination, started_at, ended_at)
       SELECT game_id, variant, true, speed, white_id, black_id, CASE white_score WHEN 1 THEN '1-0' WHEN 0 THEN '0-1' ELSE '1/2-1/2' END,
-             CASE white_score WHEN 0.5 THEN 'agreement' ELSE 'resignation' END, now(), now() + CASE white_score WHEN 1 THEN interval '1 hour' ELSE interval '2 hours' END
+             CASE white_score WHEN 0.5 THEN 'agreement' ELSE 'resignation' END, now(), now() + CASE white_score WHEN 1 THEN interval '2 hours' ELSE interval '1 hour' END
       FROM rating_applications ON CONFLICT (id) DO UPDATE SET ended_at = EXCLUDED.ended_at, termination = EXCLUDED.termination, result = EXCLUDED.result`);
 
     const repo = new PgRatingsRepository(pool);

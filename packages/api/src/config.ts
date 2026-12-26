@@ -249,6 +249,10 @@ export interface RateLimitConfig {
     readonly perUser: RateLimitEndpointConfig;
     readonly perIp: RateLimitEndpointConfig;
   };
+  /** Public: works a whole rating history out. */
+  readonly ratingStats: {
+    readonly perIp: RateLimitEndpointConfig;
+  };
 }
 
 export const DEFAULT_ACCESS_TOKEN_TTL_SEC = 15 * 60;
@@ -457,6 +461,10 @@ export const DEFAULT_RATE_LIMIT: RateLimitConfig = {
   engineGame: {
     perUser: { maxRequests: 6, windowMs: 10 * 60 * 1000 }, // 6 / 10 min
     perIp: { maxRequests: 18, windowMs: 10 * 60 * 1000 }, // 18 / 10 min
+  },
+  // Up to 10,000 rows are read and summed for one answer. A person opens a pool at a time.
+  ratingStats: {
+    perIp: { maxRequests: 120, windowMs: 60 * 1000 }, // 120 / min
   },
 };
 

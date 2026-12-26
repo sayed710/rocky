@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pointsWithin, ratingTicks } from '../src/app/rating-stats.js';
+import { pointsWithin, ratingTicks, usefulRanges } from '../src/app/rating-stats.js';
 
 test('the scale covers the ratings with a few round numbers', () => {
   assert.deepEqual(ratingTicks(1500, 1500), [1490, 1500, 1510]);
@@ -20,4 +20,6 @@ test('a period starts from the rating the player had when it began', () => {
   assert.equal(pointsWithin(points, 365, now), points);
   assert.deepEqual(pointsWithin(points, 30, now), [point(30, 1600), point(10, 1650)]);
   assert.deepEqual(pointsWithin(points, 5, now), [point(5, 1650)]);
+  assert.deepEqual(usefulRanges(points, now), [30, 90, 0]);
+  assert.deepEqual(usefulRanges(points.slice(1), now), [30, 0], 'three months would show no more than everything does');
 });

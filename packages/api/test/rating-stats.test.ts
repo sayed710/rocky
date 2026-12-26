@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { RatedGameRow } from '@chess-platform/persistence';
 import { bestWin, ratingStats } from '../src/rating-stats.js';
+import { DEFAULT_RATE_LIMIT } from '../src/config.js';
 import { startHarness } from './helpers.js';
 
 const DAY = 86_400_000;
@@ -58,6 +59,17 @@ test('anyone can read the statistics of a pool that was played', async () => {
     assert.equal((await h.json('GET', '/v1/users/stats_me/ratings/standard/rapid')).status, 404);
     assert.equal((await h.json('GET', '/v1/users/nobody_here/ratings/standard/blitz')).status, 404);
     assert.equal((await h.json('GET', '/v1/users/stats_me/ratings/standard/slow')).status, 422);
+  } finally {
+    await h.close();
+  }
+});
+
+test('one address can ask for only so many statistics', async () => {
+  const h = await startHarness({ rateLimit: { ...DEFAULT_RATE_LIMIT, ratingStats: { perIp: { maxRequests: 1, windowMs: 60_000 } } } });
+  try {
+    const statuses = [];
+    for (let i = 0; i < 2; i++) statuses.push((await h.json('GET', '/v1/users/nobody_here/ratings/standard/blitz')).status);
+    assert.deepEqual(statuses, [404, 429]);
   } finally {
     await h.close();
   }
