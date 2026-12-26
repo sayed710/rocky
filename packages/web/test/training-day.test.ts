@@ -6,7 +6,7 @@ import { OPENINGS } from '../src/app/opening-catalog.js';
 import { lineKey } from '../src/app/opening-play.js';
 import { rememberSolved, type Solved } from '../src/app/practice-progress.js';
 import {
-  daysInARow, didExercise, endgameOfTheDay, isFinished, localDay, nextStep, openingOfTheDay, planDay, planFor, readTraining, slipId, slipsOfTheDay, type PlanFacts,
+  daysInARow, didExercise, doneOf, endgameOfTheDay, fitSteps, isFinished, localDay, nextStep, openingOfTheDay, planDay, planFor, readTraining, slipId, slipsOfTheDay, type PlanFacts,
 } from '../src/app/training-day.js';
 import { stepName, stepReason } from '../src/app/training-words.js';
 
@@ -53,6 +53,28 @@ test('an endgame practised once more counts for the day although it was solved b
   const win = fakeWindow();
   rememberSolved(win, 'endgames', 'queen', 2);
   assert.deepEqual(readTraining(win).today.did.endgames, ['queen']);
+});
+
+test('a step for one opening is not done with another, and one practised today goes into a new plan', () => {
+  const win = fakeWindow(), step = { kind: 'openings', count: 2, id: 'italian' } as const;
+  didExercise(win, 'openings', 'ruy-lopez/Main');
+  didExercise(win, 'openings', 'italian/Main');
+  assert.equal(doneOf(readTraining(win).today, step), 1);
+  assert.equal(openingOfTheDay(1, new Map(), undefined, { openings: ['ruy-lopez/Main'] }).id, 'ruy-lopez');
+  assert.equal(endgameOfTheDay(1, new Map(), { endgames: [ENDGAMES[5]!.id] }).id, ENDGAMES[5]!.id);
+});
+
+test('a plan never asks for more mistakes than are left', () => {
+  const steps = [{ kind: 'slips', count: 3 }, { kind: 'mistakes', count: 2 }, { kind: 'puzzles', count: 5 }] as const, day = { day: 1, steps, did: { slips: ['a'] } };
+  assert.deepEqual(fitSteps(day, { slips: 1, mistakes: 0 }), [{ kind: 'slips', count: 2 }, { kind: 'puzzles', count: 5 }]);
+  assert.deepEqual(fitSteps(day, { slips: 9, mistakes: undefined }), steps);
+});
+
+test('a browser that stores nothing still follows the plan for the visit', () => {
+  const win = { get localStorage(): Storage { throw new Error('blocked'); }, dispatchEvent: () => true } as unknown as Window;
+  planDay(win, 10, [{ kind: 'endgames', count: 1, id: 'queen' }]);
+  rememberSolved(win, 'endgames', 'queen', 2);
+  assert.deepEqual(readTraining(win).finished, [localDay()]);
 });
 
 test('broken or foreign storage gives an empty day', () => {

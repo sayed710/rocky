@@ -15,10 +15,11 @@ mostly the same one for everybody.
    from their reviews that are due again, else the opening mistakes that the page of ADR-0195 found; the opening that
    costs them points when the site teaches it, else the next one not learned; the next endgame not solved; puzzles at
    their rating; the puzzle of the day to warm up. What there is no time for comes round on another day.
-2. The plan stays the same all day. Only another length makes another plan, and what was done counts in it.
+2. The plan stays the same all day. Only another length or another account makes another plan, and what was done counts
+   in it. A day that was finished stays finished. Mistakes put right elsewhere are taken out.
 3. The pages of practice themselves report what was done, so an exercise counts wherever the player started it. A
    strip above those pages shows how far the plan is and leads to the next step.
-4. A day is finished when every step is done. Finished days in a row make the streak. A day ends at the player's own
+4. A step for one opening or endgame is done with that one only. A day is finished when every step is done. Finished days in a row make the streak. A day ends at the player's own
    midnight.
 5. Each skill shows a goal that is a few steps away, not the whole catalogue.
 6. All of it is kept in the browser, like the progress in openings and endgames that it is made from.

@@ -1,5 +1,6 @@
 /** Today's training (ADR-0196): what is planned, what was done, and which days were finished. Kept in this browser. */
 import { dailySeed, edgeMate, Position } from '@chess-platform/core';
+import { keepText, readKept } from './browser-store.js';
 import { streak } from './daily-calendar.js';
 import { ENDGAMES } from './endgame-catalog.js';
 import type { Remembered, Slip } from './insight-slips.js';
@@ -18,6 +19,8 @@ export interface TrainingDay {
   readonly steps: readonly Step[];
   /** What was done today, each thing once. It counts even when it was done before the plan was made. */
   readonly did: Readonly<Partial<Record<Exercise, readonly string[]>>>;
+  /** Whose account the plan was made from. */
+  readonly owner?: string | undefined;
 }
 export interface Training { readonly minutes: Minutes; readonly today: TrainingDay; readonly finished: readonly number[] }
 
@@ -36,7 +39,7 @@ export const localDay = (at = new Date()): number => Date.UTC(at.getFullYear(), 
 export function readTraining(win: Window, day = localDay()): Training {
   const empty: TrainingDay = { day, steps: [], did: {} };
   try {
-    const { minutes, today, finished } = JSON.parse(win.localStorage.getItem(KEY) ?? '{}') as Partial<Training>;
+    const { minutes, today, finished } = JSON.parse(readKept(win, KEY) ?? '{}') as Partial<Training>;
     return {
       minutes: MINUTES.find((one) => one === minutes) ?? 20,
       today: today?.day === day && Array.isArray(today.steps) && today.did ? today : empty,
@@ -48,14 +51,15 @@ export function readTraining(win: Window, day = localDay()): Training {
 function keep(win: Window, training: Training): Training {
   const { day } = training.today;
   const kept = isFinished(training.today) && !training.finished.includes(day) ? { ...training, finished: [...training.finished, day].slice(-KEPT_DAYS) } : training;
-  try { win.localStorage.setItem(KEY, JSON.stringify(kept)); } catch { /* It counts for this visit only. */ }
+  keepText(win, KEY, JSON.stringify(kept));
   win.dispatchEvent(new Event(TRAINED));
   return kept;
 }
 
-export const planDay = (win: Window, minutes: Minutes, steps: readonly Step[]): Training => {
+/** A day that was finished stays finished when a longer plan is chosen after it. */
+export const planDay = (win: Window, minutes: Minutes, steps: readonly Step[], owner?: string): Training => {
   const { today, finished } = readTraining(win);
-  return keep(win, { minutes, finished, today: { ...today, steps } });
+  return keep(win, { minutes, finished, today: { ...today, steps, owner } });
 };
 
 /** Tell the plan that something was done. The same thing twice on one day counts once. */
@@ -65,7 +69,9 @@ export function didExercise(win: Window, kind: Exercise, id: string): void {
   keep(win, { ...training, today: { ...training.today, did: { ...training.today.did, [kind]: [...done, id] } } });
 }
 
-export const doneOf = ({ did }: TrainingDay, { kind, count }: Step): number => Math.min(count, did[kind]?.length ?? 0);
+/** A step for one opening or endgame is done with that one only. Lines are remembered as `opening/line`. */
+export const doneOf = ({ did }: TrainingDay, { kind, count, id }: Step): number =>
+  Math.min(count, (did[kind] ?? []).filter((one) => !id || one === id || one.startsWith(`${id}/`)).length);
 export const isDone = (today: TrainingDay, step: Step): boolean => doneOf(today, step) === step.count;
 export const nextStep = (today: TrainingDay): Step | undefined => today.steps.find((step) => !isDone(today, step));
 export const isFinished = (today: TrainingDay): boolean => today.steps.length > 0 && !nextStep(today);
@@ -90,14 +96,23 @@ export function planFor(day: number, minutes: Minutes, { slips, due, opening, en
   return [{ kind: 'daily', count: 1 }, { kind: 'puzzles', count: puzzles }, ...study, ...(minutes === 40 ? [{ kind: 'game', count: 1 } as const] : [])];
 }
 
-/** The first one never solved, then those solved with help, then all of them in turn. */
-export function endgameOfTheDay(day: number, solved: ReadonlyMap<string, Solved>): Step {
-  const { id } = ENDGAMES.find((one) => !solved.has(one.id)) ?? ENDGAMES.find((one) => solved.get(one.id) === 1) ?? ENDGAMES[day % ENDGAMES.length]!;
+/** Steps that ask for more mistakes than there are left, because they were put right elsewhere or found anew, become smaller. */
+export function fitSteps({ steps, did }: TrainingDay, left: { readonly slips: number; readonly mistakes: number | undefined }): readonly Step[] {
+  return steps.map((step) => {
+    const more = step.kind === 'slips' || step.kind === 'mistakes' ? left[step.kind] : undefined;
+    return more === undefined ? step : { ...step, count: Math.min(step.count, (did[step.kind]?.length ?? 0) + more) };
+  }).filter(({ count }) => count > 0);
+}
+
+/** One practised today already, else the first never solved, then those solved with help, then all of them in turn. */
+export function endgameOfTheDay(day: number, solved: ReadonlyMap<string, Solved>, did: TrainingDay['did'] = {}): Step {
+  const { id } = ENDGAMES.find((one) => one.id === did.endgames?.[0]) ?? ENDGAMES.find((one) => !solved.has(one.id)) ?? ENDGAMES.find((one) => solved.get(one.id) === 1) ?? ENDGAMES[day % ENDGAMES.length]!;
   return { kind: 'endgames', count: 1, id };
 }
 
-/** The opening that costs the player points, when the catalogue teaches it; otherwise the next one not learned. */
-export function openingOfTheDay(day: number, solved: ReadonlyMap<string, Solved>, fix?: Remembered['fix']): Step {
+/** One practised today already, else the opening that costs the player points when the catalogue teaches it, else the next one not learned. */
+export function openingOfTheDay(day: number, solved: ReadonlyMap<string, Solved>, fix?: Remembered['fix'], did: TrainingDay['did'] = {}): Step {
+  const practised = OPENINGS.find(({ id }) => did.openings?.[0]?.startsWith(`${id}/`));
   const open = ({ id, lines }: Opening): boolean => lines.some((line) => !solved.has(lineKey({ id }, line)));
   const { white = true, moves: lost = [] } = fix ?? {};
   /** How many of the moves they lose with the opening begins with. */
@@ -109,8 +124,8 @@ export function openingOfTheDay(day: number, solved: ReadonlyMap<string, Solved>
   const theirs = closest && closest.plies >= Math.min(SAME_PLIES, lost.length) ? closest.one : undefined;
   // Begun ones first, so that an opening is finished before the next.
   const begun = (one: Opening): boolean => open(one) && one.lines.some((line) => solved.has(lineKey(one, line)));
-  const { id, lines } = theirs ?? OPENINGS.find(begun) ?? OPENINGS.find(open) ?? OPENINGS[day % OPENINGS.length]!;
-  return { kind: 'openings', count: Math.min(LINES_A_DAY, lines.length), id, ...(theirs ? { mine: true } : {}) };
+  const { id, lines } = practised ?? theirs ?? OPENINGS.find(begun) ?? OPENINGS.find(open) ?? OPENINGS[day % OPENINGS.length]!;
+  return { kind: 'openings', count: Math.min(LINES_A_DAY, lines.length), id, ...(theirs?.id === id ? { mine: true } : {}) };
 }
 
 export const slipId = ({ position, uci }: Slip): string => `${position} ${uci}`;
