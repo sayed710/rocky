@@ -3,7 +3,8 @@
  * FEN (Forsyth–Edwards Notation) parsing and serialization.
  *
  * Standard FEN plus a Crazyhouse extension: pocket pieces are appended to the
- * piece-placement field in brackets, e.g. `rnbqkbnr/...[NPp] w ...`.
+ * piece-placement field in brackets, e.g. `rnbqkbnr/...[NPp] w ...`, and a piece that was a
+ * pawn is followed by `~`.
  */
 
 import type { Piece, PieceType, PositionState, Variant } from './types';
@@ -59,6 +60,7 @@ export function parseFen(fen: string, variant: Variant = 'standard'): PositionSt
   }
 
   const board = emptyBoard();
+  const promoted: number[] = [];
   const rows = placement.split('/');
   if (rows.length !== 8) {
     throw new FenError(`FEN placement must have 8 ranks, got ${rows.length}`);
@@ -74,6 +76,8 @@ export function parseFen(fen: string, variant: Variant = 'standard'): PositionSt
         if (file > 7) throw new FenError(`Rank ${rank + 1} overflows in FEN`);
         board[makeSquare(file, rank)] = ch as Piece;
         file++;
+      } else if (ch === '~' && variant === 'crazyhouse' && file > 0 && /[nbrq]/i.test(board[makeSquare(file - 1, rank)] ?? '')) {
+        promoted.push(makeSquare(file - 1, rank));
       } else {
         throw new FenError(`Illegal character '${ch}' in FEN placement`);
       }
@@ -99,6 +103,7 @@ export function parseFen(fen: string, variant: Variant = 'standard'): PositionSt
     halfmoves: Number.isFinite(halfmoves) ? halfmoves : 0,
     fullmoves: Number.isFinite(fullmoves) && fullmoves > 0 ? fullmoves : 1,
     pockets,
+    promoted,
     checkCount: { w: layout.delivered.w, b: layout.delivered.b },
     variant,
   };
@@ -116,6 +121,7 @@ export function toFen(state: PositionState): string {
       } else {
         if (empty > 0) { placement += String(empty); empty = 0; }
         placement += piece;
+        if (state.promoted.includes(makeSquare(f, r))) placement += '~';
       }
     }
     if (empty > 0) placement += String(empty);
@@ -288,6 +294,7 @@ export function cloneState(state: PositionState): PositionState {
     halfmoves: state.halfmoves,
     fullmoves: state.fullmoves,
     pockets: { w: state.pockets.w.slice(), b: state.pockets.b.slice() },
+    promoted: state.promoted.slice(),
     checkCount: { w: state.checkCount.w, b: state.checkCount.b },
     variant: state.variant,
   };

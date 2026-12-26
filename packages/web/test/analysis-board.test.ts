@@ -203,6 +203,7 @@ test('a position opened in the editor and left alone keeps its rules: en passant
   };
   same('rnbqkbnr/ppp1p1pp/8/3pPp2/8/8/PPPP1PPP/RNBQKBNR w KQkq f6 0 3');
   same('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR[Qn] w KQkq - 12 40', 'crazyhouse');
+  same('1Q~2k2n~/8/8/8/8/8/8/4K3[Pp] w - - 3 30', 'crazyhouse');
   same('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 1+3 4 9', 'threecheck');
   same('bnrkrbnq/pppppppp/8/8/8/8/PPPPPPPP/BNRKRBNQ w KQkq - 0 1', 'chess960');
   // The pawn that made the double step is gone, or it is the other side's move.

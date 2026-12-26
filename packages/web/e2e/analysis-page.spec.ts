@@ -302,3 +302,52 @@ for (const width of [1280, 360]) {
     await expect(button(page, 'Game review')).toBeVisible();
   });
 }
+
+test('a review of Crazyhouse hints at a piece to drop: the hand first, then the square', async ({ page }) => {
+  await openLab(page);
+  await page.route('**/v1/capabilities', (route) => route.fulfill({ json: { capabilities: { analysis: true, gameReview: true }, gameReviewVariants: ['standard', 'crazyhouse'] } }));
+  const level = { evalKind: 'cp', evalValue: 0, evalLabel: '0.00' };
+  let position = Position.initial('crazyhouse');
+  const moves = ['e2e4', 'd7d5', 'e4d5', 'd8d5', 'h2h3'].map((move, index) => {
+    const fen = position.fen(), blunder = index === 4;
+    const played = position.legalMoves().find((legal) => position.toUci(legal) === move)!;
+    const san = position.toSan(played);
+    position = position.play(played);
+    return {
+      ply: index + 1, san, move, fenBefore: fen, classification: blunder ? 'blunder' : 'good', winBefore: 0.5, winAfter: blunder ? 0.1 : 0.5, accuracy: 80, clockMs: null,
+      assessment: { fen, variant: 'crazyhouse', move, classification: 'ok', before: level, after: { kind: 'evaluation', ...level }, centipawnLoss: 0, bestMove: blunder ? 'P@e4' : move, bestLine: [blunder ? 'P@e4' : move], depth: 12 },
+    };
+  });
+  await page.route('**/v1/analysis/review?*', (route) => route.fulfill({ json: { ...REVIEW, variant: 'crazyhouse', opening: null, moves, totalPlayerMoves: 5, analyzedPlayerMoves: 5 } }));
+  await page.reload();
+  await button(page, 'New analysis').click();
+  const dialog = page.locator('dialog.review-dialog');
+  await dialog.locator('textarea').fill(`[Variant "Crazyhouse"]\n[Result "1-0"]\n\n${moves.map(({ san }, i) => (i % 2 ? '' : `${i / 2 + 1}. `) + san).join(' ')} 1-0`);
+  await dialog.getByRole('button', { name: 'Load' }).click();
+  await button(page, 'Game review').click();
+  await button(page, 'Start review').click();
+  await page.keyboard.press('End');
+  await button(page, 'Retry').click();
+  const pawn = page.locator('#lab-board-pocket-white [data-drop="P@"]');
+  await button(page, 'Hint').click();
+  await expect(page.locator('.rg-lab')).toContainText('Drop a pawn from your hand.');
+  await expect(pawn).toHaveClass(/pocket-hint/);
+  await button(page, 'Hint').click();
+  await expect(page.locator('.rg-lab')).toContainText('P@e4');
+  await expect(page.locator('#lab-board .review-suggestion')).toBeVisible();
+  // A pawn dragged to the wrong square goes back, and the click some browsers send after a drag does not pick it up again.
+  const [from, to] = [(await pawn.boundingBox())!, (await page.locator('#lab-board [data-square=a4]').boundingBox())!];
+  await page.mouse.move(from.x + 20, from.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 20, to.y + 20, { steps: 4 });
+  await page.mouse.up();
+  await expect(page.locator('.rg-lab')).toContainText('Not the best here');
+  // Chromium's mouse is pointer 1.
+  await pawn.evaluate((slot) => slot.dispatchEvent(new PointerEvent('click', { bubbles: true, pointerId: 1, pointerType: 'mouse' })));
+  await expect(pawn).toHaveAttribute('aria-pressed', 'false');
+  await pawn.click();
+  await page.locator('#lab-board [data-square=e4]').click();
+  await expect(page.locator('.rg-lab')).toContainText('Correct');
+  await expect(square(page, 'e4')).toBeVisible();
+  await expect(pawn).not.toHaveClass(/pocket-hint/);
+});
