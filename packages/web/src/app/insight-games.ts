@@ -100,10 +100,10 @@ const ENDINGS: Readonly<Record<string, string>> = { checkmate: 'checkmate', resi
 async function* ownGames(client: GambitClient, handle: string, userId: string): AsyncGenerator<Found[]> {
   for (let before: string | undefined; ;) {
     const page = await client.users.games(handle, { limit: OWN_PAGE, pgn: true, ...(before ? { before } : {}) });
-    yield page.flatMap((game) => (game.pgn && game.variant === 'standard' ? [{ pgn: game.pgn, of: {
+    yield page.map((game) => ({ pgn: game.variant === 'standard' ? game.pgn ?? '' : '', of: {
       white: game.whiteId === userId, opponent: game.opponentHandle ?? '?', endedAt: Date.parse(game.endedAt ?? game.startedAt), id: game.id,
       pace: PACES[game.speed] ?? 'classical', ending: ENDINGS[game.termination ?? ''] ?? '',
-    } }] : []));
+    } }));
     if (page.length < OWN_PAGE) return;
     before = page.at(-1)!.id;
   }
@@ -117,6 +117,8 @@ async function* gamesElsewhere(site: ImportSite, name: string, most: number): As
 }
 
 export interface Asked { readonly source: GameSource; readonly name: string; readonly most: number }
+/** Games of other kinds are passed over, but not without end: at most so many are looked at for each one asked for. */
+const LOOKED = 3;
 /** Reading a game takes a few milliseconds, so the page breathes after this many. */
 const BREATH = 8;
 
@@ -133,7 +135,7 @@ export async function readGames(client: GambitClient, { source, name, most }: As
       if (++looked % BREATH === 0) { progress(read.length); await new Promise((go) => setTimeout(go)); }
     }
     progress(read.length);
-    if (!alive() || read.length >= most) return read;
+    if (!alive() || read.length >= most || looked >= most * LOOKED) return read;
   }
   return read;
 }

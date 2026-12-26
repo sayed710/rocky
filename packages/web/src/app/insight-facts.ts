@@ -66,7 +66,7 @@ export function branches(games: readonly StudiedGame[], position: string): Branc
 
 export interface Habit { readonly position: string; readonly ply: number; readonly white: boolean; readonly uci: string; readonly san: string; readonly before: readonly StudiedMove[]; readonly record: Tally; readonly games: readonly StudiedGame[] }
 const HABIT_PLIES = 30;
-/** Nobody goes wrong for good before this. */
+/** White's first two moves and Black's first are a matter of taste. After them a move can already lose a pawn. */
 const FIRST_PLY = 3;
 
 /** Moves the player makes again and again in the opening, the ones that went worst first, a common move before a rare one. */
@@ -151,11 +151,17 @@ export function milestones(games: readonly StudiedGame[]): Milestones {
 
 export interface Finding { readonly name: FactName; readonly key: string; readonly record: Tally; readonly rest: Tally }
 const SURE_GAMES = 10;
-/** Standard errors. One split in twenty would pass by chance. */
-const SURE = 2;
+/** How likely chance may be to put anything at all among the findings. */
+const CHANCE = 0.05;
+/** How likely chance alone is to differ by so many standard errors, up or down (Abramowitz and Stegun, 26.2.17). */
+export function byChance(errors: number): number {
+  const t = 1 / (1 + 0.2316419 * errors);
+  return 2 * Math.exp(-errors * errors / 2) / Math.sqrt(2 * Math.PI) * t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+}
 /** Where one group differs from the others by more than chance explains, the clearest first. */
 export function findings(all: readonly Fact[]): Finding[] {
   const found: (Finding & { readonly weight: number })[] = [];
+  let compared = 0;
   for (const { name, groups } of all) {
     if (groups.length < 2) continue;
     for (const { key, record } of groups) {
@@ -163,15 +169,18 @@ export function findings(all: readonly Fact[]): Finding[] {
       const sum = (of: 'wins' | 'draws' | 'losses' | 'games'): number => others.reduce((total, one) => total + one[of], 0);
       const rest: Tally = { wins: sum('wins'), draws: sum('draws'), losses: sum('losses'), games: sum('games'), score: (sum('wins') + sum('draws') / 2) / (sum('games') || 1) };
       if (record.games < SURE_GAMES || rest.games < SURE_GAMES) continue;
+      // The two sides of a split in two are one comparison.
+      compared += groups.length === 2 ? 0.5 : 1;
       const both = (record.score * record.games + rest.score * rest.games) / (record.games + rest.games);
       const spread = Math.sqrt(both * (1 - both) * (1 / record.games + 1 / rest.games));
       const weight = spread ? Math.abs(record.score - rest.score) / spread : 0;
       // Losing to the strong and beating the weak is no news.
       if (name === 'strength' && (key === 'equal' || (key === 'weaker') === record.score > rest.score)) continue;
-      if (weight >= SURE) found.push({ name, key, record, rest, weight });
+      found.push({ name, key, record, rest, weight });
     }
   }
   // Two sides of one split say the same thing twice.
   const told = new Set<string>();
-  return found.sort((a, b) => b.weight - a.weight).filter(({ name }) => !told.has(name) && told.add(name));
+  // The more is compared, the more often chance alone stands out somewhere.
+  return found.filter(({ weight }) => byChance(weight) * compared < CHANCE).sort((a, b) => b.weight - a.weight).filter(({ name }) => !told.has(name) && told.add(name));
 }

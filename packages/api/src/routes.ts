@@ -1489,12 +1489,13 @@ export function buildRouter(deps: RouteDeps): Router {
       params: [pathParam('handle', 'User handle'), limitParam(),opponentParam,
         {name:'before',in:'query',required:false,description:'Return older games after this game ID, exclusive.',schema:{type:'string',format:'uuid'}},
         { name: 'pgn', in: 'query', required: false, description: `Add the moves of finished games. A page then has at most ${MAX_PGN_GAMES}.`, schema: { type: 'boolean' } }],
-      responses: { 200: ['GameList', 'Recent games'], 404: ['Error', 'No such user'] },
+      responses: { 200: ['GameList', 'Recent games'], 404: ['Error', 'No such user'], 429: ['Error', 'Too many requests for moves'] },
     }),
     PUBLIC,
     async (ctx) => {
       const user = await findUserByHandle(repos, ctx.params['handle']!);
       const withMoves = ctx.query.get('pgn') === 'true';
+      if (withMoves) await admit([{ key: `game-moves:ip:${ctx.ip ?? 'unknown'}`, limit: config.rateLimit.gameMoves.perIp }]);
       const limit = withMoves ? parseLimit(ctx.query, MAX_PGN_GAMES, MAX_PGN_GAMES) : parseLimit(ctx.query, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT);
       const before=ctx.query.get('before');
       if(before!==null&&!UUID_PATTERN.test(before))throw HttpError.badRequest('invalid game cursor');
@@ -1506,10 +1507,10 @@ export function buildRouter(deps: RouteDeps): Router {
       const names=new Map((unique.length?await repos.users.findByIds(unique):[]).map(u=>[u.id,u.handle]));
       const views = games.map((game, i) => ({ ...gameSummaryView(game), opponentHandle: names.get(ids[i] ?? '') ?? null }));
       if (!withMoves) return json(200, views);
-      const pgns: (string | null)[] = [];
+      const pgns: (string | null)[] = [], elos = await repos.ratings.ratingsBefore(games.map(({ id }) => id));
       // One after the other: a page of games must not take every database connection.
       for (const { id, result } of games) {
-        pgns.push(result === null ? null : await finishedGamePgn.export(id, ctx.signal).catch((error: unknown) => {
+        pgns.push(result === null ? null : await finishedGamePgn.export(id, ctx.signal, elos.get(id)).catch((error: unknown) => {
           if (ctx.signal.aborted) throw error;
           ctx.logger.warn('a game was listed without its moves', { gameId: id, err: error instanceof Error ? error.message : String(error) });
           return null;
