@@ -107,6 +107,14 @@ test('a daily game tells each player when it is their turn', { skip }, () => wit
   assert.equal((await said(black)).length, 1, 'a day is left');
   for (let i = 0; i < 2; i++) await repo.hurry(new Date(), new Date(Date.now() + 25 * HOUR));
   assert.deepEqual((await said(black)).map((row) => row[0]).sort(), ['hurry', 'turn']);
+  const hurried = async (): Promise<boolean> => (await pool.query(`SELECT read_at IS NULL AS fresh FROM notifications WHERE kind = 'hurry'`)).rows[0].fresh;
+  await repo.markRead(black, new Date());
+  await pool.query('UPDATE flag_deadlines SET due_ms = due_ms + 5000 WHERE game_id = $1', [game]);
+  await repo.hurry(new Date(), new Date(Date.now() + 25 * HOUR));
+  assert.equal(await hurried(), false, 'five seconds are no news');
+  await pool.query('UPDATE flag_deadlines SET due_ms = due_ms + $2::bigint WHERE game_id = $1', [game, 24 * HOUR]);
+  await repo.hurry(new Date(), new Date(Date.now() + 49 * HOUR));
+  assert.equal(await hurried(), true, 'a vacation moved the deadline, so the new one is announced too');
   await step(game, (g) => g.playMove('e7e5', at + 2));
   assert.deepEqual(await said(black), [], 'a move answers both');
 

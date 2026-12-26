@@ -112,7 +112,7 @@ export async function sendPush(
     body: new Uint8Array(encryptPush(Buffer.from(JSON.stringify(message.payload)), target)),
   });
   await response.body?.cancel();
-  // 403 is a browser that subscribed under an older key of ours.
-  if ([403, 404, 410].includes(response.status)) return 'gone';
+  // Not 403: that is about our signature, and Apple says it for a contact address it does not like.
+  if ([404, 410].includes(response.status)) return 'gone';
   return response.ok ? 'sent' : response.status;
 }

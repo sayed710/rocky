@@ -32,7 +32,7 @@ let told = '';
 export function mountNotifications({ doc, client, i18n }: NotificationsOptions) {
   const win = doc.defaultView;
   const button = doc.getElementById('open-bell'), panel = doc.getElementById('bell-panel');
-  if (!win || !button || !panel) return { session(_userId: string | null): void {}, async signOut(): Promise<void> {}, dispose(): void {} };
+  if (!win || !button || !panel) return { session(_userId: string | null): void {}, dispose(): void {} };
 
   let userId: string | null = null;
   let list: NotificationList | null = null;
@@ -74,12 +74,15 @@ export function mountNotifications({ doc, client, i18n }: NotificationsOptions) 
 
   /** The keys, the language or the account may have changed since this browser subscribed. */
   async function keepDevice(): Promise<void> {
-    const key = `${userId} ${i18n.locale} ${list!.pushKey}`;
+    const who = userId;
+    const key = `${who} ${i18n.locale} ${list!.pushKey}`;
     if (told === key || changing) return;
     told = key;
     try {
       device = await devicePush(win!);
-      if (device === 'on') device = await startDevicePush(win!, client, list!.pushKey, i18n.locale);
+      // On a first visit the service worker is still on its way.
+      if (device === 'none') told = '';
+      if (device === 'on' && list && userId === who) device = await startDevicePush(win!, client, list.pushKey, i18n.locale);
     } catch {
       told = '';
     }
@@ -180,16 +183,17 @@ export function mountNotifications({ doc, client, i18n }: NotificationsOptions) 
   return {
     session(next: string | null): void {
       if (next === userId) return;
+      // However the account went, the next person at this browser must not read what is meant for it.
+      if (userId) {
+        told = '';
+        device = 'off';
+        void stopDevicePush(win).catch(() => {});
+      }
       userId = next;
       list = null;
       asked++;
       draw();
       void refresh();
-    },
-    /** The next person at this browser must not read what is meant for this one. */
-    async signOut(): Promise<void> {
-      told = '';
-      await stopDevicePush(win).catch(() => {});
     },
     dispose(): void {
       disposed = true;

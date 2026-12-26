@@ -62,7 +62,10 @@ export class PgNotificationsRepository implements NotificationsRepository {
        SELECT t.user_id, 'hurry', t.subject, t.actor_id, $1::timestamptz, to_timestamp(d.due_ms / 1000.0)
        FROM flag_deadlines d JOIN notifications t ON t.subject = d.game_id AND t.kind = 'turn'
        WHERE d.due_ms > $2 AND d.due_ms <= $3
-       ON CONFLICT DO NOTHING`,
+       ON CONFLICT (user_id, kind, subject) DO UPDATE
+         SET created_at = EXCLUDED.created_at, expires_at = EXCLUDED.expires_at, read_at = NULL, pushed_at = NULL
+         -- A vacation moved the deadline since the last warning. Small corrections of it are no news.
+         WHERE EXCLUDED.expires_at > notifications.expires_at + interval '1 hour'`,
       [now, now.getTime(), until.getTime()]);
   }
 

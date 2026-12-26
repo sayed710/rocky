@@ -1,12 +1,12 @@
-import type { Notification, NotificationsRepository, UsersRepository } from '@chess-platform/persistence';
+import type { Notification, NotificationsRepository, PushSubscriptionRow, UsersRepository } from '@chess-platform/persistence';
 import type { Clock } from '../ports/clock';
 import type { Logger } from '../ports/logger';
 import { pushText } from './text';
 import { sendPush, type VapidKeys } from './web-push';
 
 const MINUTE = 60_000;
-/** Someone who is looking at the page reads it there first, and no device has to ring. */
-const GRACE_MS = 10_000;
+/** An open page asks every 30 seconds and marks what it shows as read, so no device rings for that. */
+const GRACE_MS = 40_000;
 /** After a stop, what is older than this is old news. */
 const STALE_MS = 60 * MINUTE;
 const HURRY_MS = 180 * MINUTE;
@@ -14,6 +14,10 @@ const KEEP_MS = 30 * 24 * 60 * MINUTE;
 const AT_ONCE = 50;
 const DAY_SEC = 86_400;
 const CHALLENGE_SEC = 600;
+/** When to try again after a push service said that it is busy. */
+const RETRY_MS = [30_000, 2 * MINUTE] as const;
+
+interface Delivery { readonly entry: Notification; readonly device: PushSubscriptionRow; readonly actor: string | null; readonly tried: number; readonly due: number }
 
 export interface PushWorkerDeps {
   readonly notifications: NotificationsRepository;
@@ -34,6 +38,8 @@ export class PushWorker {
   private running: Promise<void> | undefined;
   private stopping: AbortController | undefined;
   private prunedAt = 0;
+  // Lost when the server stops, like anything else between taking an entry and sending it.
+  private waiting: readonly Delivery[] = [];
 
   constructor(private readonly deps: PushWorkerDeps, private readonly pollMs = 5_000, private readonly send: typeof sendPush = sendPush) {}
 
@@ -67,6 +73,9 @@ export class PushWorker {
       await notifications.prune(new Date(now - KEEP_MS));
       this.prunedAt = now;
     }
+    const due = this.waiting.filter((delivery) => delivery.due <= now);
+    this.waiting = this.waiting.filter((delivery) => delivery.due > now);
+    await Promise.all(due.map((delivery) => this.deliver(delivery, signal)));
     await notifications.hurry(new Date(now), new Date(now + HURRY_MS));
     for (;;) {
       const entries = await notifications.takeUnpushed(new Date(now - STALE_MS), new Date(now - GRACE_MS), AT_ONCE);
@@ -76,23 +85,31 @@ export class PushWorker {
   }
 
   private async tell(entries: readonly Notification[], signal?: AbortSignal): Promise<void> {
-    const { notifications, users, clock, logger, keys, subject } = this.deps;
+    const { notifications, users } = this.deps;
     const devices = entries.length === 0 ? [] : await notifications.subscriptions([...new Set(entries.map((entry) => entry.userId))]);
     if (devices.length === 0) return;
     const actors = await users.findByIds([...new Set(entries.flatMap((entry) => entry.actorId ?? []))]);
     const handles = new Map(actors.map((user) => [user.id, user.handle]));
-    await Promise.all(entries.flatMap((entry) => devices.filter((device) => device.userId === entry.userId).map(async (device) => {
-      const message = {
-        payload: pushText(entry, handles.get(entry.actorId ?? '') ?? null, device.locale),
-        topic: entry.subject.replaceAll('-', ''), ttlSec: entry.kind === 'challenge' ? CHALLENGE_SEC : DAY_SEC,
-      };
-      try {
-        const outcome = await this.send(device, message, { keys, subject }, clock.now(), signal);
-        if (outcome === 'gone') await notifications.unsubscribe(device.endpoint);
-        else if (outcome !== 'sent') logger.warn('a push service refused a notification', { host: new URL(device.endpoint).host, status: outcome });
-      } catch (error) {
-        logger.warn('a notification could not be sent', { host: new URL(device.endpoint).host, err: error instanceof Error ? error.name : 'unknown' });
-      }
-    })));
+    await Promise.all(entries.flatMap((entry) => devices.filter((device) => device.userId === entry.userId).map((device) =>
+      this.deliver({ entry, device, actor: handles.get(entry.actorId ?? '') ?? null, tried: 0, due: 0 }, signal))));
+  }
+
+  private async deliver(delivery: Delivery, signal?: AbortSignal): Promise<void> {
+    const { notifications, clock, logger, keys, subject } = this.deps;
+    const { entry, device, actor, tried } = delivery;
+    const message = {
+      payload: pushText(entry, actor, device.locale),
+      topic: entry.subject.replaceAll('-', ''), ttlSec: entry.kind === 'challenge' ? CHALLENGE_SEC : DAY_SEC,
+    };
+    try {
+      const outcome = await this.send(device, message, { keys, subject }, clock.now(), signal);
+      if (outcome === 'sent') return;
+      if (outcome === 'gone') return await notifications.unsubscribe(device.endpoint);
+      const wait = outcome === 429 || outcome >= 500 ? RETRY_MS[tried] : undefined;
+      if (wait === undefined) logger.warn('a push service refused a notification', { host: new URL(device.endpoint).host, status: outcome });
+      else this.waiting = [...this.waiting, { ...delivery, tried: tried + 1, due: clock.now() + wait }];
+    } catch (error) {
+      logger.warn('a notification could not be sent', { host: new URL(device.endpoint).host, err: error instanceof Error ? error.name : 'unknown' });
+    }
   }
 }
