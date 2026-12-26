@@ -257,7 +257,7 @@ export function createHarness(options: HarnessOptions = {}): Promise<Harness> {
   const analysis = new AnalysisService({ provider: new FakeAnalysisProvider() });
   // Google itself is played by the spec, which answers for accounts.google.com in the browser. The code it sends back is
   // the claims it wants, so this end only has to put them into a token.
-  const googleClient = { clientId: 'e2e-client', clientSecret: 'e2e-secret', publicWebOrigin: process.env['E2E_WEB_ORIGIN'] ?? 'http://127.0.0.1:4173' };
+  const googleClient = { clientId: 'e2e-client', clientSecret: 'e2e-secret', publicWebOrigin: process.env['E2E_WEB_ORIGIN'] ?? 'http://localhost:4173' };
   const google = new GoogleSignIn(googleClient, config.accessTokenSecret, () => clock.now(), async (_url, init) => {
     const claims = JSON.parse(Buffer.from((init?.body as URLSearchParams).get('code') ?? '', 'base64url').toString('utf8')) as object;
     const token = { iss: 'https://accounts.google.com', aud: googleClient.clientId, exp: clock.now() / 1000 + 60, email_verified: true, ...claims };
