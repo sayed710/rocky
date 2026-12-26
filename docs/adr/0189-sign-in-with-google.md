@@ -13,8 +13,8 @@ chess sites let them in with it.
 1. The authorization code flow with PKCE, a state and a nonce, run by our server. No script of Google's is on our pages,
    and Google is asked for the address only.
 2. What has to survive the visit to Google is in a signed cookie of 15 minutes, for `/v1/auth/google` alone. Each visit
-   has its own, named after its state, so two tabs do not disturb each other. It is `SameSite=Lax`, because the browser must bring it back from another site. Nothing is stored for a visit that is
-   given up.
+   has its own, named after its state, so two tabs do not disturb each other. It is `SameSite=Lax`, because the browser
+   must bring it back from another site. Nothing is stored for a visit that is given up.
 3. The ID token comes straight from Google over TLS, so its signature is not checked again (OpenID Connect Core 3.1.3.7).
    Its issuer, audience, nonce, expiry and verified-address claim are.
 4. A player is known by Google's `sub`, which never changes, in `google_accounts`. The address is not used for that.
