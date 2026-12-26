@@ -83,19 +83,6 @@ export function bindVariantSelector(
   return () => selectEl.removeEventListener('change', handler);
 }
 
-/**
- * Every rating pool is a variant and a speed, and the page does not pick a speed for the viewer:
- * until one is chosen the results say so instead of showing some default pool.
- */
-export function renderChooseSpeed(container: HTMLElement, i18n: I18n): void {
-  container.innerHTML = '';
-  container.setAttribute('role', 'status');
-  renderEmpty(container, {
-    title: i18n.t('leaderboard.chooseSpeedTitle'),
-    body: i18n.t('leaderboard.chooseSpeedBody'),
-  });
-}
-
 export function renderSpeedSelector(
   selectEl: HTMLSelectElement,
   selectedSpeed: Speed | null,
@@ -103,14 +90,9 @@ export function renderSpeedSelector(
 ): void {
   selectEl.innerHTML = '';
   const doc = selectEl.ownerDocument;
-  const prompt = el(
-    doc,
-    'option',
-    { value: '', disabled: '' },
-    i18n.t('leaderboard.choosePrompt'),
-  );
-  prompt.selected = selectedSpeed === null;
-  selectEl.appendChild(prompt);
+  const all = el(doc, 'option', { value: '' }, i18n.t('leaderboard.allSpeeds'));
+  all.selected = selectedSpeed === null;
+  selectEl.appendChild(all);
   for (const s of SPEEDS) {
     const option = el(doc, 'option', { value: s }, getSpeedLabel(s, i18n));
     option.selected = s === selectedSpeed;
@@ -118,10 +100,12 @@ export function renderSpeedSelector(
   }
 }
 
-export function bindSpeedSelector(selectEl: HTMLSelectElement, onChange: (speed: Speed) => void): () => void {
+/** Hears the chosen speed, or null for all of them. */
+export function bindSpeedSelector(selectEl: HTMLSelectElement, onChange: (speed: Speed | null) => void): () => void {
   const handler = (e: Event) => {
-    const speed = (e.target as HTMLSelectElement).value as Speed;
-    if (SPEEDS.includes(speed)) onChange(speed);
+    const speed = (e.target as HTMLSelectElement).value as Speed | '';
+    if (speed === '') onChange(null);
+    else if (SPEEDS.includes(speed)) onChange(speed);
   };
   selectEl.addEventListener('change', handler);
   return () => selectEl.removeEventListener('change', handler);

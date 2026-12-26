@@ -486,9 +486,7 @@ export const enMessages = {
   'leaderboard.emptyBody': 'Play rated games to appear on the leaderboard.',
   'leaderboard.emptyEntriesTitle': 'No leaderboard entries',
   'leaderboard.emptyEntriesBody': 'No ratings have been recorded in this variant and time control yet.',
-  'leaderboard.chooseSpeedTitle': 'Choose a time control',
-  'leaderboard.chooseSpeedBody': 'Each variant and time control has its own ratings. Pick a time control to see its standings.',
-  'leaderboard.choosePrompt': 'Choose…',
+  'leaderboard.allSpeeds': 'All time controls',
 
   // Tournaments
   'tournaments.title': 'Tournaments',
@@ -940,7 +938,9 @@ export const enMessages = {
   'profile.achievements.summary': '{unlocked} of {total} · {points}',
 
   // Studies
-  'learning.studies.emptyStudies': 'No studies found.',
+  'learning.studies.emptyStudies': 'No studies found',
+  'learning.studies.emptyStudiesBody': 'A study keeps your positions, variations and notes in chapters, for you alone or to share. Any analysis can be saved as one.',
+  'learning.studies.emptyStudiesAction': 'Open the analysis board',
   'learning.studies.noDescription': 'No description.',
   'learning.studies.emptyChapters': 'No chapters in this study.',
   'learning.studies.emptyMoves': 'No moves in this chapter.',
@@ -956,7 +956,7 @@ export const enMessages = {
   'community.teams.emptySearchTitle': 'No teams match that search',
   'community.teams.emptySearchBody': 'Try a different term.',
   'community.teams.emptyListTitle': 'No teams yet',
-  'community.teams.emptyListBody': 'Teams created by players will appear here.',
+  'community.teams.emptyListBody': 'A team gives a club or a group of friends its own page, members and forum. The first one will appear here.',
   'community.teams.privateTag': 'private',
   'community.teams.emptyMembersTitle': 'No members',
   'community.teams.emptyMembersBody': 'This team has no members yet.',

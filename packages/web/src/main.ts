@@ -51,12 +51,12 @@ if (typeof document !== 'undefined') {
     }
   });
 
-  // Header search. Bound once on document like the handlers above: the form sits in the nav, which
+  // Header search, and the same field on the search page. Bound once on document like the handlers above: the form sits in the nav, which
   // `bootstrap` never replaces, so binding it per run would stack one listener per navigation and a
   // single submit would push that many history entries.
   document.addEventListener('submit', (e) => {
     const target = e.target;
-    if (!(target instanceof HTMLElement) || target.id !== 'search-form') return;
+    if (!(target instanceof HTMLElement) || (target.id !== 'search-form' && target.id !== 'search-page-form')) return;
     e.preventDefault();
     // The form is revealed only when capabilities report `search: true` (ADR-0132 §5). A hidden
     // form cannot be submitted by a visitor, so this covers the paths that are not a visitor: a

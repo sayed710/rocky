@@ -96,7 +96,8 @@ export function bindHeaderMenus(navigate: (path: string) => void) {
     }
     let el = document.querySelector<HTMLElement>(target);
     if (!el || el.closest('[hidden]') || el.matches(':disabled')) {
-      el = document.querySelector<HTMLElement>('#auth:not([hidden]) #auth-handle');
+      el = document.querySelector<HTMLElement>('#auth:not([hidden]) #auth-handle')
+        ?? document.querySelector<HTMLElement>('#auth-join:not([hidden])');
     }
     if (!el) return;
     if (el.matches('button')) { el.click(); return; }

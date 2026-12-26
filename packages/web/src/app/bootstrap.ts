@@ -230,9 +230,14 @@ export function bootstrap(
   const showEmailVerify = route.name === 'email-verify';
   const activeResetToken = showPasswordReset ? captureAndStripToken('/password-reset') : null;
   const activeVerificationToken = showEmailVerify ? captureAndStripToken('/email-verify') : null;
-  // Complete route surfaces of their own: the sign-in form would sit above the page's content.
-  const hideAuthSection = route.name === 'puzzle-library' || route.name === 'watch' || route.name === 'endgames' || route.name === 'endgame' || route.name === 'openings' || route.name === 'opening' || showPasswordReset || showEmailVerify || route.name === 'not-found'
-    || route.name === 'public-document';
+  // These two are a way to sign in themselves.
+  const hideAuthSection = showPasswordReset || showEmailVerify;
+  // Pages that come to little without an account, or whose content stands above the sign-in card.
+  // Everywhere else the card would push down what the visitor came to read, so it waits behind the
+  // header's button.
+  const authStartsOpen = route.name === 'lobby' || route.name === 'game' || route.name === 'analysis' || route.name === 'puzzles'
+    || route.name === 'mistakes' || route.name === 'messages' || route.name === 'conversation'
+    || (route.name === 'profile' && route.handle === null);
 
   const config = deps?.config ?? resolveConfig();
   const appDeps: AppDependencies = {
@@ -453,6 +458,7 @@ export function bootstrap(
     offered: route.name === 'lobby' || route.name === 'analysis' || route.name === 'mistakes' || route.name === 'puzzles'
       || route.name === 'game',
     hasCard: !hideAuthSection,
+    startsOpen: authStartsOpen,
     start: () => auth.playAsGuest(),
     onToggle: () => showAuthSection(),
   });
@@ -461,7 +467,7 @@ export function bootstrap(
       inside it: hiding only the form left a signed-in visitor looking at an empty box. */
   const showAuthSection = (): void => {
     const session = auth.currentSession;
-    if (authSectionEl) authSectionEl.hidden = hideAuthSection || (session !== null && !guest.joining);
+    if (authSectionEl) authSectionEl.hidden = !guest.open;
     if (authLogoutEl) authLogoutEl.hidden = session === null || session.guest === true;
   };
   /** The session of somebody with an account: what a guest has opens none of the pages that need one. */
@@ -555,7 +561,7 @@ export function bootstrap(
   if (authFormEl instanceof HTMLFormElement) {
     authFormEl.onsubmit = (e): void => {
       e.preventDefault();
-      if (guest.joining) submitRegistration();
+      if (currentAuthSession?.guest) submitRegistration();
       else submitSignIn();
     };
   }
@@ -588,7 +594,10 @@ export function bootstrap(
   // for the access token asynchronously via httpOnly refresh cookie.
   const restorePromise = auth.restore();
   // A signed-out visitor is told how to join, but only once the saved sign-in has been tried.
-  void restorePromise.then(() => { if (memberOf(currentAuthSession) === null) void seasons?.session(null); });
+  void restorePromise.then(() => {
+    if (currentAuthSession === null) guest.session(null);
+    if (memberOf(currentAuthSession) === null) void seasons?.session(null);
+  });
 
   // --- Determine route & game params ---
   const gameId = deps?.gameId ?? (route.name === 'game' ? route.gameId : null);
