@@ -55,6 +55,8 @@ test('live games are listed with their boards and clocks, then the ones that end
     await h.makeUser('watch_idle');
     assert.deepEqual((await h.json('GET', '/v1/games/live?player=watch_idle')).body, { live: [], finished: [] });
     assert.equal((await h.json('GET', '/v1/games/live?player=nobody_at_all')).status, 404);
+    h.clock.advance(180_000);
+    assert.deepEqual((await h.json('GET', '/v1/games/live')).body.live, [], 'a game whose clock ran out is not running');
   } finally {
     await h.close();
   }

@@ -18,11 +18,12 @@ playing, and a friend could not find the game of a friend.
 3. The page asks every three seconds, not over the socket of each game. One answer serves everybody for two seconds,
    so many viewers cost as much as one. The clocks count on in the page between answers.
 4. A game keeps its place on the page. When it ends, its result stays for a moment before a new game takes the place,
-   so a card never moves or changes under the pointer without notice.
+   so a card never moves or changes under the pointer without notice. With no new game to take it, the place closes
+   once nobody points at the list. The finished games are renewed under the same condition.
 5. The lobby, the Play menu, a game that one watches and the profile of a player who is playing lead there or to the
    game itself. The question about one player is limited to 120 a minute for each address.
 
 ## Consequences
 
 - Games without a clock are not shown, because they have no deadline.
-- A move appears on the page up to five seconds late. The game's own page shows it at once.
+- A move appears on the page a few seconds late. The game's own page shows it at once.
