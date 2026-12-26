@@ -36,7 +36,7 @@ test('deleting an account empties it, keeps its games and never gives its name o
       `INSERT INTO games (id, variant, rated, speed, white_id, black_id, result, started_at)
        VALUES ($1, 'standard', true, 'blitz', $2, $3, '1-0', now())`, [gameId, mina, omar]);
     await pool.query('INSERT INTO ratings (user_id, variant, speed, rating, rd, vol) VALUES ($1, $2, $3, 1500, 100, 0.06)', [mina, 'standard', 'blitz']);
-    await pool.query('INSERT INTO social_follows (follower_id, followee_id, created_at) VALUES ($1, $2, now()), ($2, $1, now())', [mina, omar]);
+    await pool.query('INSERT INTO social_follows (follower_id, followee_id, followed_at) VALUES ($1, $2, now()), ($2, $1, now())', [mina, omar]);
     await users.saveCollection(mina, 'stars', 0, []);
     await pool.query(`INSERT INTO search_documents (id, text, fields) VALUES
       ('player:' || $1::text, 'Mina', '{"type":"player"}'),
