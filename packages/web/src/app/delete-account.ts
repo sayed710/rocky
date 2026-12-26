@@ -10,6 +10,9 @@ export function deletionProblem(error: unknown, ar: boolean): string {
   if (reason === 'active_human_game') {
     return t('You are still playing. Finish or resign your games, then try again.', 'ما زالت لديك مباراة جارية. أنهِ مبارياتك أو استسلم فيها ثم حاول مرة أخرى.');
   }
+  if (reason === 'in_tournament') {
+    return t('You are in a tournament that is not over. Withdraw from it, then try again.', 'أنت مشترك في بطولة لم تنتهِ. انسحب منها ثم حاول مرة أخرى.');
+  }
   if (reason === 'owns_team') {
     return t('You own a team that has other members. Hand it over to one of them, then try again.', 'أنت مالك فريق فيه أعضاء آخرون. انقل ملكيته إلى أحدهم ثم حاول مرة أخرى.');
   }

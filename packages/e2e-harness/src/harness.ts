@@ -263,7 +263,7 @@ export function createHarness(options: HarnessOptions = {}): Promise<Harness> {
     const token = { iss: 'https://accounts.google.com', aud: googleClient.clientId, exp: clock.now() / 1000 + 60, email_verified: true, ...claims };
     return new Response(JSON.stringify({ id_token: `e2e.${Buffer.from(JSON.stringify(token)).toString('base64url')}.e2e` }));
   });
-  const deps: ApiDependencies = { google,  repos, hasher, tokens, clock, ids, config, rateLimiter, tournamentRepo, gameLauncher, liveView: broadcaster, emailSender, messagingRepository, socialGraphRepository, searchRepository, communityRepository, achievementsRepository, learningRepository, studiesRepository, analysis, graphql: { introspection: false } };
+  const deps: ApiDependencies = { google, repos, hasher, tokens, clock, ids, config, rateLimiter, tournamentRepo, gameLauncher, liveView: broadcaster, emailSender, messagingRepository, socialGraphRepository, searchRepository, communityRepository, achievementsRepository, learningRepository, studiesRepository, analysis, graphql: { introspection: false } };
   const apiServer = createApiServer(deps);
 
   const tokenVerifier = new ApiTokenVerifier((token: string) => {

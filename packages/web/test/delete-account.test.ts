@@ -26,7 +26,7 @@ test('deleting the account sends the password as the signed-in player and signs 
 
 test('a refused deletion keeps the player signed in and says what to do', async () => {
   const refused = (status: number, reason: string) => () => json(status, { error: { code: 'x', message: 'x', details: { reason } } });
-  for (const [status, reason, says] of [[403, 'wrong_password', /wrong/], [409, 'active_human_game', /resign/], [409, 'owns_team', /Hand it over/]] as const) {
+  for (const [status, reason, says] of [[403, 'wrong_password', /wrong/], [409, 'active_human_game', /resign/], [409, 'owns_team', /Hand it over/], [409, 'in_tournament', /Withdraw/]] as const) {
     const { client } = signedIn(refused(status, reason));
     await client.auth.login({ handle: 'mina', password: 'secret-password' });
     await assert.rejects(client.auth.deleteAccount('nope'), (error) => {

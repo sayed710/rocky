@@ -41,5 +41,6 @@ test('a Google account signs one player in, and a guest who uses it stays the sa
     assert.equal(await users.linkGoogle(sara, 'g-5'), false, 'one for each player');
     assert.equal(await users.deleteAccount(sara), 'deleted');
     assert.equal(await users.findByGoogle('g-4'), null);
+    await assert.rejects(users.linkGoogle(sara, 'g-6'), { code: '23503' }, 'nobody signs in to a deleted account');
   });
 });

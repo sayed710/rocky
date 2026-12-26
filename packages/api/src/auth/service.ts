@@ -612,11 +612,11 @@ export class AuthService {
     }
     const outcome = await this.repos.users.deleteAccount(userId);
     if (outcome === 'missing') throw HttpError.notFound('Account not found');
-    if (outcome === 'owns_team') {
-      throw HttpError.conflict('hand your team over to another member first', { reason: 'owns_team' });
-    }
-    await this.revokeAllForUser(userId, this.clock.now());
-    await this.audit(meta, userId, 'auth.delete', userId);
+    if (outcome !== 'deleted') throw HttpError.conflict('the account cannot be deleted yet', { reason: outcome });
+    // The account is gone by now, whatever happens here. Its sessions went with it; revoking says so to other stores.
+    const late = (error: unknown): void => this.logger.error('after an account was deleted', { userId, error: String(error) });
+    await this.revokeAllForUser(userId, this.clock.now()).catch(late);
+    await this.audit(meta, userId, 'auth.delete', userId).catch(late);
   }
 
   /**

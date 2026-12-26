@@ -383,7 +383,7 @@ export class PgUsersRepository implements UsersRepository {
   }
 
   deleteAccount(userId: string): Promise<AccountDeletion> {
-    return this.accountTransaction((client) => deleteAccount(client, userId));
+    return retryPlayerLockContention(() => this.accountTransaction((client) => deleteAccount(client, userId)), 3000);
   }
 
   private async insertUser(client: PoolClient, user: NewUser): Promise<UserRow> {
@@ -1054,6 +1054,12 @@ export class PgSeekAcceptor implements SeekAcceptor {
       }
 
       await lockGameCreationPlayers(client, events);
+      // Whoever accepted may have deleted their account while this waited for the lock.
+      const gone = await client.query("SELECT 1 FROM users WHERE id IN ($1, $2) AND flags->>'deleted' = 'true'", [gameStart.whiteId, gameStart.blackId]);
+      if (gone.rowCount) {
+        await client.query('ROLLBACK');
+        return null;
+      }
       if(gameStart.inheritVacation){
         events=await inheritDailyWindow(client,events,gameStart.whiteId!,gameStart.blackId!,gameStart.startedAt.getTime());
       }

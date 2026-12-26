@@ -66,7 +66,7 @@ async function rollback(client: PoolClient): Promise<void> {
  * Advisory lock for a team to serialize read-then-write operations within transactions.
  * Must be called BEFORE any row locks to prevent deadlocks.
  */
-async function lockTeam(client: PoolClient, teamId: string): Promise<void> {
+export async function lockTeam(client: PoolClient, teamId: string): Promise<void> {
   await client.query(
     `SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('team:' || $1::text, 0::bigint))`,
     [teamId]
