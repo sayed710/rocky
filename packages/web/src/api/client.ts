@@ -728,11 +728,12 @@ export class UsersApi {
       ...(opponent?{query:{opponent}}:{})});
   }
 
-  games(handle: string, opts: { limit?: number; before?: string; opponent?:string } = {}): Promise<GameSummary[]> {
+  /** `pgn` adds the moves of the finished ones, and then a page has at most 30. */
+  games(handle: string, opts: { limit?: number; before?: string; opponent?:string; pgn?: boolean } = {}): Promise<GameSummary[]> {
     return this.execute<GameSummary[]>({
       method: 'GET',
       path: `/v1/users/${encodeURIComponent(handle)}/games`,
-      ...(opts.limit !== undefined || opts.before || opts.opponent ? { query: {...opts} } : {}),
+      ...(opts.limit !== undefined || opts.before || opts.opponent || opts.pgn ? { query: {...opts} } : {}),
     });
   }
 }

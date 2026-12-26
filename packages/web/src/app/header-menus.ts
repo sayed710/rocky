@@ -19,6 +19,7 @@ const menus: Record<string, Item[]> = {
     ['♘','تدريب الافتتاحيات','Opening trainer','/openings'],
     ['♔','تدريب النهايات','Endgame trainer','/endgames'],
     ['↺','تعلّم من أخطائك','Learn from your mistakes','/mistakes'],
+    ['◔','تحليل مبارياتي','My games, studied','/insights'],
     ['⌕','رقعة التحليل','Analysis board','/analysis'],
     ['⇩','استيراد مباراة','Import a game','/analysis','#lab-import'],
     ['▤','الدراسات','Studies','/studies'],
@@ -27,6 +28,7 @@ const menus: Record<string, Item[]> = {
   profile: [
     ['◎','ملفي الشخصي','My profile','/profile'],
     ['▤','سجل المباريات','Game history','/profile','#profile-games-filter'],
+    ['◔','تحليل مبارياتي','My games, studied','/insights'],
     ['⇩','استيراد مباراة','Import a game','/analysis','#lab-import'],
     ['⚙','إعدادات الرقعة','Board settings','','#open-settings'],
   ],

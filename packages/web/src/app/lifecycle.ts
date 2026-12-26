@@ -35,6 +35,7 @@ export const DISPOSABLE_TEARDOWN_MAP: Record<DisposableKey, true> = {
   learning: true,
   endgames: true,
   openings: true,
+  insights: true,
   broadcasts: true,
   watch: true,
   studies: true,

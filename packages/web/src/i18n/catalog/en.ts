@@ -548,6 +548,8 @@ export const enMessages = {
   'learning.navCourses': 'Courses',
   'learning.navOpenings': 'Opening Trainer',
   'learning.navEndgames': 'Endgame Trainer',
+  'insights.title': 'My games, studied',
+  'insights.about': 'Which opening costs you points, which mistake you keep repeating, and when you play best.',
   'broadcasts.title': 'Live world events',
   'watch.title': 'Watch live games',
   'learning.navStudies': 'Studies',

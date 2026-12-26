@@ -76,6 +76,7 @@ import { mountAnalysisPage } from './analysis-page.js';
 import { mountBroadcastGame } from './broadcast-game.js';
 import { mountBroadcastList } from './broadcast-list.js';
 import { mountBroadcastRound } from './broadcast-round.js';
+import { mountInsightPage } from './insight-page.js';
 import { mountMistakesPage } from './mistakes-page.js';
 import { mountPuzzleTrainer } from './puzzle-trainer.js';
 import { mountPublicDocument, type MountedPublicDocument } from './public-document.js';
@@ -106,6 +107,7 @@ export interface BootstrappedDisposables {
   readonly learning: LearningController | null;
   readonly endgames: { dispose(): void } | null;
   readonly openings: { dispose(): void } | null;
+  readonly insights: { dispose(): void } | null;
   readonly broadcasts: { dispose(): void } | null;
   readonly watch: { dispose(): void } | null;
   readonly studies: StudiesController | null;
@@ -152,6 +154,7 @@ function createBootstrapped(
     learning: null,
     endgames: null,
     openings: null,
+    insights: null,
     broadcasts: null,
     watch: null,
     studies: null,
@@ -892,6 +895,14 @@ export function bootstrap(
   if (openingPage && route.name === 'opening') {
     const opening = OPENINGS.find(({ id }) => id === route.id)!;
     return createBootstrapped(app, auth, theme, shellLocalization, { openings: mountOpeningTrainer({ doc, root: openingPage, i18n: app.i18n, opening }) });
+  }
+
+  // --- What the player's own games say (/insights) ---
+  const insightPage = doc.getElementById('insight-page');
+  if (insightPage && route.name === 'insights') {
+    const insights = mountInsightPage({ doc, root: insightPage, client: app.api, i18n: app.i18n, restored: restorePromise, session: () => auth.currentSession });
+    gameSessionHandler = insights.onSessionChange;
+    return createBootstrapped(app, auth, theme, shellLocalization, { insights });
   }
 
   // --- Real tournaments (/broadcasts, /broadcasts/:round, /broadcasts/:round/:game) ---

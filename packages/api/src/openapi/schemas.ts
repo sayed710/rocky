@@ -328,6 +328,7 @@ export const COMPONENT_SCHEMAS: ComponentSchemas = {
       whiteId: nullable({ type: 'string', format: 'uuid' }),
       blackId: nullable({ type: 'string', format: 'uuid' }),
       opponentHandle: nullableString,
+      pgn: { type: ['string', 'null'], description: "The finished game as PGN; only in a user's list asked for with `pgn=true`. Null while it is played or when its record cannot be read." },
       whiteHandle: { type: ['string', 'null'], description: 'Returned by the single-game and live endpoints only.' },
       blackHandle: { type: ['string', 'null'], description: 'Returned by the single-game and live endpoints only.' },
       whiteRating: { type: ['number', 'null'], description: "White's current rating in this game's variant and speed pool; single-game and live endpoints only. Null when unrated there." },

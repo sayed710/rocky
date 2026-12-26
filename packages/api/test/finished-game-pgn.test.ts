@@ -701,3 +701,29 @@ test('GET /v1/games/:id/export.pgn takes its result from GameEnded even when the
     await h.close();
   }
 });
+
+test('GET /v1/users/:handle/games?pgn=true adds the moves of finished games, and a game without a log stays listed', async () => {
+  const h = await startHarness();
+  try {
+    const white = await h.makeUser('gina-pgn'), black = await h.makeUser('hank-pgn');
+    const LOST_ID = '00000000-0000-4000-8000-0000000000a2', LIVE_ID = '00000000-0000-4000-8000-0000000000a3';
+    const played = play({ moves: ['e2e4', 'e7e5'], players: { white: white.userId, black: black.userId } });
+    await h.repos.events.append(GAME_ID, -1, played.stream.map((entry) => entry.event));
+    for (const [i, id] of [GAME_ID, LOST_ID, LIVE_ID].entries()) {
+      await h.repos.games.start({ id, variant: 'standard', rated: false, speed: 'blitz', whiteId: white.userId, blackId: black.userId, startedAt: new Date(CREATED_AT + i) });
+      if (id !== LIVE_ID) await h.repos.games.finish(id, { result: '1-0', termination: 'resignation', plyCount: 2, lastSeq: 3, endedAt: new Date(CREATED_AT + i) });
+    }
+    const list = async (query: string): Promise<Record<string, string | null | undefined>> => {
+      const res = await h.json('GET', `/v1/users/gina-pgn/games${query}`);
+      assert.equal(res.status, 200);
+      return Object.fromEntries((res.body as { id: string; pgn?: string | null }[]).map((game) => [game.id, game.pgn]));
+    };
+    const plain = await list('');
+    assert.deepEqual([Object.keys(plain).length, plain[GAME_ID]], [3, undefined]);
+    const full = await list('?pgn=true&limit=30');
+    assert.equal(full[GAME_ID], await (await fetch(`${h.baseUrl}/v1/games/${GAME_ID}/export.pgn`)).text());
+    assert.deepEqual([full[LOST_ID], full[LIVE_ID]], [null, null]);
+  } finally {
+    await h.close();
+  }
+});
