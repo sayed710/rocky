@@ -23,6 +23,7 @@ import type {
   NewSession,
   NewUser,
   RatedGameRow,
+  SeatRatings,
   RatingRow,
   RatingsRepository,
   Role,
@@ -743,6 +744,15 @@ export class PgRatingsRepository implements RatingsRepository {
       [userId, variant, speed, limit],
     );
     return rows.reverse();
+  }
+
+  async ratingsBefore(gameIds: readonly string[]): Promise<ReadonlyMap<string, SeatRatings>> {
+    if (!gameIds.length) return new Map();
+    const { rows } = await this.pool.query<SeatRatings & { id: string }>(
+      'SELECT game_id AS id, white_rating_before AS white, black_rating_before AS black FROM rating_applications WHERE game_id = ANY($1::uuid[])',
+      [gameIds],
+    );
+    return new Map(rows.map(({ id, white, black }) => [id, { white, black }]));
   }
 }
 
